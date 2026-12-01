@@ -85,6 +85,9 @@ export const NAV: NavSection[] = [
       { name: "groups", title: "Node groups", path: "/node-groups", icon: FolderTree, scopes: ["group:read"] },
       { name: "map", title: "Map", path: "/map", icon: Globe, scopes: ["node:read"] },
       { name: "inventory", title: "Inventory", path: "/inventory", icon: Boxes, scopes: ["inventory:read"] },
+      // Universal asset, relation, drift, and multi-currency cost read
+      // projection (Design 34, graph.db).
+      { name: "graph", title: "Asset graph", path: "/graph", icon: Waypoints, scopes: ["node:read"] },
       // What runs out, across machine renewals, VPN users, shares and TLS
       // certificates. It sits beside Inventory because the list is about the
       // objects and their dates, and most of its rows are machine renewals;

@@ -4480,3 +4480,78 @@ export interface TraceStatsResponse {
   max_bytes?: number;
   cipher_enabled?: boolean;
 }
+
+/** Universal fact-graph read projection records (Design 34, /api/graph/*). */
+export interface GraphEntityRecord {
+  id: string;
+  kind: string;
+  name?: string;
+  scope?: string;
+  labels?: Record<string, string>;
+  declared?: unknown;
+  origin: string;
+  source: string;
+  observed_at: string;
+  expires_at?: string;
+}
+
+export interface GraphEdgeRecord {
+  from: string;
+  to: string;
+  rel: string;
+  seq?: number;
+  attrs?: Record<string, string>;
+  origin: string;
+  source: string;
+  observed_at: string;
+  expires_at?: string;
+}
+
+export interface GraphFactRecord {
+  entity: string;
+  key: string;
+  origin: string;
+  source: string;
+  status: "fresh" | "unknown";
+  value?: unknown;
+  observed_at: string;
+  expires_at?: string;
+}
+
+export interface GraphDriftRecord {
+  entity: string;
+  key: string;
+  reason: "mismatch" | "expired" | "missing_observed";
+  declared_value?: unknown;
+  observed_value?: unknown;
+  observed_at?: string;
+  expires_at?: string;
+}
+
+export interface GraphCostLine {
+  entity: string;
+  period: string;
+  amount_minor: number;
+  currency: string;
+  basis: string;
+  source: string;
+  updated_at: string;
+}
+
+export interface GraphCostSummaryRow {
+  period?: string;
+  currency: string;
+  basis?: string;
+  total_minor: number;
+  line_count: number;
+}
+
+export interface GraphSummaryResponse {
+  entity_counts: Record<string, number>;
+  edge_count: number;
+  fresh_facts: number;
+  unknown_facts: number;
+  drift_count: number;
+  cost_period?: string;
+  cost_totals?: GraphCostSummaryRow[];
+}
