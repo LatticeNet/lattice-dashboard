@@ -38,6 +38,12 @@ import type {
   GeoRouting,
   GeoRoutingPlanView,
   GeoRoutingUpsertRequest,
+  GraphCostLine,
+  GraphDriftRecord,
+  GraphEdgeRecord,
+  GraphEntityRecord,
+  GraphFactRecord,
+  GraphSummaryResponse,
   GroupPolicyPlanResult,
   GroupPolicyUpsertRequest,
   GroupPolicyView,
@@ -1148,6 +1154,31 @@ export const api = {
       http.get<SystemHealth>("/api/system/health", { range }, opts),
     series: (owner: string, series: string[], range: MetricsRange, points?: number, opts?: RequestOptions) =>
       http.get<MetricsQuery>("/api/system/series", { owner, series: series.join(","), range, points }, opts),
+  },
+
+  // Universal asset, relation, fact, drift, and multi-currency cost read
+  // projection (Design 34, graph.db).
+  graph: {
+    summary: (period?: string, opts?: RequestOptions) =>
+      http.get<GraphSummaryResponse>("/api/graph/summary", period ? { period } : undefined, opts),
+    entities: (
+      params?: { kind?: string; scope?: string; id_prefix?: string; limit?: number },
+      opts?: RequestOptions,
+    ) => http.get<{ entities: GraphEntityRecord[] }>("/api/graph/entities", params, opts),
+    edges: (
+      params?: { from?: string; to?: string; rel?: string; limit?: number },
+      opts?: RequestOptions,
+    ) => http.get<{ edges: GraphEdgeRecord[] }>("/api/graph/edges", params, opts),
+    facts: (
+      params?: { entity?: string; key?: string; limit?: number },
+      opts?: RequestOptions,
+    ) => http.get<{ facts: GraphFactRecord[] }>("/api/graph/facts", params, opts),
+    drift: (entity?: string, opts?: RequestOptions) =>
+      http.get<{ drift: GraphDriftRecord[] }>("/api/graph/drift", entity ? { entity } : undefined, opts),
+    costs: (
+      params?: { entity?: string; period?: string; currency?: string; limit?: number },
+      opts?: RequestOptions,
+    ) => http.get<{ costs: GraphCostLine[] }>("/api/graph/costs", params, opts),
   },
 
   health: () => http.get<{ status: string }>("/api/health"),
