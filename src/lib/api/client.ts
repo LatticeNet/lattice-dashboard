@@ -126,11 +126,76 @@ interface PerfEntry {
 
 interface GETCacheEntry {
   expiresAt: number;
+  value: unknown;
+}
+
+interface GETInflightEntry {
+  controller: AbortController;
   promise: Promise<unknown>;
+  waiters: number;
 }
 
 const getCache = new Map<string, GETCacheEntry>();
-const getInflight = new Map<string, Promise<unknown>>();
+const getInflight = new Map<string, GETInflightEntry>();
+
+function abortError(): Error {
+  if (typeof DOMException !== "undefined") {
+    return new DOMException("The operation was aborted.", "AbortError");
+  }
+  const err = new Error("The operation was aborted.");
+  err.name = "AbortError";
+  return err;
+}
+
+function createAbortRace<T>(
+  path: string,
+  entry: GETInflightEntry,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(abortError());
+  }
+  entry.waiters += 1;
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const release = () => {
+      if (settled) return false;
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      entry.waiters -= 1;
+      return true;
+    };
+    const onAbort = () => {
+      if (!release()) return;
+      if (entry.waiters === 0) {
+        // Evict before aborting so a caller arriving synchronously right after
+        // unmount starts a fresh fetch instead of joining this cancelled one.
+        if (getInflight.get(path) === entry) {
+          getInflight.delete(path);
+        }
+        entry.controller.abort();
+      }
+      reject(abortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    entry.promise.then(
+      (value) => {
+        if (!release()) return;
+        resolve(value as T);
+      },
+      (error) => {
+        if (!release()) return;
+        reject(error);
+      },
+    );
+  });
+}
+
+/** Clear cached and in-flight GET state. Exported for unit tests and auth resets. */
+export function clearGetCache(): void {
+  getCache.clear();
+  getInflight.clear();
+}
 
 function nowMs(): number {
   return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
@@ -221,23 +286,44 @@ async function request<T>(
   body?: unknown,
   opts?: RequestOptions,
 ): Promise<T> {
-  if (method === "GET" && body === undefined && !opts?.signal) {
+  if (method === "GET" && body === undefined) {
+    if (opts?.signal?.aborted) {
+      throw abortError();
+    }
     const cached = getCache.get(path);
     const now = nowMs();
-    if (cached && cached.expiresAt > now) return cached.promise as Promise<T>;
-    const inflight = getInflight.get(path);
-    if (inflight) return inflight as Promise<T>;
-    const promise = performRequest<T>(method, path, body, opts);
-    getInflight.set(path, promise);
-    try {
-      const result = await promise;
-      getCache.set(path, { promise: Promise.resolve(result), expiresAt: nowMs() + GET_CACHE_MS });
-      return result;
-    } catch (error) {
-      throw error;
-    } finally {
-      if (getInflight.get(path) === promise) getInflight.delete(path);
+    if (cached && cached.expiresAt > now) {
+      return cached.value as T;
     }
+    let entry = getInflight.get(path);
+    if (!entry) {
+      const controller = new AbortController();
+      const created: GETInflightEntry = {
+        controller,
+        waiters: 0,
+        promise: Promise.resolve(),
+      };
+      const generation = created;
+      created.promise = performRequest<T>(method, path, body, { signal: controller.signal }).then(
+        (result) => {
+          // Only cache if a mutation did not clear this in-flight entry while it ran.
+          if (getInflight.get(path) === generation) {
+            getCache.set(path, { value: result, expiresAt: nowMs() + GET_CACHE_MS });
+            getInflight.delete(path);
+          }
+          return result;
+        },
+        (error) => {
+          if (getInflight.get(path) === generation) {
+            getInflight.delete(path);
+          }
+          throw error;
+        },
+      );
+      getInflight.set(path, created);
+      entry = created;
+    }
+    return createAbortRace<T>(path, entry, opts?.signal);
   }
 
   const result = await performRequest<T>(method, path, body, opts);
