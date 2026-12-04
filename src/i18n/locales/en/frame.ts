@@ -452,6 +452,7 @@ export default {
       "network-ddns": "DDNS",
       "network-tunnels": "Tunnels",
       "network-ssh-guard": "SSH Guard",
+      "platform-cloud-services": "Cloud Services",
       "platform-plugins": "Plugins",
       "platform-publishing": "Publishing",
       "platform-store": "Store",

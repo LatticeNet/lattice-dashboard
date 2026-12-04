@@ -28,6 +28,7 @@ export const concreteRoutes: Record<string, () => Promise<unknown>> = {
   "network-ssh-guard": () => import("@/views/networking/SshGuardView.vue"),
   "network-tunnels": () => import("@/views/networking/TunnelsView.vue"),
   // Platform
+  "platform-cloud-services": () => import("@/views/platform/CloudServicesView.vue"),
   "platform-plugins": () => import("@/views/platform/PluginsView.vue"),
   "platform-publishing": () => import("@/views/platform/PublishingView.vue"),
   "platform-store": () => import("@/views/platform/StoreView.vue"),

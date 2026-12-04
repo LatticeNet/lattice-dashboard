@@ -105,6 +105,7 @@ import ShellText from "@/components/common/ShellText.vue";
 import MetricBar from "@/components/common/MetricBar.vue";
 import NodeBeaconCard from "./NodeBeaconCard.vue";
 import NodeNetworkCard from "./NodeNetworkCard.vue";
+import NodeNatPortCard from "./NodeNatPortCard.vue";
 import NodePathsCard from "./NodePathsCard.vue";
 import NodeHistoryCard from "./NodeHistoryCard.vue";
 import { Button } from "@/components/ui/button";
@@ -1802,6 +1803,9 @@ async function saveDebug(): Promise<void> {
 
             <!-- What applies to it on the network (design 32 D4). -->
             <NodeNetworkCard :node="node" />
+
+            <!-- v3 Sovereign Substrate: NAT Reachability & Port Forwarding Table -->
+            <NodeNatPortCard :node="node" :can-admin="canAdminNodes" @updated="nodesQuery.refresh()" />
 
             <!-- Addresses: what the agent reported. Discovery is in Settings. -->
             <Card>

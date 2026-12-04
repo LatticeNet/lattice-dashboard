@@ -186,6 +186,27 @@ export default {
         degraded: "{n} degraded",
         down: "not reporting: {names}",
       },
+      nat: {
+        title: "Reachability and NAT port forwards",
+        description: "First-class ingress posture and external-to-internal port mappings consumed by Firewall, SSH Guard, WireGuard, and Proxy compilers.",
+        saved: "Node reachability and port mappings saved.",
+        modeLabel: "Ingress mode",
+        ingressHost: "Shared / public ingress host",
+        modes: {
+          direct: "Direct public IP",
+          natPortMapped: "Shared IPv4 NAT (port-mapped)",
+          natOutboundOnly: "Outbound-only NAT (LAN / home)",
+          cgnatCellular: "CGNAT / cellular",
+        },
+        columns: {
+          proto: "Proto",
+          external: "External port",
+          internal: "Internal port",
+          purpose: "Purpose",
+        },
+        empty: "No NAT port-forwarding rules declared.",
+        invalidPort: "External and internal ports must be whole numbers between 1 and 65535.",
+      },
       sheet: {
         status: "Status",
         for: "for {age}",

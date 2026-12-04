@@ -4,6 +4,17 @@ import { afterReferenceChange } from "@/lib/referenceChanges";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@/lib/webauthn";
 import type { MetricsQuery, MetricsRange, SystemHealth } from "./systemTypes";
 import type {
+  ChangeSetRecord,
+  CloudOverviewResponse,
+  CorrelationTimelineResponse,
+  DeclaredExpiryItem,
+  ManagedDatabase,
+  NodeReachabilitySpec,
+  PublishedRoute,
+  SpendSummaryResponse,
+  WorkloadUnit,
+} from "./sovereignTypes";
+import type {
   Incident,
   IncidentListQuery,
   IncidentListResponse,
@@ -187,6 +198,7 @@ import type {
 
 export * from "./types";
 export * from "./systemTypes";
+export * from "./sovereignTypes";
 export * from "./approvalsEnvelope";
 export { ApiError, setCsrfToken, getCsrfToken, setUnauthorizedListener } from "./client";
 
@@ -1179,6 +1191,72 @@ export const api = {
       params?: { entity?: string; period?: string; currency?: string; limit?: number },
       opts?: RequestOptions,
     ) => http.get<{ costs: GraphCostLine[] }>("/api/graph/costs", params, opts),
+  },
+
+  cloud: {
+    overview: (opts?: RequestOptions) =>
+      http.get<CloudOverviewResponse>("/api/cloud/overview", undefined, opts),
+    workloads: {
+      list: (opts?: RequestOptions) =>
+        http.get<WorkloadUnit[]>("/api/cloud/workloads", undefined, opts),
+      upsert: (body: Partial<WorkloadUnit> & { name: string }) =>
+        http.post<WorkloadUnit>("/api/cloud/workloads", body),
+      remove: (id: string) =>
+        http.post<{ ok: boolean }>("/api/cloud/workloads/delete", { id }),
+    },
+    databases: {
+      list: (opts?: RequestOptions) =>
+        http.get<ManagedDatabase[]>("/api/cloud/databases", undefined, opts),
+      upsert: (body: Partial<ManagedDatabase> & { name: string; engine: string; node_id: string }) =>
+        http.post<ManagedDatabase>("/api/cloud/databases", body),
+      remove: (id: string) =>
+        http.post<{ ok: boolean }>("/api/cloud/databases/delete", { id }),
+    },
+    routes: {
+      list: (opts?: RequestOptions) =>
+        http.get<PublishedRoute[]>("/api/cloud/routes", undefined, opts),
+      upsert: (body: Partial<PublishedRoute> & { hostname: string; origin_ref: string }) =>
+        http.post<PublishedRoute>("/api/cloud/routes", body),
+      remove: (id: string) =>
+        http.post<{ ok: boolean }>("/api/cloud/routes/delete", { id }),
+    },
+  },
+
+  sovereign: {
+    spendSummary: (opts?: RequestOptions) =>
+      http.get<SpendSummaryResponse>("/api/inventory/spend-summary", undefined, opts),
+    declaredExpiries: {
+      list: (opts?: RequestOptions) =>
+        http.get<DeclaredExpiryItem[]>("/api/inventory/declared-expiries", undefined, opts),
+      upsert: (body: Partial<DeclaredExpiryItem> & { name: string; expires_at: string }) =>
+        http.post<DeclaredExpiryItem>("/api/inventory/declared-expiries", body),
+      remove: (id: string) =>
+        http.post<{ ok: boolean }>("/api/inventory/declared-expiries/delete", { id }),
+    },
+    rekeyNodes: (dryRun = false) =>
+      http.post<{
+        ok?: boolean;
+        dry_run?: boolean;
+        malformed_node_ids?: string[] | null;
+        malformed_nodes_count?: number;
+        remapped?: Record<string, string>;
+        aliases?: Record<string, string>;
+      }>("/api/nodes/rekey", { dry_run: dryRun }),
+    nodeReachability: {
+      get: (node_id: string, opts?: RequestOptions) =>
+        http.get<{ node_id: string; reachability?: NodeReachabilitySpec }>("/api/nodes/reachability", { node_id }, opts),
+      update: (node_id: string, reachability: NodeReachabilitySpec) =>
+        http.post<{ ok: boolean; node_id: string; reachability: NodeReachabilitySpec }>("/api/nodes/reachability", {
+          node_id,
+          reachability,
+        }),
+    },
+    changeSets: {
+      list: (opts?: RequestOptions) =>
+        http.get<ChangeSetRecord[]>("/api/changesets", undefined, opts),
+    },
+    correlation: (id: string, opts?: RequestOptions) =>
+      http.get<CorrelationTimelineResponse>(`/api/correlations/${encodeURIComponent(id)}`, undefined, opts),
   },
 
   health: () => http.get<{ status: string }>("/api/health"),

@@ -265,6 +265,10 @@ export const SCOPE_GROUPS: readonly ScopeGroup[] = [
         grants: "Read the audit log, verify its chain, and list installed plugins.",
         note: "There is no audit:admin, by design: the log is append-only. It also gates the plugin listing, which belongs with plugin.",
       },
+      { scope: "workload:read", grants: "Read declarative Cloud Services workloads, managed databases and published routes." },
+      { scope: "workload:admin", grants: "Create, place, update and remove Cloud Services workloads, databases and routes.", sensitive: true },
+      { scope: "changeset:plan", grants: "Propose hash-bound multi-node ChangeSets for operator review without holding apply authority." },
+      { scope: "backup:admin", grants: "Export an online crash-consistent hot-backup bundle of all control-plane stores.", sensitive: true },
     ],
   },
 ] as const;
@@ -304,6 +308,8 @@ export const ALWAYS_GLOBAL_SCOPE_NOTES: readonly { label: string; detail: string
   { label: "netpolicy:admin group writes", detail: "allowed only when the token reaches every member of the group" },
   { label: "kv:read/write/admin", detail: "buckets and entries carry no node id" },
   { label: "static:read/write/admin", detail: "objects, buckets and storage tokens carry no node id" },
+  { label: "workload:read / workload:admin", detail: "Cloud Services workloads, databases and routes are fleet-wide" },
+  { label: "backup:admin", detail: "online hot backups snapshot all control-plane stores" },
 ] as const;
 
 export const SCOPE_CATALOG = SCOPE_GROUPS.flatMap((group) => group.scopes.map((entry) => entry.scope));
@@ -334,6 +340,8 @@ export function allowsRuntimeScope(grantedScopes: readonly string[], required: s
   if (directlyAllowsScope(grantedScopes, required)) return true;
 
   switch (required) {
+    case "workload:read":
+      return directlyAllowsScope(grantedScopes, "workload:admin");
     case "proxy:read":
       return directlyAllowsScope(grantedScopes, "vpncore:read");
     case "proxy:admin":
