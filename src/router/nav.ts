@@ -25,6 +25,7 @@ import {
   UserCog,
   SlidersHorizontal,
   CircleArrowUp,
+  Cloud,
   Webhook,
   Radar,
   Gauge,
@@ -143,6 +144,7 @@ export const NAV: NavSection[] = [
     title: "Platform",
     icon: Blocks,
     items: [
+      { name: "platform-cloud-services", title: "Cloud Services", path: "/platform/cloud", icon: Cloud, scopes: ["workload:read", "workload:admin", "node:read"] },
       { name: "platform-plugins", title: "Plugins", path: "/platform/plugins", icon: Blocks, scopes: ["audit:read", "plugin:admin", "plugin:verify"] },
       // One page owns what URL content is visible at and who may read it, for
       // every origin, shares included: proxy:admin is what the server requires

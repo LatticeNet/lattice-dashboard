@@ -1,0 +1,191 @@
+export interface PortForwardingRule {
+  id: string;
+  protocol: "tcp" | "udp" | "both" | string;
+  external_host?: string;
+  external_port: number;
+  internal_port: number;
+  purpose?: string;
+  comment?: string;
+  source?: string;
+  verified_at?: string;
+  last_verify_ok?: boolean;
+}
+
+export interface ProviderBinding {
+  driver: string;
+  account_id?: string;
+  instance_id: string;
+}
+
+export interface NodeReachabilitySpec {
+  mode?: "direct" | "nat_port_mapped" | "nat_outbound_only" | "cgnat_cellular" | string;
+  ingress_host?: string;
+  port_forwardings?: PortForwardingRule[];
+  provider_sync?: ProviderBinding | null;
+  updated_at?: string;
+}
+
+export interface PlacementSpec {
+  mode: "pinned" | "group_affinity" | "all_matching" | string;
+  node_id?: string;
+  group_id?: string;
+  pillar_role?: string;
+  match_labels?: Record<string, string>;
+  replicas?: number;
+  allow_nat_nodes?: boolean;
+}
+
+export interface SecretMountRef {
+  secret_id: string;
+  sha256_prefix?: string;
+  target_env_key?: string;
+  target_file?: string;
+  file_mode?: string;
+}
+
+export interface WorkloadUnit {
+  id: string;
+  name: string;
+  slug: string;
+  kind: string;
+  placement: PlacementSpec;
+  artifact_url?: string;
+  image?: string;
+  digest_sha256: string;
+  schedule?: string;
+  run_user?: string;
+  memory_max_mb?: number;
+  cpu_quota_percent?: number;
+  listen_port?: number;
+  listen_proto?: string;
+  env_vars?: Record<string, string>;
+  secret_refs?: SecretMountRef[];
+  health_check_url?: string;
+  grace_seconds?: number;
+  enabled: boolean;
+  version: number;
+  last_plan_sha?: string;
+  last_applied_at?: string;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ManagedDatabase {
+  id: string;
+  name: string;
+  slug: string;
+  engine: "sqlite_litestream" | "postgres_single" | string;
+  node_id: string;
+  wire_guard_network_id?: string;
+  allowed_group_ids?: string[];
+  listen_port?: number;
+  data_dir: string;
+  backup_bucket: string;
+  backup_prefix: string;
+  backup_interval_minutes: number;
+  secret_refs?: SecretMountRef[];
+  last_backup_at?: string;
+  last_backup_sha256?: string;
+  last_backup_bytes?: number;
+  status: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublishedRoute {
+  id: string;
+  name: string;
+  hostname: string;
+  path_prefix?: string;
+  origin_kind: string;
+  origin_ref: string;
+  ingress_mode: "unified_edge" | "direct" | string;
+  placement: PlacementSpec;
+  auth_policy?: string;
+  auto_reconcile_dns: boolean;
+  auto_tls: boolean;
+  enabled: boolean;
+  last_synced_dns?: string;
+  cert_not_after?: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CloudOverviewResponse {
+  compute: {
+    total_nodes: number;
+    online_nodes: number;
+    nat_nodes: number;
+    total_cpu_cores: number;
+    total_mem_bytes: number;
+    total_disk_bytes: number;
+  };
+  services: {
+    workloads: number;
+    databases: number;
+    published_routes: number;
+    wg_networks: number;
+    wg_external_peers: number;
+  };
+}
+
+export interface SpendSummaryResponse {
+  monthly_cents_by_currency: Record<string, number>;
+  annual_cents_by_currency: Record<string, number>;
+  annual_by_vendor: Record<string, Record<string, number>>;
+}
+
+export interface DeclaredExpiryItem {
+  id: string;
+  name: string;
+  category: string;
+  vendor?: string;
+  expires_at?: string;
+  auto_renew_enabled?: boolean;
+  evidence_url?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChangeSetRecord {
+  id: string;
+  name: string;
+  description?: string;
+  correlation_id?: string;
+  kind: string;
+  targets: string[] | null;
+  privilege: string;
+  interpreter?: string;
+  script?: string;
+  artifact_sha256?: string;
+  artifact_url?: string;
+  install_path?: string;
+  secret_refs?: SecretMountRef[];
+  rollback_mode: string;
+  rollback_script?: string;
+  timeout_sec?: number;
+  canary_count?: number;
+  wave_size?: number;
+  plan_sha256: string;
+  status: string;
+  current_wave?: number;
+  approval_id?: string;
+  actor_id: string;
+  approved_by?: string;
+  halt_reason?: string;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string;
+}
+
+export interface CorrelationTimelineResponse {
+  correlation_id: string;
+  changesets: ChangeSetRecord[] | null;
+  approvals: unknown[] | null;
+  tasks: unknown[] | null;
+  audit_events: unknown[] | null;
+}

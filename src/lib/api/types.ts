@@ -5,6 +5,7 @@ import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from "@/lib/webauthn";
+import type { NodeReachabilitySpec } from "./sovereignTypes";
 
 export interface Principal {
   actor_id: string;
@@ -117,6 +118,8 @@ export interface HostFacts {
   memory_total?: number;
   swap_total?: number;
   virtualization?: string;
+  init_system?: string;
+  flash_storage?: boolean;
   boot_time?: string;
 }
 
@@ -251,6 +254,11 @@ export type NodeStatus = "never_reported" | "online" | "degraded" | "offline" | 
 
 export interface Node {
   id: string;
+  display_name?: string;
+  slug?: string;
+  labels?: Record<string, string>;
+  pillar_roles?: string[];
+  reachability_spec?: NodeReachabilitySpec | null;
   lattice_identity_uuid?: string;
   name: string;
   comment?: string;

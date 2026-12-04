@@ -182,6 +182,27 @@ export default {
         degraded: "{n} 个降级",
         down: "未上报：{names}",
       },
+      nat: {
+        title: "可达性模式与 NAT 端口映射表",
+        description: "节点入站可达性模型与外部端口到内部端口的映射表，供防火墙、SSH 加固、WireGuard 与代理编译器统一读取。",
+        saved: "节点可达性与端口映射表已保存。",
+        modeLabel: "入站模式",
+        ingressHost: "共享 / 公网入口地址",
+        modes: {
+          direct: "独立公网 IP 直连",
+          natPortMapped: "共享 IPv4 NAT（端口段映射）",
+          natOutboundOnly: "纯出站 NAT（家庭宽带 / 内网）",
+          cgnatCellular: "运营商级 CGNAT / 蜂窝网络",
+        },
+        columns: {
+          proto: "协议",
+          external: "外部端口",
+          internal: "内部端口",
+          purpose: "用途",
+        },
+        empty: "尚未声明 NAT 端口转发规则。",
+        invalidPort: "外部端口与内部端口必须是 1 到 65535 之间的整数。",
+      },
       sheet: {
         status: "状态",
         for: "已持续 {age}",
