@@ -108,15 +108,15 @@ async function saveReachability() {
 
 <template>
   <section id="node-nat-reachability" class="space-y-4 rounded-lg border border-border bg-card p-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0 flex-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Network class="size-4 text-primary" aria-hidden="true" />
           {{ $t("fleet.nodes.nat.title") }}
         </h3>
-        <p class="text-xs text-muted-foreground">{{ $t("fleet.nodes.nat.description") }}</p>
+        <p class="mt-0.5 text-xs text-muted-foreground">{{ $t("fleet.nodes.nat.description") }}</p>
       </div>
-      <Button v-if="canAdmin" size="sm" :disabled="saving" @click="saveReachability">
+      <Button v-if="canAdmin" size="sm" :disabled="saving || !dirty" class="shrink-0" @click="saveReachability">
         {{ $t("common.actions.save") }}
       </Button>
     </div>

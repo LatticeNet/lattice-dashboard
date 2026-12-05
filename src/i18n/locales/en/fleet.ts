@@ -189,7 +189,7 @@ export default {
       ribbon: {
         compute: "Compute pool",
         computeFiltered: "Filtered compute",
-        avgCpu: "avg {pct}% CPU across {online} reporting",
+        avgCpu: "avg {pct}% ({online} live)",
         reportingCount: "{n} reporting",
         memory: "Memory pool",
         storage: "Storage pool",

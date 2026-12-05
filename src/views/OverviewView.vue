@@ -85,7 +85,15 @@ const isConfined = computed(() => {
 
 const can = {
   nodes: auth.can("node:read"),
-  approvals: auth.can("approval:read"),
+  approvals: auth.canAny([
+    "approval:read",
+    "network:plan",
+    "netpolicy:admin",
+    "node:admin",
+    "dns:admin",
+    "proxy:read",
+    "tunnel:admin",
+  ]),
   tasks: auth.can("task:read"),
   audit: auth.can("audit:read"),
   ddns: auth.can("ddns:admin"),
@@ -513,7 +521,7 @@ function changeLabel(action: string): string | null {
               </p>
               <h2 class="text-base font-semibold text-foreground">{{ $t("overview.perspectives.servicesTitle") }}</h2>
             </div>
-            <span v-if="spendLines.length" class="rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-foreground">
+            <span v-if="spendLines.length" class="shrink-0 whitespace-nowrap rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-foreground">
               {{ spendLines.join(" · ") }}/mo
             </span>
           </div>

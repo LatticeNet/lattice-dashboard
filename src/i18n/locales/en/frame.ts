@@ -422,7 +422,7 @@ export default {
     sections: {
       overview: "Overview",
       fleet: "Substrate",
-      cloud: "Cloud Services",
+      cloud: "Cloud",
       vpn: "VPN",
       operations: "Operations",
       networking: "Networking",

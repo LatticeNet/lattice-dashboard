@@ -27,7 +27,9 @@ const isConfined = computed(() => {
 });
 const canNodes = computed(() => auth.can("node:read"));
 const canSpend = computed(() => auth.can("inventory:read") && !isConfined.value);
-const canApprovals = computed(() => auth.can("approval:read"));
+const canApprovals = computed(() =>
+  auth.canAny(["approval:read", "network:plan", "netpolicy:admin", "node:admin", "dns:admin", "proxy:read", "tunnel:admin"]),
+);
 
 const soft = <T>(load: (signal: AbortSignal) => Promise<T>) => async (signal: AbortSignal): Promise<T | undefined> => {
   try {

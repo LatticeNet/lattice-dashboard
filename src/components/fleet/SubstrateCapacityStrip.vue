@@ -66,8 +66,8 @@ const metrics = computed<Metric[]>(() => {
       key: "throughput",
       icon: ArrowDownUp,
       label: t("fleet.nodes.ribbon.throughput"),
-      value: `↑${formatBytesPerSec(c.txBytesPerSec)} · ↓${formatBytesPerSec(c.rxBytesPerSec)}`,
-      hint: `${formatBytes(c.txTotalBytes)} / ${formatBytes(c.rxTotalBytes)}`,
+      value: `↑${formatBytesPerSec(c.txBytesPerSec)}`,
+      hint: `↓${formatBytesPerSec(c.rxBytesPerSec)} · ${formatBytes(c.txTotalBytes + c.rxTotalBytes)}`,
     },
   ];
 });
