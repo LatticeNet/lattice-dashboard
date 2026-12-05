@@ -31,9 +31,20 @@ import {
 
 const node = (id: string, over: Partial<Node> = {}): Node => ({ id, name: id, online: true, status: "online", ...over } as Node);
 
-test("the default columns are node, address, agent, last seen, CPU, upload, download and tags; status is not a column", () => {
+test("the default columns prioritize substrate hardware, capacity, OS/arch, and live throughput; status is not a column", () => {
   const shown = NODE_COLUMNS.filter((column) => !DEFAULT_HIDDEN_COLUMNS.has(column.id)).map((column) => column.id);
-  assert.deepEqual(shown, ["name", "address", "agent", "lastSeen", "cpu", "upload", "download", "tags"]);
+  assert.deepEqual(shown, [
+    "name",
+    "address",
+    "archOs",
+    "cpu",
+    "memory",
+    "swap",
+    "disk",
+    "upload",
+    "download",
+    "lastSeen",
+  ]);
   assert.ok(!NODE_COLUMNS.some((column) => column.id === "status"));
 });
 

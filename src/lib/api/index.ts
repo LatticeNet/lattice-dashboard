@@ -8,7 +8,10 @@ import type {
   CloudOverviewResponse,
   CorrelationTimelineResponse,
   DeclaredExpiryItem,
+  DiscoveredDNSCandidate,
+  DiscoveredWorkloadCandidate,
   ManagedDatabase,
+  NodeEnvironmentAssessment,
   NodeReachabilitySpec,
   PublishedRoute,
   SpendSummaryResponse,
@@ -762,6 +765,8 @@ export const api = {
   dns: {
     deployments: (opts?: RequestOptions) =>
       http.get<{ deployments: DNSDeploymentView[] }>("/api/dns/deployments", undefined, opts),
+    discover: (opts?: RequestOptions) =>
+      http.get<{ candidates: DiscoveredDNSCandidate[] }>("/api/dns/discover", undefined, opts),
     upsert: (input: DNSDeploymentBody) =>
       http.post<DNSDeploymentView>("/api/dns/deployments", input),
     delete: (id: string) => http.post<{ ok: boolean }>("/api/dns/deployments/delete", { id }),
@@ -1196,6 +1201,18 @@ export const api = {
   cloud: {
     overview: (opts?: RequestOptions) =>
       http.get<CloudOverviewResponse>("/api/cloud/overview", undefined, opts),
+    discover: (opts?: RequestOptions) =>
+      http.get<DiscoveredWorkloadCandidate[]>("/api/cloud/discover", undefined, opts),
+    adopt: (body: {
+      node_id: string;
+      service_unit_name: string;
+      name?: string;
+      slug?: string;
+      kind?: string;
+      listen_port?: number;
+      listen_proto?: string;
+      inspect_endpoint?: string;
+    }) => http.post<WorkloadUnit>("/api/cloud/adopt", body),
     workloads: {
       list: (opts?: RequestOptions) =>
         http.get<WorkloadUnit[]>("/api/cloud/workloads", undefined, opts),
@@ -1242,6 +1259,12 @@ export const api = {
         remapped?: Record<string, string>;
         aliases?: Record<string, string>;
       }>("/api/nodes/rekey", dryRun ? { dry_run: true } : { all_malformed: true }),
+    nodeAssessment: {
+      get: (node_id: string, opts?: RequestOptions) =>
+        http.get<NodeEnvironmentAssessment>("/api/nodes/assessment", { node_id }, opts),
+      refresh: (node_id: string, interval_hours?: number) =>
+        http.post<NodeEnvironmentAssessment>("/api/nodes/assessment", { node_id, interval_hours }),
+    },
     nodeReachability: {
       get: (node_id: string, opts?: RequestOptions) =>
         http.get<{ node_id: string; reachability?: NodeReachabilitySpec }>("/api/nodes/reachability", { node_id }, opts),

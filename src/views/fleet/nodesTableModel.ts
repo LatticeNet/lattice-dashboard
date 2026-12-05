@@ -63,27 +63,29 @@ export interface NodeColumn {
  */
 export const NODE_COLUMNS: readonly NodeColumn[] = [
   { id: "name", labelKey: "fleet.nodes.table.colName", optional: false },
-  { id: "owner", labelKey: "fleet.nodes.table.colOwner", optional: true, defaultHidden: true },
   { id: "address", labelKey: "fleet.nodes.table.colPublicIp", optional: true },
-  { id: "agent", labelKey: "fleet.nodes.table.colAgent", optional: true },
-  { id: "lastSeen", labelKey: "fleet.nodes.table.colLastSeen", optional: true },
+  { id: "archOs", labelKey: "fleet.nodes.table.colArchOs", optional: true },
   { id: "cpu", labelKey: "fleet.nodes.metric.cpu", optional: true },
+  { id: "memory", labelKey: "fleet.nodes.metric.memory", optional: true },
+  { id: "swap", labelKey: "fleet.nodes.table.colSwap", optional: true },
+  { id: "disk", labelKey: "fleet.nodes.metric.disk", optional: true },
   { id: "upload", labelKey: "fleet.nodes.table.colUpload", optional: true },
   { id: "download", labelKey: "fleet.nodes.table.colDownload", optional: true },
-  { id: "tags", labelKey: "fleet.nodes.table.colTags", optional: true },
+  { id: "lastSeen", labelKey: "fleet.nodes.table.colLastSeen", optional: true },
+  { id: "owner", labelKey: "fleet.nodes.table.colOwner", optional: true, defaultHidden: true },
+  { id: "groups", labelKey: "fleet.nodes.table.colGroups", optional: true, defaultHidden: true },
+  { id: "tags", labelKey: "fleet.nodes.table.colTags", optional: true, defaultHidden: true },
+  { id: "agent", labelKey: "fleet.nodes.table.colAgent", optional: true, defaultHidden: true },
   { id: "hostname", labelKey: "fleet.nodes.table.colHostname", optional: true, defaultHidden: true },
   { id: "role", labelKey: "fleet.nodes.table.colRole", optional: true, defaultHidden: true },
-  { id: "archOs", labelKey: "fleet.nodes.table.colArchOs", optional: true, defaultHidden: true },
   { id: "agentConfig", labelKey: "fleet.nodes.table.colAgentConfig", optional: true, defaultHidden: true },
-  { id: "memory", labelKey: "fleet.nodes.metric.memory", optional: true, defaultHidden: true },
-  { id: "disk", labelKey: "fleet.nodes.metric.disk", optional: true, defaultHidden: true },
 ];
 
 /**
- * A new key, so the new default set reaches consoles that stored the old
- * table's choice (Last seen and CPU hidden) once instead of never.
+ * Bumped to v3 so the hardware-first column layout (CPU cores + %, RAM, Swap,
+ * multi-disk capacity, OS/Arch, live Up/Down) reaches consoles that cached v2.
  */
-export const NODE_COLUMNS_STORAGE_KEY = "lattice.nodes.columns.v2";
+export const NODE_COLUMNS_STORAGE_KEY = "lattice.nodes.columns.v3";
 
 const columnById = new Map(NODE_COLUMNS.map((column) => [column.id, column]));
 
@@ -216,7 +218,8 @@ export function lastSeenMillis(node: Pick<Node, "last_seen">): number {
 
 export function archOsText(node: Pick<Node, "host_facts">): string {
   const facts = node.host_facts;
-  return [facts?.os, facts?.arch].filter(Boolean).join(" · ");
+  const osLabel = [facts?.platform || facts?.os, facts?.platform_version].filter(Boolean).join(" ").trim();
+  return [osLabel || facts?.os, facts?.arch].filter(Boolean).join(" · ");
 }
 
 /** What a column prints for a node, for the columns that can hold one value everywhere. */
@@ -238,7 +241,7 @@ export function columnText(node: Node, id: string): string {
 }
 
 /** Columns that may turn out to hold one value on every node. */
-export const UNIFORM_CANDIDATES = ["owner", "agent", "archOs", "agentConfig", "role"] as const;
+export const UNIFORM_CANDIDATES = ["owner", "agent", "agentConfig", "role"] as const;
 
 /**
  * Columns whose printed value is the same, and not empty, on every node

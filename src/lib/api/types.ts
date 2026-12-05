@@ -5,7 +5,12 @@ import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from "@/lib/webauthn";
-import type { NodeReachabilitySpec } from "./sovereignTypes";
+import type {
+  DiskMount,
+  HostUserSummary,
+  NodeEnvironmentAssessment,
+  NodeReachabilitySpec,
+} from "./sovereignTypes";
 
 export interface Principal {
   actor_id: string;
@@ -95,8 +100,11 @@ export interface Metrics {
   load15?: number;
   memory_total?: number;
   memory_used?: number;
+  swap_total?: number;
+  swap_used?: number;
   disk_total?: number;
   disk_used?: number;
+  disks?: DiskMount[];
   net_rx_bytes?: number;
   net_tx_bytes?: number;
   net_rx_speed?: number;
@@ -115,11 +123,19 @@ export interface HostFacts {
   arch?: string;
   cpu_cores?: number;
   cpu_model?: string;
+  cpu_mhz?: number;
+  cpu_bogomips?: number;
+  cpu_flags?: string[];
   memory_total?: number;
   swap_total?: number;
   virtualization?: string;
   init_system?: string;
   flash_storage?: boolean;
+  tcp_congestion?: string;
+  default_qdisc?: string;
+  mptcp_disabled?: boolean;
+  ipv4_forwarding?: boolean;
+  users?: HostUserSummary[];
   boot_time?: string;
 }
 
@@ -295,6 +311,8 @@ export interface Node {
   last_seen?: string;
   metrics?: Metrics;
   host_facts?: HostFacts;
+  assessment?: NodeEnvironmentAssessment | null;
+  assessment_interval_hours?: number;
   geo?: NodeGeo;
   agent_debug?: AgentDebugPolicy;
   agent_launch?: AgentLaunchConfig | null;
@@ -2042,6 +2060,7 @@ export interface MachineView {
   has_console_url?: boolean;
   has_detail_url?: boolean;
   notes?: string;
+  billing_mode?: "" | "recurring" | "free" | "one_time" | string;
   price_cents?: number;
   currency?: string;
   purchased_at?: string;
@@ -2077,6 +2096,7 @@ export interface MachineProfileInput {
   clear_detail_url?: boolean;
   region?: string;
   notes?: string;
+  billing_mode?: "" | "recurring" | "free" | "one_time" | string;
   price_cents?: number;
   currency?: string;
   purchased_at?: string | null;

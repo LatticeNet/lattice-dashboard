@@ -29,6 +29,7 @@ import { NO_VALUE, formatDateTime, formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import PlatformBootstrapStrip from "./PlatformBootstrapStrip.vue";
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
 import AttentionList, { type AttentionItem } from "@/components/common/AttentionList.vue";
 import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
@@ -366,6 +367,7 @@ function refreshAll(): void {
     </section>
 
     <template v-else>
+      <PlatformBootstrapStrip />
       <AttentionList :items="attention" />
 
       <DataState

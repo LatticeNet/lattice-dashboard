@@ -73,6 +73,7 @@ import { DEFAULT_REMIND_DAYS, hasRenewalDate, nextReminder, ruleRoutesRenewals }
 import { nameParts } from "./nodesTableModel";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import InventoryGanttPanel from "./InventoryGanttPanel.vue";
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
 import AttentionList, { type AttentionItem } from "@/components/common/AttentionList.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -171,6 +172,10 @@ const groupBy = bindQueryParam<GroupBy>(owned, "group", {
   parse: (raw) => parseInventoryGroup(raw),
   format: (group) => (group === DEFAULT_INVENTORY_GROUP ? undefined : group),
 });
+const viewMode = bindQueryParam<"table" | "gantt">(owned, "view", {
+  parse: (raw) => (raw === "gantt" ? "gantt" : "table"),
+  format: (v) => (v === "gantt" ? "gantt" : undefined),
+});
 /** One machine open in the sheet: its profile id, or its node id when it has no profile. */
 const sheet = bindRouteOpen(owned);
 
@@ -196,7 +201,13 @@ const notes = ref("");
 const priceMajor = ref("");
 const currency = ref("USD");
 const purchasedAt = ref("");
-const needsRenewal = ref(false);
+const billingModeDraft = ref<"recurring" | "one_time" | "free">("recurring");
+const needsRenewal = computed({
+  get: () => billingModeDraft.value === "recurring",
+  set: (v: boolean) => {
+    billingModeDraft.value = v ? "recurring" : "one_time";
+  },
+});
 const renewalCycle = ref("");
 const cycleDays = ref("");
 const nextRenewal = ref("");
@@ -911,13 +922,26 @@ function loadForm(machine: MachineView) {
   priceMajor.value = machine.price_cents ? (machine.price_cents / 100).toFixed(2) : "";
   currency.value = normalizeCurrency(machine.currency) || "USD";
   purchasedAt.value = isoDay(machine.purchased_at);
-  needsRenewal.value = !!(
+  const hasRenew = !!(
     machine.renewal_cycle ||
     machine.next_renewal ||
     machine.auto_roll ||
     machine.reminders_enabled ||
     machine.remind_days_before?.length
   );
+  if (machine.billing_mode === "free") {
+    billingModeDraft.value = "free";
+  } else if (machine.billing_mode === "one_time") {
+    billingModeDraft.value = "one_time";
+  } else if (hasRenew) {
+    billingModeDraft.value = "recurring";
+  } else if ((machine.price_cents ?? 0) > 0) {
+    billingModeDraft.value = "one_time";
+  } else if (machine.id) {
+    billingModeDraft.value = "free";
+  } else {
+    billingModeDraft.value = "recurring";
+  }
   renewalCycle.value = machine.renewal_cycle || "";
   cycleDays.value = machine.cycle_days ? String(machine.cycle_days) : "";
   nextRenewal.value = isoDay(machine.next_renewal);
@@ -973,6 +997,7 @@ function parseReminderDays(): number[] {
 }
 
 function buildInput(): MachineProfileInput {
+  const isFree = billingModeDraft.value === "free";
   const effectiveNextRenewal = needsRenewal.value
     ? nextRenewal.value || calculatedNextRenewal.value
     : "";
@@ -983,8 +1008,9 @@ function buildInput(): MachineProfileInput {
     vendor: s(vendor.value),
     region: s(region.value),
     notes: s(notes.value),
-    price_cents: parsePriceCents() ?? 0,
-    currency: normalizeCurrency(currency.value) || "USD",
+    billing_mode: billingModeDraft.value,
+    price_cents: isFree ? 0 : (parsePriceCents() ?? 0),
+    currency: isFree ? "" : (normalizeCurrency(currency.value) || "USD"),
     purchased_at: isoDate(purchasedAt.value) ?? null,
     renewal_cycle: needsRenewal.value ? renewalCycle.value : "",
     cycle_days: needsRenewal.value && renewalCycle.value === "custom_days" ? Number(s(cycleDays.value) || 0) : 0,
@@ -1371,7 +1397,25 @@ async function sendReminders(): Promise<void> {
         :placeholder="$t('fleet.inventory.query.placeholder')"
         :examples="queryExamples"
       />
-      <div class="inline-flex max-w-full overflow-x-auto rounded-md border border-input bg-background p-0.5" role="group" :aria-label="$t('fleet.inventory.group.by')">
+      <div class="inline-flex rounded-md border border-input bg-background p-0.5" role="group" :aria-label="$t('fleet.inventory.gantt.viewSwitch')">
+        <button
+          type="button"
+          :class="cn('whitespace-nowrap rounded px-2.5 py-1 text-sm font-medium transition-colors', viewMode === 'table' ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground')"
+          :aria-pressed="viewMode === 'table'"
+          @click="viewMode = 'table'"
+        >
+          {{ $t("fleet.inventory.gantt.viewTable") }}
+        </button>
+        <button
+          type="button"
+          :class="cn('whitespace-nowrap rounded px-2.5 py-1 text-sm font-medium transition-colors', viewMode === 'gantt' ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground')"
+          :aria-pressed="viewMode === 'gantt'"
+          @click="viewMode = 'gantt'"
+        >
+          {{ $t("fleet.inventory.gantt.viewGantt") }}
+        </button>
+      </div>
+      <div v-if="viewMode === 'table'" class="inline-flex max-w-full overflow-x-auto rounded-md border border-input bg-background p-0.5" role="group" :aria-label="$t('fleet.inventory.group.by')">
         <button
           v-for="option in groupOptions"
           :key="option"
@@ -1388,7 +1432,14 @@ async function sendReminders(): Promise<void> {
       </div>
     </div>
 
+    <InventoryGanttPanel
+      v-if="viewMode === 'gantt'"
+      :machines="filteredMachines"
+      @select="(machine) => sheet.open(sheetId(machine))"
+    />
+
     <DataTable
+      v-else
       v-model:collapsed-groups="collapsedGroups"
       state-key="machines"
       :columns="columns"
@@ -1787,15 +1838,18 @@ async function sendReminders(): Promise<void> {
                 role="radiogroup"
                 aria-labelledby="machine-billing-mode"
               >
-                <button type="button" role="radio" :aria-checked="!needsRenewal" :class="segmentClass(!needsRenewal)" @click="needsRenewal = false">
+                <button type="button" role="radio" :aria-checked="billingModeDraft === 'free'" :class="segmentClass(billingModeDraft === 'free')" @click="billingModeDraft = 'free'">
+                  {{ $t('fleet.inventory.billing.free') }}
+                </button>
+                <button type="button" role="radio" :aria-checked="billingModeDraft === 'one_time'" :class="segmentClass(billingModeDraft === 'one_time')" @click="billingModeDraft = 'one_time'">
                   {{ $t('fleet.inventory.profile.modeOneTime') }}
                 </button>
-                <button type="button" role="radio" :aria-checked="needsRenewal" :class="segmentClass(needsRenewal)" @click="needsRenewal = true">
+                <button type="button" role="radio" :aria-checked="billingModeDraft === 'recurring'" :class="segmentClass(billingModeDraft === 'recurring')" @click="billingModeDraft = 'recurring'">
                   {{ $t('fleet.inventory.profile.modeRecurring') }}
                 </button>
               </div>
             </div>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)]">
+            <div v-if="billingModeDraft !== 'free'" class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)]">
               <div class="grid content-start gap-2">
                 <Label for="machine-price">{{ $t('fleet.inventory.profile.price') }}</Label>
                 <Input id="machine-price" v-model="priceMajor" type="number" min="0" step="0.01" placeholder="9.90" />

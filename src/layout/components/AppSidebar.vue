@@ -42,7 +42,7 @@ import {
 import SidebarItem from "./SidebarItem.vue";
 import SidebarRailSection from "./SidebarRailSection.vue";
 import { sectionSignal, formatBadge } from "../navSignals";
-import { buildControlPlaneIdentity, controlPlaneInitials } from "../controlPlaneModel";
+import { buildControlPlaneIdentity } from "../controlPlaneModel";
 import { commandShortcutKey, currentPlatformIsApple } from "../headerModel";
 import { api } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
@@ -475,40 +475,54 @@ function onNavKeydown(event: KeyboardEvent) {
     <div
       :class="
         cn(
-          'flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4',
-          effectiveCollapsed && 'md:justify-center md:px-0',
+          'flex h-14 shrink-0 items-center border-b border-sidebar-border',
+          effectiveCollapsed ? 'md:justify-center md:px-1.5' : 'gap-2.5 px-4',
         )
       "
     >
-      <div
-        class="flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground"
-      >
-        <Hexagon class="size-4" aria-hidden="true" />
-      </div>
-      <div v-if="!effectiveCollapsed" class="min-w-0">
-        <span class="block text-sm font-semibold leading-tight tracking-tight">Lattice</span>
-        <span class="flex items-center gap-1.5 text-[10px] leading-tight text-muted-foreground">
-          <span class="truncate" :title="controlPlane.host">{{ controlPlane.host }}</span>
-          <span
-            v-if="controlPlane.kind === 'local'"
-            class="shrink-0 rounded bg-warning/15 px-1 font-medium uppercase tracking-wide text-warning"
-          >dev</span>
-          <span
-            v-else-if="controlPlane.version"
-            class="shrink-0 truncate font-mono"
-            :title="controlPlane.version"
-          >{{ controlPlane.version }}</span>
-        </span>
-      </div>
-      <!-- Collapsed, the identity survives as the one thing worth keeping: a
-           marker taken from the host, so the rail cannot be mistaken for the
-           other instance either. -->
-      <span
-        v-else
-        class="text-[10px] font-medium uppercase tracking-wide"
-        :class="controlPlane.kind === 'local' ? 'text-warning' : 'text-muted-foreground'"
-        :title="`${controlPlane.host}${controlPlane.version ? ' (' + controlPlane.version + ')' : ''}`"
-      >{{ controlPlaneInitials(controlPlane.host) }}</span>
+      <Tooltip v-if="effectiveCollapsed" :delay-duration="150">
+        <TooltipTrigger as-child>
+          <div
+            class="relative flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground shadow-xs"
+            :aria-label="`Lattice · ${controlPlane.host}${controlPlane.version ? ' (' + controlPlane.version + ')' : ''}`"
+          >
+            <Hexagon class="size-4" aria-hidden="true" />
+            <span
+              v-if="controlPlane.kind === 'local'"
+              class="absolute -right-1 -top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+              aria-hidden="true"
+            />
+          </div>
+        </TooltipTrigger>
+        <TooltipContent side="right" class="space-y-0.5 text-xs">
+          <div class="font-semibold">Lattice</div>
+          <div class="font-mono text-[11px] text-muted-foreground">
+            {{ controlPlane.host }}<template v-if="controlPlane.version"> · {{ controlPlane.version }}</template>
+          </div>
+        </TooltipContent>
+      </Tooltip>
+      <template v-else>
+        <div
+          class="flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground"
+        >
+          <Hexagon class="size-4" aria-hidden="true" />
+        </div>
+        <div class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-semibold leading-tight tracking-tight">Lattice</span>
+          <span class="flex items-center gap-1.5 text-[10px] leading-tight text-muted-foreground">
+            <span class="truncate" :title="controlPlane.host">{{ controlPlane.host }}</span>
+            <span
+              v-if="controlPlane.kind === 'local'"
+              class="shrink-0 rounded bg-warning/15 px-1 font-medium uppercase tracking-wide text-warning"
+            >dev</span>
+            <span
+              v-else-if="controlPlane.version"
+              class="shrink-0 truncate font-mono"
+              :title="controlPlane.version"
+            >{{ controlPlane.version }}</span>
+          </span>
+        </div>
+      </template>
     </div>
 
     <div class="shrink-0 px-2 pt-3">

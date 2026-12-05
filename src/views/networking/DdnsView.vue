@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { proofReason } from "@/components/common/proofModel";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import DdnsRecordsBoard from "./DdnsRecordsBoard.vue";
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
 import AttentionList, { type AttentionItem } from "@/components/common/AttentionList.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
@@ -91,6 +92,7 @@ import {
 
 type Provider = "cloudflare" | "webhook";
 type Grouping = "node" | "none";
+const ddnsSurface = ref<"records" | "profiles">("records");
 
 const { t, locale } = useI18n();
 const auth = useAuthStore();
@@ -989,7 +991,38 @@ async function confirmRun() {
 
     <AttentionList :items="attention" />
 
+    <!-- Surface Mode Switcher: Authoritative DNS Records vs DDNS Sync Profiles -->
+    <div v-if="!listEmpty" class="flex flex-wrap items-center justify-between gap-2">
+      <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5 text-xs" role="group">
+        <button
+          type="button"
+          :class="cn('rounded px-3 py-1 font-medium transition-colors', ddnsSurface === 'records' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')"
+          @click="ddnsSurface = 'records'"
+        >
+          {{ $t("networking.ddns.records.viewRecords") }}
+        </button>
+        <button
+          type="button"
+          :class="cn('rounded px-3 py-1 font-medium transition-colors', ddnsSurface === 'profiles' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')"
+          @click="ddnsSurface = 'profiles'"
+        >
+          {{ $t("networking.ddns.records.viewProfiles") }} ({{ profiles.length }})
+        </button>
+      </div>
+    </div>
+
+    <DdnsRecordsBoard
+      v-if="ddnsSurface === 'records' && !listEmpty"
+      :profiles="rows"
+      :node-by-id="nodeById"
+      :assessment-of="assessmentOf"
+      :menu-for="menuFor"
+      @select="(profile, el) => sheet.open(profile.id, el)"
+      @run="(profile) => (runTarget = profile)"
+    />
+
     <DataTable
+      v-else
       state-key="profiles"
       :columns="columns"
       :rows="rows"

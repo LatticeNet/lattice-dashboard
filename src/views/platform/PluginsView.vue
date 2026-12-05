@@ -38,6 +38,7 @@ import {
 } from "./pluginsModel";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import PlatformBootstrapStrip from "./PlatformBootstrapStrip.vue";
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
 import AttentionList, { type AttentionItem } from "@/components/common/AttentionList.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -364,6 +365,8 @@ async function runVerify() {
         </Button>
       </template>
     </PageHeader>
+
+    <PlatformBootstrapStrip />
 
     <div
       v-if="consoleReleaseQuery.data.value"
