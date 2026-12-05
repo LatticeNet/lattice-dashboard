@@ -65,7 +65,7 @@ import AttentionList, { type AttentionItem } from "@/components/common/Attention
 import StatusDot from "@/components/common/StatusDot.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import DataState from "@/components/common/DataState.vue";
-import FleetMap, { type FleetMapSpread } from "@/components/fleet/FleetMap.vue";
+import FleetMap, { type FleetMapSpread, type FleetMapVpnEdge } from "@/components/fleet/FleetMap.vue";
 import FleetGlobe, { type GlobeArc } from "@/components/fleet/FleetGlobe.vue";
 import type { FactState, FleetMapFacts, LatencyFact } from "@/components/fleet/fleetMapTypes";
 import NodeSheet from "@/components/fleet/NodeSheet.vue";
@@ -89,6 +89,10 @@ const groupsQuery = useAsyncData<GroupView[]>(
 );
 const lineChainsQuery = useAsyncData<LineChainView[]>(
   (signal) => (canReadProxy.value ? api.proxy.lineChains({ signal }).then((r) => r.chains ?? []) : Promise.resolve([])),
+  { immediate: canReadProxy.value, pollInterval: 30_000 },
+);
+const topologyEdgesQuery = useAsyncData(
+  (signal) => (canReadProxy.value ? api.proxy.topologyEdges({ signal }).then((r) => r.edges ?? []).catch(() => []) : Promise.resolve([])),
   { immediate: canReadProxy.value, pollInterval: 30_000 },
 );
 const workloadsQuery = useAsyncData<WorkloadUnit[]>(
@@ -167,33 +171,55 @@ const groupColorsByNode = computed(() => {
   return m;
 });
 
+const hasActiveMapFilters = computed(() => Boolean(ownerFilter.value || groupFilter.value));
+
+function clearMapFilters(): void {
+  ownerFilter.value = "";
+  groupFilter.value = "";
+}
+
+const vpnNodePairs = computed<FleetMapVpnEdge[]>(() => {
+  if (!vpnLayerOn.value) return [];
+  const visibleIds = new Set(nodes.value.map((n) => n.id));
+  const seen = new Set<string>();
+  const out: FleetMapVpnEdge[] = [];
+  for (const edge of topologyEdgesQuery.data.value ?? []) {
+    if (!visibleIds.has(edge.from_node_id) && !visibleIds.has(edge.to_node_id)) continue;
+    const k = `${edge.from_node_id}->${edge.to_node_id}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ fromNodeId: edge.from_node_id, toNodeId: edge.to_node_id, lineCount: edge.line_count });
+  }
+  for (const ch of lineChainsQuery.data.value ?? []) {
+    const fromId = ch.source_node_id || (ch as unknown as { relay_node_id?: string }).relay_node_id;
+    const toId = ch.current?.target_node_id || (ch as unknown as { exit_node_id?: string }).exit_node_id;
+    if (!fromId || !toId || (!visibleIds.has(fromId) && !visibleIds.has(toId))) continue;
+    const k = `${fromId}->${toId}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ fromNodeId: fromId, toNodeId: toId, lineCount: 1 });
+  }
+  return out;
+});
+
 const globeArcs = computed<GlobeArc[]>(() => {
   const out: GlobeArc[] = [];
   const byId = new Map(allNodes.value.map((n) => [n.id, n]));
   const visibleIds = new Set(nodes.value.map((n) => n.id));
 
-  if (vpnLayerOn.value) {
-    const seen = new Set<string>();
-    for (const ch of lineChainsQuery.data.value ?? []) {
-      const fromId = (ch as unknown as { relay_node_id?: string; source_node_id?: string }).relay_node_id || (ch as unknown as { node_id?: string }).node_id;
-      const toId = (ch as unknown as { exit_node_id?: string; target_node_id?: string }).exit_node_id;
-      if (!fromId || !toId || (!visibleIds.has(fromId) && !visibleIds.has(toId))) continue;
-      const key = `${fromId}->${toId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const a = byId.get(fromId);
-      const b = byId.get(toId);
-      if (typeof a?.geo?.lat === "number" && typeof a?.geo?.lon === "number" && typeof b?.geo?.lat === "number" && typeof b?.geo?.lon === "number") {
-        out.push({
-          id: `vpn:${key}`,
-          fromLat: a.geo.lat,
-          fromLon: a.geo.lon,
-          toLat: b.geo.lat,
-          toLon: b.geo.lon,
-          kind: "vpn",
-          color: "#38bdf8",
-        });
-      }
+  for (const edge of vpnNodePairs.value) {
+    const a = byId.get(edge.fromNodeId);
+    const b = byId.get(edge.toNodeId);
+    if (typeof a?.geo?.lat === "number" && typeof a?.geo?.lon === "number" && typeof b?.geo?.lat === "number" && typeof b?.geo?.lon === "number") {
+      out.push({
+        id: `vpn:${edge.fromNodeId}->${edge.toNodeId}`,
+        fromLat: a.geo.lat,
+        fromLon: a.geo.lon,
+        toLat: b.geo.lat,
+        toLon: b.geo.lon,
+        kind: "vpn",
+        color: "#38bdf8",
+      });
     }
   }
 
@@ -566,7 +592,7 @@ const STATUS_TEXT: Record<string, string> = {
     <AttentionList :items="attention" />
 
     <EmptyState
-      v-if="nodesQuery.data.value !== undefined && nodes.length === 0"
+      v-if="nodesQuery.data.value !== undefined && allNodes.length === 0"
       :title="$t('fleet.map.emptyTitle')"
       :description="$t('fleet.map.emptyDescription')"
     />
@@ -617,6 +643,17 @@ const STATUS_TEXT: Record<string, string> = {
             <option value="">{{ $t("fleet.map.filters.allGroups") }}</option>
             <option v-for="g in groupsQuery.data.value ?? []" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
+
+          <Button
+            v-if="hasActiveMapFilters"
+            variant="ghost"
+            size="sm"
+            type="button"
+            class="h-7 px-2 text-xs"
+            @click="clearMapFilters"
+          >
+            {{ $t("common.actions.clear") }}
+          </Button>
         </div>
 
         <!-- Overlay Layer Toggles -->
@@ -661,7 +698,17 @@ const STATUS_TEXT: Record<string, string> = {
         </div>
       </div>
 
-      <div class="min-w-0 space-y-2">
+      <EmptyState
+        v-if="nodes.length === 0"
+        :title="$t('fleet.map.emptyTitle')"
+        :description="$t('fleet.map.emptyDescription')"
+      >
+        <Button v-if="hasActiveMapFilters" variant="outline" size="sm" type="button" @click="clearMapFilters">
+          {{ $t("common.actions.clear") }}
+        </Button>
+      </EmptyState>
+
+      <div v-else class="min-w-0 space-y-2">
         <div ref="mapWrap" class="relative">
           <FleetGlobe
             v-if="mapMode === '3d'"
@@ -681,6 +728,11 @@ const STATUS_TEXT: Record<string, string> = {
             :active-ids="activeIds"
             :facts="facts"
             :arcs="arcsOn"
+            :vpn-arcs="vpnNodePairs"
+            :group-colors-by-node="groupColorsByNode"
+            :workload-counts="workloadCountsByNode"
+            :show-groups="groupsLayerOn"
+            :show-workloads="workloadsLayerOn"
             :highlight-id="hoverId"
             :list-box="listBox"
             @select="onSelect"

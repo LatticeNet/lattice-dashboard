@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { RotateCw, Server } from "lucide-vue-next";
+import { ArrowRight, RotateCw, Server, Waypoints } from "lucide-vue-next";
 import { api, unwrap, type Node } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 import { useAsyncData } from "@/composables/useAsyncData";
@@ -93,6 +93,7 @@ const selectedScope = ref("");
 const selectedRel = ref("");
 const searchQuery = ref("");
 const entitiesLayout = ref<"byNode" | "flat">("byNode");
+const edgesLayout = ref<"byNode" | "flat">("byNode");
 
 const nodesQuery = useAsyncData<Node[]>(
   (signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")),
@@ -166,12 +167,60 @@ const groupedByNode = computed(() => {
   });
 });
 
+const entityById = computed(() => {
+  const m = new Map<string, (typeof allEntities.value)[number]>();
+  for (const ent of allEntities.value) {
+    m.set(ent.id, ent);
+  }
+  return m;
+});
+
+function resolveGraphRefNodeId(refId: string): string | undefined {
+  const ent = entityById.value.get(refId);
+  if (ent?.labels?.node_id) return ent.labels.node_id;
+  if (refId.startsWith("node:")) return refId.slice("node:".length);
+  const colon = refId.indexOf(":");
+  if (colon <= 0) return undefined;
+  const rest = refId.slice(colon + 1);
+  const slash = rest.indexOf("/");
+  if (slash > 0) return rest.slice(0, slash);
+  return undefined;
+}
+
+function formatGraphRefLabel(refId: string): { kind: string; short: string; nodeId?: string } {
+  const ent = entityById.value.get(refId);
+  const colon = refId.indexOf(":");
+  const kind = ent?.kind || (colon > 0 ? refId.slice(0, colon) : "entity");
+  const nodeId = resolveGraphRefNodeId(refId);
+  if (refId.startsWith("node:") && nodeId) {
+    return { kind: "node", short: nodeNameById.value.get(nodeId) || ent?.name || nodeId, nodeId };
+  }
+  const short = ent?.name || refId.split("/").pop() || refId;
+  return { kind, short, nodeId };
+}
+
 const filteredEdges = computed(() =>
   filterGraphEdges(allEdges.value, {
     rel: selectedRel.value || undefined,
     query: searchQuery.value,
   }),
 );
+
+const groupedEdgesByNode = computed(() => {
+  const groups = new Map<string, { nodeId?: string; title: string; items: typeof filteredEdges.value }>();
+  for (const ed of filteredEdges.value) {
+    const nid = resolveGraphRefNodeId(ed.from) || resolveGraphRefNodeId(ed.to);
+    const key = nid || "__global__";
+    const title = nid ? (nodeNameById.value.get(nid) || nid) : t("fleet.graph.globalEntities");
+    const bucket = groups.get(key) ?? { nodeId: nid, title, items: [] };
+    bucket.items.push(ed);
+    groups.set(key, bucket);
+  }
+  return [...groups.values()].sort((a, b) => {
+    if (!a.nodeId !== !b.nodeId) return a.nodeId ? -1 : 1;
+    return b.items.length - a.items.length || a.title.localeCompare(b.title);
+  });
+});
 
 const costSummary = computed(() =>
   summaryQuery.data.value?.cost_totals?.length
@@ -291,6 +340,22 @@ async function refreshAll(): Promise<void> {
         <option value="">{{ t("fleet.graph.allRelations") }}</option>
         <option v-for="rel in relations" :key="rel" :value="rel">{{ rel }}</option>
       </select>
+      <div v-if="activeTab === 'edges'" class="ms-auto inline-flex rounded-md border border-border bg-muted/30 p-0.5 text-xs">
+        <button
+          type="button"
+          :class="edgesLayout === 'byNode' ? 'rounded bg-background px-2.5 py-1 font-medium text-foreground shadow-xs' : 'px-2.5 py-1 text-muted-foreground'"
+          @click="edgesLayout = 'byNode'"
+        >
+          {{ t("fleet.graph.groupByNode") }}
+        </button>
+        <button
+          type="button"
+          :class="edgesLayout === 'flat' ? 'rounded bg-background px-2.5 py-1 font-medium text-foreground shadow-xs' : 'px-2.5 py-1 text-muted-foreground'"
+          @click="edgesLayout = 'flat'"
+        >
+          {{ t("fleet.graph.flatTable") }}
+        </button>
+      </div>
     </div>
 
     <!-- By-Node Attribution View -->
@@ -371,6 +436,60 @@ async function refreshAll(): Promise<void> {
       </table>
     </div>
 
+    <div v-else-if="activeTab === 'edges' && edgesLayout === 'byNode'" class="space-y-3">
+      <div
+        v-for="grp in groupedEdgesByNode"
+        :key="grp.nodeId || '__global__'"
+        class="rounded-lg border border-border bg-card p-3.5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+          <div class="flex items-center gap-2 text-sm font-medium">
+            <Waypoints class="size-4 text-primary" aria-hidden="true" />
+            <RouterLink
+              v-if="grp.nodeId"
+              :to="{ name: 'node-detail', params: { id: grp.nodeId } }"
+              class="hover:text-primary hover:underline"
+            >
+              {{ grp.title }}
+            </RouterLink>
+            <span v-else>{{ grp.title }}</span>
+            <span v-if="grp.nodeId" class="font-mono text-xs text-muted-foreground">{{ grp.nodeId }}</span>
+          </div>
+          <span class="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular">
+            {{ grp.items.length }} edges
+          </span>
+        </div>
+        <div class="mt-2.5 grid grid-cols-1 gap-1.5 text-xs md:grid-cols-2">
+          <div
+            v-for="ed in grp.items"
+            :key="`${ed.from}:${ed.rel}:${ed.to}:${ed.seq ?? 0}:${ed.source}`"
+            class="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/15 px-2.5 py-1.5"
+            :title="`${ed.from} -[${ed.rel}]-> ${ed.to}`"
+          >
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="shrink-0 rounded bg-primary/10 px-1 py-0.5 font-mono text-[10px] text-primary">
+                {{ formatGraphRefLabel(ed.from).kind }}
+              </span>
+              <span class="truncate font-medium text-foreground">{{ formatGraphRefLabel(ed.from).short }}</span>
+              <ArrowRight class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="shrink-0 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {{ ed.rel }}
+              </span>
+              <ArrowRight class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="shrink-0 rounded bg-primary/10 px-1 py-0.5 font-mono text-[10px] text-primary">
+                {{ formatGraphRefLabel(ed.to).kind }}
+              </span>
+              <span class="truncate font-medium text-foreground">{{ formatGraphRefLabel(ed.to).short }}</span>
+            </div>
+            <span class="shrink-0 font-mono text-[10px] text-muted-foreground">{{ ed.source }}</span>
+          </div>
+        </div>
+      </div>
+      <div v-if="groupedEdgesByNode.length === 0" class="rounded-lg border py-8 text-center text-xs text-muted-foreground">
+        {{ t("fleet.graph.emptyEdges") }}
+      </div>
+    </div>
+
     <div v-else-if="activeTab === 'edges'" class="overflow-x-auto rounded-lg border">
       <table class="w-full text-left text-xs">
         <thead class="border-b bg-muted/40 text-muted-foreground">
@@ -378,20 +497,45 @@ async function refreshAll(): Promise<void> {
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.from") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.rel") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.to") }}</th>
+            <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.hostNode") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.attrs") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.source") }}</th>
           </tr>
         </thead>
         <tbody class="divide-y">
           <tr v-for="ed in filteredEdges" :key="`${ed.from}:${ed.rel}:${ed.to}:${ed.seq ?? 0}:${ed.source}`" class="hover:bg-muted/20">
-            <td class="px-3 py-2 font-mono">{{ ed.from }}</td>
-            <td class="px-3 py-2 font-medium">{{ ed.rel }}</td>
-            <td class="px-3 py-2 font-mono">{{ ed.to }}</td>
+            <td class="px-3 py-2">
+              <div class="flex items-center gap-1.5">
+                <span class="rounded bg-primary/10 px-1 py-0.5 font-mono text-[10px] text-primary">{{ formatGraphRefLabel(ed.from).kind }}</span>
+                <span class="font-medium">{{ formatGraphRefLabel(ed.from).short }}</span>
+              </div>
+              <div class="font-mono text-[11px] text-muted-foreground">{{ ed.from }}</div>
+            </td>
+            <td class="px-3 py-2">
+              <span class="rounded border border-border bg-muted/30 px-1.5 py-0.5 font-mono text-[11px] font-medium">{{ ed.rel }}</span>
+            </td>
+            <td class="px-3 py-2">
+              <div class="flex items-center gap-1.5">
+                <span class="rounded bg-primary/10 px-1 py-0.5 font-mono text-[10px] text-primary">{{ formatGraphRefLabel(ed.to).kind }}</span>
+                <span class="font-medium">{{ formatGraphRefLabel(ed.to).short }}</span>
+              </div>
+              <div class="font-mono text-[11px] text-muted-foreground">{{ ed.to }}</div>
+            </td>
+            <td class="px-3 py-2">
+              <RouterLink
+                v-if="resolveGraphRefNodeId(ed.from) || resolveGraphRefNodeId(ed.to)"
+                :to="{ name: 'node-detail', params: { id: (resolveGraphRefNodeId(ed.from) || resolveGraphRefNodeId(ed.to))! } }"
+                class="font-medium text-primary hover:underline"
+              >
+                {{ nodeNameById.get((resolveGraphRefNodeId(ed.from) || resolveGraphRefNodeId(ed.to))!) || resolveGraphRefNodeId(ed.from) || resolveGraphRefNodeId(ed.to) }}
+              </RouterLink>
+              <span v-else class="text-muted-foreground">-</span>
+            </td>
             <td class="px-3 py-2 font-mono text-muted-foreground">{{ formatJSONCompact(ed.attrs) || "-" }}</td>
             <td class="px-3 py-2 font-mono text-muted-foreground">{{ ed.source }}</td>
           </tr>
           <tr v-if="filteredEdges.length === 0">
-            <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">{{ t("fleet.graph.emptyEdges") }}</td>
+            <td colspan="6" class="px-3 py-8 text-center text-muted-foreground">{{ t("fleet.graph.emptyEdges") }}</td>
           </tr>
         </tbody>
       </table>

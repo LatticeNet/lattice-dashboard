@@ -342,6 +342,14 @@ export interface Viewport {
 /** Map units of slack past each edge, so a mark at the edge can still be panned off the corner controls. */
 export const PAN_SLACK = 28;
 
+export function wrapWorldX(x: number, scale: number): number {
+  const w = MAP_WIDTH * scale;
+  if (!(w > 0)) return 0;
+  let norm = ((x % w) + w) % w;
+  if (norm > w / 2) norm -= w;
+  return norm;
+}
+
 function clampTo(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }

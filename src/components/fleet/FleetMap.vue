@@ -65,6 +65,7 @@ import {
   spreadCapacity,
   spreadSlots,
   viewportBetween,
+  wrapWorldX,
   zoomAround,
   type ArcTone,
   type ClusterAction,
@@ -91,6 +92,12 @@ export interface FleetMapSpread {
   box: { left: number; top: number; right: number; bottom: number };
 }
 
+export interface FleetMapVpnEdge {
+  fromNodeId: string;
+  toNodeId: string;
+  lineCount?: number;
+}
+
 const props = withDefaults(
   defineProps<{
     nodes: readonly FleetMapNode[];
@@ -102,12 +109,32 @@ const props = withDefaults(
     facts?: FleetMapFacts;
     /** Draw the probe arcs from the latency source. */
     arcs?: boolean;
+    /** Draw VPN relay-to-exit arcs on the 2D map. */
+    vpnArcs?: readonly FleetMapVpnEdge[];
+    /** Group halo hex colors keyed by node id. */
+    groupColorsByNode?: ReadonlyMap<string, string>;
+    /** Workload counts keyed by node id. */
+    workloadCounts?: ReadonlyMap<string, number>;
+    showGroups?: boolean;
+    showWorkloads?: boolean;
     /** A member the page's list points at, drawn as if hovered. */
     highlightId?: string | null;
     /** The box the page's list of a spread's members covers, in px from the map's top left; a leg's card stays clear of it. */
     listBox?: PxBox | null;
   }>(),
-  { compact: false, activeIds: () => [], facts: undefined, arcs: false, highlightId: null, listBox: null },
+  {
+    compact: false,
+    activeIds: () => [],
+    facts: undefined,
+    arcs: false,
+    vpnArcs: () => [],
+    groupColorsByNode: undefined,
+    workloadCounts: undefined,
+    showGroups: false,
+    showWorkloads: false,
+    highlightId: null,
+    listBox: null,
+  },
 );
 
 const emit = defineEmits<{
@@ -288,8 +315,14 @@ function stopAnimation(): void {
   animationTarget = null;
 }
 
-function setViewport(next: Viewport): void {
+function setViewport(next: Viewport, wrapX = false): void {
   stopAnimation();
+  if (wrapX && !props.compact) {
+    const scale = Math.max(1, Math.min(maxZoom.value, next.scale));
+    const y = scale <= 1 ? 0 : Math.max(MAP_HEIGHT * (1 - scale) - 28, Math.min(28, next.y));
+    viewport.value = { scale, x: wrapWorldX(next.x, scale), y };
+    return;
+  }
   viewport.value = clampViewport(next, maxZoom.value);
 }
 
@@ -358,10 +391,10 @@ function onWheel(event: WheelEvent): void {
   if (props.compact) return;
   const pinch = event.ctrlKey || event.metaKey;
   const current = viewport.value;
-  if (!pinch && current.scale > 1 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+  if (!pinch && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
     event.preventDefault();
     const rect = svg.value!.getBoundingClientRect();
-    setViewport({ ...current, x: current.x - (event.deltaX / rect.width) * MAP_WIDTH });
+    setViewport({ ...current, x: current.x - (event.deltaX / rect.width) * MAP_WIDTH }, true);
     return;
   }
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
@@ -443,19 +476,20 @@ function onPointerMove(event: PointerEvent): void {
     if (Math.abs(dxPx) + Math.abs(dyPx) <= 4) return;
     gesture.moved = true;
     // Captured only once it is a drag, so a press that stays put is a click on the mark under it.
-    if (viewport.value.scale > 1) {
-      svg.value?.setPointerCapture?.(event.pointerId);
-      panning.value = true;
-      hideCard();
-    }
+    svg.value?.setPointerCapture?.(event.pointerId);
+    panning.value = true;
+    hideCard();
   }
   if (!panning.value) return;
   const rect = svg.value!.getBoundingClientRect();
-  setViewport({
-    scale: gesture.from.scale,
-    x: gesture.from.x + (dxPx / rect.width) * MAP_WIDTH,
-    y: gesture.from.y + (dyPx / rect.height) * MAP_HEIGHT,
-  });
+  setViewport(
+    {
+      scale: gesture.from.scale,
+      x: gesture.from.x + (dxPx / rect.width) * MAP_WIDTH,
+      y: gesture.from.y + (dyPx / rect.height) * MAP_HEIGHT,
+    },
+    true,
+  );
 }
 
 function onPointerUp(event: PointerEvent): void {
@@ -1068,6 +1102,50 @@ function legTone(node: FleetMapNode): string {
   return LEG_TONE[clusterTone([nodeStatus(node)])];
 }
 
+const vpnArcPaths = computed(() => {
+  if (props.compact || !props.vpnArcs?.length) return [];
+  const clusterOfNode = new Map<string, { x: number; y: number; key: string }>();
+  for (const c of visibleClusters.value) {
+    for (const id of c.ids) clusterOfNode.set(id, { x: c.x, y: c.y, key: c.key });
+  }
+  if (spread.value) {
+    for (const id of spread.value.ids) clusterOfNode.set(id, { x: spread.value.x, y: spread.value.y, key: spread.value.key });
+  }
+  const seen = new Set<string>();
+  const out: { key: string; paths: string[] }[] = [];
+  for (const edge of props.vpnArcs) {
+    const a = clusterOfNode.get(edge.fromNodeId);
+    const b = clusterOfNode.get(edge.toNodeId);
+    if (!a || !b || a.key === b.key) continue;
+    const pairKey = `${a.key}->${b.key}`;
+    if (seen.has(pairKey)) continue;
+    seen.add(pairKey);
+    out.push({
+      key: pairKey,
+      paths: arcPaths({ x: zx(a.x), y: zy(a.y) }, { x: zx(b.x), y: zy(b.y) }, MAP_WIDTH * zoomLevel.value, 0.16),
+    });
+  }
+  return out;
+});
+
+function clusterGroupColor(ids: readonly string[]): string | undefined {
+  if (!props.showGroups || !props.groupColorsByNode) return undefined;
+  for (const id of ids) {
+    const c = props.groupColorsByNode.get(id);
+    if (c) return c;
+  }
+  return undefined;
+}
+
+function clusterWorkloads(ids: readonly string[]): number {
+  if (!props.showWorkloads || !props.workloadCounts) return 0;
+  let total = 0;
+  for (const id of ids) total += props.workloadCounts.get(id) ?? 0;
+  return total;
+}
+
+const WORLD_COPY_SHIFTS = [-MAP_WIDTH, 0, MAP_WIDTH] as const;
+
 defineExpose({
   reset: () => setViewport({ scale: 1, x: 0, y: 0 }),
   /** Fold an open spread; with `returnFocus`, focus goes back to its pile (the page's list closing it from the keyboard). */
@@ -1081,7 +1159,7 @@ defineExpose({
       <svg
         ref="svg"
         :viewBox="`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`"
-        :class="cn('block aspect-[2/1] w-full select-none outline-none', !compact && (viewport.scale > 1 ? 'touch-none' : 'touch-pan-y'), !compact && viewport.scale > 1 && (panning ? 'cursor-grabbing' : 'cursor-grab'))"
+        :class="cn('block aspect-[2/1] w-full select-none outline-none', !compact && (viewport.scale > 1 ? 'touch-none' : 'touch-pan-y'), !compact && (panning ? 'cursor-grabbing' : 'cursor-grab'))"
         :role="compact ? 'img' : 'group'"
         :aria-label="$t('fleet.map.aria', { located: located.length, total: nodes.length })"
         :aria-describedby="compact ? undefined : 'fleet-map-keys'"
@@ -1096,15 +1174,17 @@ defineExpose({
         @keydown="onMapKeydown"
       >
         <g :transform="`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`" aria-hidden="true">
-          <path :d="landPath" fill="oklch(0.32 0.03 215 / 0.72)" stroke="oklch(0.32 0.03 215 / 0.72)" stroke-width="0.6" stroke-linejoin="round" />
-          <path
-            :d="landPath"
-            fill="none"
-            stroke="oklch(0.64 0.05 210 / 0.5)"
-            stroke-width="0.5"
-            stroke-linejoin="round"
-            vector-effect="non-scaling-stroke"
-          />
+          <g v-for="shift in compact ? [0] : WORLD_COPY_SHIFTS" :key="shift" :transform="shift ? `translate(${shift} 0)` : undefined">
+            <path :d="landPath" fill="oklch(0.32 0.03 215 / 0.72)" stroke="oklch(0.32 0.03 215 / 0.72)" stroke-width="0.6" stroke-linejoin="round" />
+            <path
+              :d="landPath"
+              fill="none"
+              stroke="oklch(0.64 0.05 210 / 0.5)"
+              stroke-width="0.5"
+              stroke-linejoin="round"
+              vector-effect="non-scaling-stroke"
+            />
+          </g>
         </g>
 
         <!--
@@ -1113,6 +1193,65 @@ defineExpose({
           this one transform, not every mark.
         -->
         <g :transform="`translate(${viewport.x} ${viewport.y})`">
+          <!-- Adjacent world copies (-1, +1) so horizontal pan wraps seamlessly across oceans -->
+          <template v-if="!compact">
+            <g
+              v-for="copyShift in [-1, 1]"
+              :key="`copy-${copyShift}`"
+              :transform="`translate(${copyShift * MAP_WIDTH * zoomLevel} 0)`"
+              aria-hidden="true"
+              class="pointer-events-none opacity-85"
+            >
+              <g v-if="vpnArcPaths.length">
+                <path
+                  v-for="(d, idx) in vpnArcPaths.flatMap((v) => v.paths)"
+                  :key="`vpnc-${idx}`"
+                  :d="d"
+                  fill="none"
+                  stroke="#38bdf8"
+                  :stroke-width="px(1.5)"
+                  stroke-linecap="round"
+                  opacity="0.72"
+                />
+              </g>
+              <g v-for="cluster in visibleClusters" :key="`cc-${cluster.key}`">
+                <circle
+                  v-if="clusterGroupColor(cluster.ids)"
+                  :cx="zx(cluster.x)"
+                  :cy="zy(cluster.y)"
+                  :r="px(clusterRadius(cluster.ids.length, MARK_PX) + 5)"
+                  fill="none"
+                  :stroke="clusterGroupColor(cluster.ids)"
+                  :stroke-width="px(1.5)"
+                  opacity="0.75"
+                />
+                <circle
+                  :cx="zx(cluster.x)"
+                  :cy="zy(cluster.y)"
+                  :r="px(clusterRadius(cluster.ids.length, MARK_PX))"
+                  :class="[TONE[cluster.tone].fill, TONE[cluster.tone].stroke]"
+                  :stroke-width="px(1.5)"
+                />
+              </g>
+            </g>
+          </template>
+
+          <!-- VPN relay-to-exit arcs -->
+          <g v-if="vpnArcPaths.length" data-testid="fleet-map-vpn-arcs" class="pointer-events-none">
+            <g v-for="vpn in vpnArcPaths" :key="vpn.key" :class="spread ? 'fleet-map-dim' : undefined">
+              <path
+                v-for="(d, index) in vpn.paths"
+                :key="index"
+                :d="d"
+                fill="none"
+                stroke="#38bdf8"
+                :stroke-width="px(1.6)"
+                stroke-linecap="round"
+                opacity="0.78"
+              />
+            </g>
+          </g>
+
           <!-- Probe arcs, under the marks so a mark always takes the pointer first. -->
           <g v-if="arcs.length" data-testid="fleet-map-arcs">
             <g
@@ -1161,6 +1300,16 @@ defineExpose({
             <!-- 44 px across on a phone, just past the mark with a mouse. -->
             <circle v-if="!compact" :cx="zx(cluster.x)" :cy="zy(cluster.y)" :r="px(hitRadius(cluster.ids.length))" fill="transparent" />
             <circle
+              v-if="clusterGroupColor(cluster.ids)"
+              :cx="zx(cluster.x)"
+              :cy="zy(cluster.y)"
+              :r="px(clusterRadius(cluster.ids.length, MARK_PX) + 5.5)"
+              fill="none"
+              :stroke="clusterGroupColor(cluster.ids)"
+              :stroke-width="px(1.5)"
+              opacity="0.85"
+            />
+            <circle
               v-if="ringFor(cluster.ids, { kind: 'cluster', key: cluster.key })"
               :cx="zx(cluster.x)"
               :cy="zy(cluster.y)"
@@ -1201,6 +1350,24 @@ defineExpose({
                   class="fill-white font-mono font-semibold"
                   :font-size="px(8.5)"
                 >{{ cluster.down }}</text>
+              </g>
+              <g v-if="clusterWorkloads(cluster.ids) > 0">
+                <circle
+                  :cx="zx(cluster.x) - px(clusterRadius(cluster.ids.length, MARK_PX) * 0.85)"
+                  :cy="zy(cluster.y) - px(clusterRadius(cluster.ids.length, MARK_PX) * 0.85)"
+                  :r="px(6.5)"
+                  fill="#0284c7"
+                  stroke="#38bdf8"
+                  :stroke-width="px(0.8)"
+                />
+                <text
+                  :x="zx(cluster.x) - px(clusterRadius(cluster.ids.length, MARK_PX) * 0.85)"
+                  :y="zy(cluster.y) - px(clusterRadius(cluster.ids.length, MARK_PX) * 0.85)"
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                  class="fill-white font-mono font-semibold"
+                  :font-size="px(8)"
+                >{{ clusterWorkloads(cluster.ids) }}</text>
               </g>
             </g>
           </g>
