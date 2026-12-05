@@ -137,7 +137,7 @@ test("loading until the first answer; empty is an answer with no rows", () => {
 // ── kind filter in the URL ──────────────────────────────────────────────────
 
 test("the kind filter reads comma lists and repeated keys, in chip order, dropping unknown words", () => {
-  assert.deepEqual(parseKindFilter("share,machine_renewal"), ["machine_renewal", "share"]);
+  assert.deepEqual(parseKindFilter("share,declared_expiry,machine_renewal"), ["machine_renewal", "declared_expiry", "share"]);
   assert.deepEqual(parseKindFilter(["vpn_user", "tls_certificate,bogus"]), ["vpn_user", "tls_certificate"]);
   assert.deepEqual(parseKindFilter(undefined), []);
   assert.deepEqual(parseKindFilter(42), []);
@@ -145,8 +145,8 @@ test("the kind filter reads comma lists and repeated keys, in chip order, droppi
 });
 
 test("every kind selected is the same as none, and leaves the URL clean", () => {
-  assert.deepEqual(parseKindFilter("machine_renewal,vpn_user,share,tls_certificate"), []);
-  assert.equal(kindFilterQuery(["machine_renewal", "vpn_user", "share", "tls_certificate"]), undefined);
+  assert.deepEqual(parseKindFilter("machine_renewal,declared_expiry,vpn_user,share,tls_certificate"), []);
+  assert.equal(kindFilterQuery(["machine_renewal", "declared_expiry", "vpn_user", "share", "tls_certificate"]), undefined);
   assert.equal(kindFilterQuery([]), undefined);
   assert.equal(kindFilterQuery(["share", "vpn_user"]), "vpn_user,share");
 });
@@ -154,14 +154,20 @@ test("every kind selected is the same as none, and leaves the URL clean", () => 
 test("toggling a chip adds or removes its kind", () => {
   assert.deepEqual(toggleKind([], "share"), ["share"]);
   assert.deepEqual(toggleKind(["share", "vpn_user"], "share"), ["vpn_user"]);
-  assert.deepEqual(toggleKind(["machine_renewal", "vpn_user", "share"], "tls_certificate"), []);
+  assert.deepEqual(toggleKind(["machine_renewal", "declared_expiry", "vpn_user", "share"], "tls_certificate"), []);
 });
 
 test("no filter shows every row, kinds the console does not know included", () => {
-  const rows = [...PROD, item("x", "2026-10-02", { kind: "provider_subscription" }), item("y", "2026-10-03", { kind: "share" })];
+  const rows = [
+    ...PROD,
+    item("roobli.org", "2026-10-01", { kind: "declared_expiry" }),
+    item("x", "2026-10-02", { kind: "provider_subscription" }),
+    item("y", "2026-10-03", { kind: "share" }),
+  ];
   assert.equal(filterByKinds(rows, []).length, rows.length);
   assert.deepEqual(filterByKinds(rows, ["share"]).map((r) => r.title), ["y"]);
-  assert.deepEqual(kindCounts(rows), { machine_renewal: 6, vpn_user: 0, share: 1, tls_certificate: 0 });
+  assert.deepEqual(filterByKinds(rows, ["declared_expiry"]).map((r) => r.title), ["roobli.org"]);
+  assert.deepEqual(kindCounts(rows), { machine_renewal: 6, declared_expiry: 1, vpn_user: 0, share: 1, tls_certificate: 0 });
 });
 
 test("a row opens the server's path on this origin, or the page that owns its kind", () => {
@@ -194,6 +200,12 @@ test("a VPN identity's row opens that identity in vpn-core's Users page", () => 
   assert.equal(rowHref({ kind: "vpn_user", id: "vpnu_7k2", href: "/plugins/latticenet.vpn-core/lines" }), "/plugins/latticenet.vpn-core/lines");
   // An off-site href is never followed.
   assert.equal(rowHref({ kind: "vpn_user", id: "vpnu_7k2", href: "//evil.example/users" }), "/plugins/latticenet.vpn-core/users?open=vpnu_7k2");
+  // Declared expiry rows preserve local server hrefs and fall back to Inventory.
+  assert.equal(
+    rowHref({ kind: "declared_expiry", id: "exp_1", href: "/inventory?declared=exp_1" }),
+    "/inventory?declared=exp_1",
+  );
+  assert.equal(rowHref({ kind: "declared_expiry", id: "exp_1", href: "" }), "/inventory");
 });
 
 test("hidden kinds are named in chip order, and an old server's row count is ignored", () => {

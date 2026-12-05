@@ -1293,7 +1293,7 @@ export default {
     },
     upcoming: {
       title: "Upcoming",
-      description: "Everything with a date that runs out: machine renewals, VPN users, shares and TLS certificates.",
+      description: "Everything with a date that runs out: machine renewals, domains and credentials, VPN users, shares and TLS certificates.",
       panelTitle: "Upcoming",
       tile: {
         label: "Runs out: all kinds, auto-renewals excluded",
@@ -1324,6 +1324,7 @@ export default {
       reminderOff: "Reminder off",
       kinds: {
         machine_renewal: "Machine renewal",
+        declared_expiry: "Domain / credential",
         vpn_user: "VPN user",
         share: "Share",
         tls_certificate: "TLS certificate",
@@ -1333,18 +1334,20 @@ export default {
         label: "Kind",
         all: "All",
         machine_renewal: "Machines",
+        declared_expiry: "Domains & credentials",
         vpn_user: "VPN users",
         share: "Shares",
         tls_certificate: "TLS certificates",
       },
       empty: {
         title: "Nothing runs out in the next {days} days",
-        description: "Machine renewals, VPN users, shares and TLS certificates with a date are listed here once one comes within range.",
+        description: "Machine renewals, domains and credentials, VPN users, shares and TLS certificates with a date are listed here once one comes within range.",
         filteredTitle: "Nothing of the selected kinds runs out in the next {days} days",
         showAll: "Show all kinds",
       },
       kindsInSentence: {
         machine_renewal: "machine renewals",
+        declared_expiry: "domains and credentials",
         vpn_user: "VPN users",
         share: "shares",
         tls_certificate: "TLS certificates",

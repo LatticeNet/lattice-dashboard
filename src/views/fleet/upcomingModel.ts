@@ -13,7 +13,7 @@ import { canonicalCurrency } from "@/lib/currency";
 import { formatMoney } from "@/lib/format";
 
 /** The kinds the console knows how to name and filter, in the order the chips show them. */
-export const EXPIRING_KINDS = ["machine_renewal", "vpn_user", "share", "tls_certificate"] as const;
+export const EXPIRING_KINDS = ["machine_renewal", "declared_expiry", "vpn_user", "share", "tls_certificate"] as const;
 
 /**
  * Each kind needs the read scope of its own list (inventory, proxy users,
@@ -255,6 +255,7 @@ export const VPN_USERS_PATH = "/plugins/latticenet.vpn-core/users";
 // `/inventory?machine=<profile id>`, `/plugins/latticenet.vpn-core/users`,
 // `/platform/publishing?origin=share&share=<id>` and `/monitoring/<id>`.
 const FALLBACK_HREF: Partial<Record<string, string>> = {
+  declared_expiry: "/inventory",
   vpn_user: VPN_USERS_PATH,
   share: "/platform/publishing?origin=share",
   tls_certificate: "/monitoring",
