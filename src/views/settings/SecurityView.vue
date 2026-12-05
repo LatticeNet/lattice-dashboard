@@ -377,19 +377,61 @@ onMounted(loadPasskeys);
 </script>
 
 <template>
-  <div class="page-narrow p-4 sm:p-6 space-y-6">
+  <div class="p-4 sm:p-6 space-y-5">
     <PageHeader
       :title="$t('settings.security.title')"
       :description="$t('settings.security.description')"
     >
       <template #actions>
-        <Badge :variant="totpEnabled ? 'success' : 'secondary'" class="gap-1.5">
-          <CheckCircle2 v-if="totpEnabled" class="size-3.5" aria-hidden="true" />
+        <Badge :variant="totpEnabled || passkeys.length > 0 ? 'success' : 'secondary'" class="gap-1.5">
+          <CheckCircle2 v-if="totpEnabled || passkeys.length > 0" class="size-3.5" aria-hidden="true" />
           <AlertTriangle v-else class="size-3.5" aria-hidden="true" />
           {{ totpEnabled ? $t("settings.security.badgeEnabled") : $t("settings.security.badgeOff") }}
         </Badge>
       </template>
     </PageHeader>
+
+    <!-- Security Posture Summary Strip -->
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="rounded-lg border border-border bg-card px-4 py-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ $t("settings.security.session.title") }}</span>
+          <ShieldCheck class="size-3.5 text-primary" aria-hidden="true" />
+        </div>
+        <div class="mt-1 truncate font-mono text-sm font-semibold">
+          {{ auth.principal?.username || auth.principal?.actor_id || $t("settings.security.session.unknown") }}
+        </div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">
+          {{ isSuperuser ? "Superuser (*)" : `${principalScopes.length} scopes` }}
+        </div>
+      </div>
+
+      <div class="rounded-lg border border-border bg-card px-4 py-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ $t("settings.security.passkeys.title") }}</span>
+          <KeyRound class="size-3.5 text-emerald-500" aria-hidden="true" />
+        </div>
+        <div class="mt-1 font-mono text-sm font-semibold tabular">
+          {{ passkeys.length }}
+        </div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">
+          {{ passkeys.length > 0 ? $t("common.status.enabled") : $t("common.status.disabled") }}
+        </div>
+      </div>
+
+      <div class="rounded-lg border border-border bg-card px-4 py-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ $t("settings.security.totp.title") }}</span>
+          <Smartphone class="size-3.5 text-sky-500" aria-hidden="true" />
+        </div>
+        <div class="mt-1 text-sm font-semibold">
+          {{ totpEnabled ? $t("common.status.enabled") : $t("common.status.disabled") }}
+        </div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">
+          {{ totpEnabled ? $t("settings.security.totp.requiredAfterSignIn") : $t("settings.security.totp.passwordOnlyActive") }}
+        </div>
+      </div>
+    </div>
 
     <div
       v-if="mfaRequired"

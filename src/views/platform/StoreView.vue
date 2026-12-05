@@ -19,7 +19,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "@/lib/toast";
-import { Database, Eye, FolderOpen, Lock, Pencil, Plus, RefreshCw, Save } from "lucide-vue-next";
+import { Copy, Database, Eye, FolderOpen, Lock, Pencil, Plus, RefreshCw, Save, Search } from "lucide-vue-next";
 import {
   api,
   type KVEntry,
@@ -51,6 +51,7 @@ import { useProof } from "@/composables/useProof";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
 import DataState from "@/components/common/DataState.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import ObjectSheet from "@/components/common/ObjectSheet.vue";
 import PlaneGuide from "@/components/platform/PlaneGuide.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -315,21 +316,12 @@ watch(
 );
 
 // ── Columns ──────────────────────────────────────────────────────────────────
-const kvColumns = computed<DataTableColumn<KVEntry>[]>(() => {
-  const cols: DataTableColumn<KVEntry>[] = [
-    { key: "key", label: t("platform.kv.colKey"), sortable: true, searchable: true, class: "font-mono text-xs" },
-    { key: "value", label: t("platform.kv.colValue"), sortable: true, searchable: true },
-    { key: "updated_at", label: t("platform.kv.colUpdated"), sortable: true, class: "text-xs text-muted-foreground" },
-  ];
-  // No column rather than a column of controls the page has already said it
-  // will not use. A bucket the server owns is listed and not edited here, and
-  // an enabled pencil beside that sentence is what made the note read as
-  // decoration.
-  if (activeWritable.value) {
-    cols.push({ key: "actions", label: "", class: "w-12", pin: "end" });
-  }
-  return cols;
-});
+const kvColumns = computed<DataTableColumn<KVEntry>[]>(() => [
+  { key: "key", label: t("platform.kv.colKey"), sortable: true, searchable: true, class: "font-mono text-xs" },
+  { key: "value", label: t("platform.kv.colValue"), sortable: true, searchable: true },
+  { key: "updated_at", label: t("platform.kv.colUpdated"), sortable: true, class: "text-xs text-muted-foreground" },
+  { key: "actions", label: "", class: "w-12", pin: "end" },
+]);
 
 const staticColumns = computed<DataTableColumn<StaticObject>[]>(() => {
   const cols: DataTableColumn<StaticObject>[] = [
@@ -354,20 +346,70 @@ function staticMenu(row: StaticObject): RowMenuItem[] {
     { key: "edit", label: t("common.actions.edit"), icon: Pencil, hidden: !activeWritable.value, run: () => openEditStatic(row) },
   ];
 }
-function kvMenu(row: KVEntry): RowMenuItem[] {
-  return [{ key: "edit", label: t("common.actions.edit"), icon: Pencil, run: () => openEditKV(row) }];
+const bucketFilterQuery = ref("");
+const filteredInventory = computed(() => {
+  const q = bucketFilterQuery.value.trim().toLowerCase();
+  if (!q) return inventory.value;
+  return inventory.value.filter(
+    (entry) => entry.name.toLowerCase().includes(q) || bucketOwner(entry).toLowerCase().includes(q),
+  );
+});
+
+const groupedInventory = computed(() => {
+  const order = ["plugin", "operator", "agent", "server"] as const;
+  const groups = new Map<string, StorageBucketInventoryEntry[]>();
+  for (const entry of filteredInventory.value) {
+    const ow = bucketOwner(entry);
+    const list = groups.get(ow) ?? [];
+    list.push(entry);
+    groups.set(ow, list);
+  }
+  return [...groups.entries()].sort((a, b) => {
+    const ia = order.indexOf(a[0] as (typeof order)[number]);
+    const ib = order.indexOf(b[0] as (typeof order)[number]);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+});
+
+const inspectKVEntry = ref<KVEntry | undefined>();
+
+function classifyValueShape(raw: string): { kind: "json" | "uuid" | "empty" | "text"; pretty: string; summary: string } {
+  if (!raw) return { kind: "empty", pretty: "", summary: "" };
+  const trimmed = raw.trim();
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const keys = Array.isArray(parsed)
+        ? `${parsed.length} items`
+        : `${Object.keys(parsed as Record<string, unknown>).length} keys`;
+      return { kind: "json", pretty: JSON.stringify(parsed, null, 2), summary: keys };
+    } catch {
+      // fall through
+    }
+  }
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+    return { kind: "uuid", pretty: trimmed, summary: trimmed };
+  }
+  return { kind: "text", pretty: raw, summary: trimmed.slice(0, 96) };
 }
 
-// ── Row expand (long KV values) ──────────────────────────────────────────────
-const expanded = ref<Set<string>>(new Set());
-function toggleExpand(key: string) {
-  const next = new Set(expanded.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  expanded.value = next;
+async function copyText(val: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(val);
+    toast.success(t("common.actions.copied"));
+  } catch {
+    // ignore
+  }
 }
-function isLong(value: string): boolean {
-  return value.length > 80 || value.includes("\n");
+
+function kvMenu(row: KVEntry): RowMenuItem[] {
+  const items: RowMenuItem[] = [
+    { key: "inspect", label: t("platform.static.preview"), icon: Eye, run: () => (inspectKVEntry.value = row) },
+  ];
+  if (activeWritable.value) {
+    items.push({ key: "edit", label: t("common.actions.edit"), icon: Pencil, run: () => openEditKV(row) });
+  }
+  return items;
 }
 
 // ── Static content preview ───────────────────────────────────────────────────
@@ -485,9 +527,20 @@ async function submitPut() {
     <div v-if="canRead" class="grid grid-cols-1 min-w-0 gap-6 lg:grid-cols-[minmax(240px,300px)_1fr] lg:items-start">
       <!-- ── Buckets that actually exist ──────────────────────────────────── -->
       <Card>
-        <CardHeader>
-          <CardTitle class="text-base">{{ $t('platform.store.bucketsTitle') }}</CardTitle>
+        <CardHeader class="pb-3">
+          <div class="flex items-center justify-between gap-2">
+            <CardTitle class="text-base">{{ $t('platform.store.bucketsTitle') }}</CardTitle>
+            <Badge variant="outline" class="font-mono text-[11px] tabular">{{ inventory.length }}</Badge>
+          </div>
           <CardDescription>{{ $t('platform.store.bucketsDescription') }}</CardDescription>
+          <div v-if="inventory.length > 3" class="relative pt-1">
+            <Search class="pointer-events-none absolute start-2.5 top-3.5 size-3.5 text-muted-foreground" aria-hidden="true" />
+            <Input
+              v-model="bucketFilterQuery"
+              class="h-8 ps-8 text-xs"
+              :placeholder="$t('common.actions.search')"
+            />
+          </div>
         </CardHeader>
         <CardContent>
           <DataState
@@ -500,36 +553,42 @@ async function submitPut() {
             :skeleton-rows="4"
             @retry="inventoryQuery.refresh"
           >
-            <ul class="space-y-1">
-              <li v-for="entry in inventory" :key="entry.name">
-                <button
-                  type="button"
-                  :class="cn(
-                    'w-full rounded-md border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                    entry.name === activeBucket
-                      ? 'border-primary/40 bg-primary/5'
-                      : 'border-transparent hover:bg-muted/50',
-                  )"
-                  :aria-current="entry.name === activeBucket ? 'true' : undefined"
-                  @click="selectBucket(entry.name)"
-                >
-                  <span class="flex items-center gap-1.5">
-                    <Lock v-if="entry.reserved" aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
-                    <span class="truncate font-mono text-xs" :title="entry.name">{{ entry.name }}</span>
-                  </span>
-                  <span class="mt-1 flex flex-wrap items-center gap-1">
-                    <span class="text-xs tabular text-muted-foreground">
-                      {{ entry.entries === 1
-                        ? $t('platform.store.entryCountOne', { count: entry.entries })
-                        : $t('platform.store.entryCount', { count: entry.entries }) }}
-                    </span>
-                    <Badge variant="secondary">{{ $t(`platform.store.owner.${bucketOwner(entry)}`) }}</Badge>
-                    <Badge v-if="entry.reserved" variant="outline">{{ $t('platform.store.reserved') }}</Badge>
-                    <Badge v-else-if="!entry.registered" variant="outline">{{ $t('platform.store.unregistered') }}</Badge>
-                  </span>
-                </button>
-              </li>
-            </ul>
+            <div class="space-y-3">
+              <div v-for="[ownerKey, groupEntries] in groupedInventory" :key="ownerKey" class="space-y-1">
+                <div class="px-1 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                  {{ $t(`platform.store.owner.${ownerKey}`) }} ({{ groupEntries.length }})
+                </div>
+                <ul class="space-y-1">
+                  <li v-for="entry in groupEntries" :key="entry.name">
+                    <button
+                      type="button"
+                      :class="cn(
+                        'w-full rounded-md border px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        entry.name === activeBucket
+                          ? 'border-primary/40 bg-primary/8 shadow-2xs'
+                          : 'border-transparent hover:bg-muted/50',
+                      )"
+                      :aria-current="entry.name === activeBucket ? 'true' : undefined"
+                      @click="selectBucket(entry.name)"
+                    >
+                      <span class="flex items-center justify-between gap-2">
+                        <span class="flex min-w-0 items-center gap-1.5">
+                          <Lock v-if="entry.reserved" aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
+                          <span class="truncate font-mono text-xs font-medium" :title="entry.name">{{ entry.name }}</span>
+                        </span>
+                        <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] tabular text-muted-foreground">
+                          {{ entry.entries }}
+                        </span>
+                      </span>
+                      <span v-if="entry.reserved || !entry.registered" class="mt-1 flex flex-wrap items-center gap-1">
+                        <Badge v-if="entry.reserved" variant="outline" class="text-[10px]">{{ $t('platform.store.reserved') }}</Badge>
+                        <Badge v-else-if="!entry.registered" variant="outline" class="text-[10px]">{{ $t('platform.store.unregistered') }}</Badge>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </div>
           </DataState>
         </CardContent>
       </Card>
@@ -666,29 +725,37 @@ async function submitPut() {
             @retry="entriesQuery.refresh"
           >
             <template #cell-key="{ row }">
-              <span class="font-mono text-xs">{{ row.key }}</span>
+              <button
+                type="button"
+                class="text-left font-mono text-xs font-medium text-foreground hover:text-primary hover:underline"
+                @click="inspectKVEntry = row"
+              >
+                {{ row.key }}
+              </button>
             </template>
             <template #cell-value="{ row }">
-              <template v-if="isLong(row.value)">
-                <pre
-                  v-if="expanded.has(row.key)"
-                  class="max-h-[280px] relative overflow-auto whitespace-pre-wrap rounded-md bg-muted/30 p-2 font-mono text-xs"
-                >{{ row.value }}</pre>
-                <span
-                  v-else
-                  class="block max-w-[420px] truncate font-mono text-xs text-muted-foreground"
-                  :title="row.value"
-                >{{ row.value }}</span>
-                <button
-                  type="button"
-                  class="mt-1 rounded-sm text-xs text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  :aria-expanded="expanded.has(row.key)"
-                  @click="toggleExpand(row.key)"
+              <div class="flex max-w-[440px] items-center gap-2">
+                <Badge
+                  v-if="classifyValueShape(row.value).kind === 'json'"
+                  variant="outline"
+                  class="shrink-0 font-mono text-[10px]"
                 >
-                  {{ expanded.has(row.key) ? $t('platform.kv.collapse') : $t('platform.kv.expand') }}
-                </button>
-              </template>
-              <span v-else class="font-mono text-xs">{{ row.value || $t('common.misc.none') }}</span>
+                  JSON · {{ classifyValueShape(row.value).summary }}
+                </Badge>
+                <Badge
+                  v-else-if="classifyValueShape(row.value).kind === 'uuid'"
+                  variant="secondary"
+                  class="shrink-0 font-mono text-[10px]"
+                >
+                  UUID
+                </Badge>
+                <span
+                  class="min-w-0 truncate font-mono text-xs text-muted-foreground"
+                  :title="row.value"
+                >
+                  {{ row.value || $t('common.misc.none') }}
+                </span>
+              </div>
             </template>
             <template #cell-updated_at="{ row }">
               <span class="text-xs text-muted-foreground">{{ formatDateTime(row.updated_at) }}</span>
@@ -706,6 +773,45 @@ async function submitPut() {
         <template #scope><code class="font-mono">{{ readScope }}</code></template>
       </i18n-t>
     </p>
+
+    <!-- KV Entry Inspector Drawer -->
+    <ObjectSheet
+      :open="!!inspectKVEntry"
+      :title="inspectKVEntry?.key ?? ''"
+      :subtitle="`${activeBucket} · ${inspectKVEntry ? formatDateTime(inspectKVEntry.updated_at) : ''}`"
+      @close="inspectKVEntry = undefined"
+    >
+      <div v-if="inspectKVEntry" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
+          <div class="flex items-center gap-2">
+            <Badge variant="outline" class="font-mono uppercase">{{ classifyValueShape(inspectKVEntry.value).kind }}</Badge>
+            <span class="font-mono tabular text-muted-foreground">{{ formatBytes(inspectKVEntry.value.length) }}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <Button variant="outline" size="sm" type="button" class="h-7 px-2 text-xs" @click="copyText(inspectKVEntry.key)">
+              <Copy class="size-3" aria-hidden="true" />
+              {{ $t('platform.kv.colKey') }}
+            </Button>
+            <Button variant="outline" size="sm" type="button" class="h-7 px-2 text-xs" @click="copyText(inspectKVEntry.value)">
+              <Copy class="size-3" aria-hidden="true" />
+              {{ $t('platform.kv.colValue') }}
+            </Button>
+            <Button
+              v-if="activeWritable"
+              variant="default"
+              size="sm"
+              type="button"
+              class="h-7 px-2.5 text-xs"
+              @click="openEditKV(inspectKVEntry); inspectKVEntry = undefined"
+            >
+              <Pencil class="size-3" aria-hidden="true" />
+              {{ $t('common.actions.edit') }}
+            </Button>
+          </div>
+        </div>
+        <pre class="max-h-[62vh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed">{{ classifyValueShape(inspectKVEntry.value).pretty || $t('common.misc.none') }}</pre>
+      </div>
+    </ObjectSheet>
 
     <!-- Static content preview -->
     <Dialog :open="!!previewTarget" @update:open="(v) => { if (!v) previewTarget = undefined; }">

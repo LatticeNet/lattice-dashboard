@@ -4,6 +4,7 @@ import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { toast } from "@/lib/toast";
 import {
+  Eye,
   KeyRound,
   Plus,
   RefreshCw,
@@ -30,6 +31,7 @@ import { useProof } from "@/composables/useProof";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import ObjectSheet from "@/components/common/ObjectSheet.vue";
 import NodeLabel from "@/components/common/NodeLabel.vue";
 import { useNodeDirectory } from "@/composables/useNodeDirectory";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -328,8 +330,39 @@ const proofSegments = computed<ProofSegment[]>(() => {
   return parts;
 });
 
+const detailToken = ref<TokenView | undefined>();
+
+function summarizeTokenScopes(scopes: readonly string[]): {
+  primary: string[];
+  overflowCount: number;
+  domains: [string, string[]][];
+} {
+  if (scopes.includes("*")) {
+    return { primary: ["*"], overflowCount: 0, domains: [["*", ["*"]]] };
+  }
+  const byDomain = new Map<string, string[]>();
+  for (const sc of scopes) {
+    const domain = sc.includes(":") ? sc.split(":")[0]! : sc;
+    const list = byDomain.get(domain) ?? [];
+    list.push(sc);
+    byDomain.set(domain, list);
+  }
+  const domains = [...byDomain.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  if (scopes.length <= 2) {
+    return { primary: [...scopes], overflowCount: 0, domains };
+  }
+  const summaryPills = domains.slice(0, 2).map(([dom, list]) => `${dom} (${list.length})`);
+  const shownCount = domains.slice(0, 2).reduce((acc, [, list]) => acc + list.length, 0);
+  return {
+    primary: summaryPills,
+    overflowCount: Math.max(0, scopes.length - shownCount),
+    domains,
+  };
+}
+
 function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
   return [
+    { key: "inspect", label: t("platform.static.preview"), icon: Eye, run: () => (detailToken.value = token) },
     { key: "revoke", label: t("settings.tokens.list.revoke"), icon: ShieldOff, danger: true, hidden: !canAdmin.value || isRevoked(token), run: () => (revokeTarget.value = token) },
     { key: "delete", label: t("common.actions.delete"), icon: Trash2, danger: true, hidden: !canAdmin.value || !isRevoked(token), run: () => (deleteTarget.value = token) },
   ];
@@ -381,7 +414,13 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
       </template>
 
       <template #cell-name="{ row }">
-        <div class="font-medium">{{ row.name || row.id }}</div>
+        <button
+          type="button"
+          class="text-left font-medium text-foreground hover:text-primary hover:underline"
+          @click="detailToken = row"
+        >
+          {{ row.name || row.id }}
+        </button>
         <div class="font-mono text-xs text-muted-foreground">{{ shortId(row.id, 16) }}</div>
       </template>
 
@@ -390,20 +429,44 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
       </template>
 
       <template #cell-scopes="{ row }">
-        <div class="flex flex-wrap gap-1 md:max-w-[260px]">
-          <Badge v-for="scope in row.scopes" :key="scope" variant="outline" class="font-mono">
-            {{ scope }}
+        <button
+          type="button"
+          class="flex flex-wrap items-center gap-1 text-left"
+          @click="detailToken = row"
+        >
+          <Badge
+            v-for="pill in summarizeTokenScopes(row.scopes).primary"
+            :key="pill"
+            variant="outline"
+            class="font-mono text-xs"
+          >
+            {{ pill }}
           </Badge>
-        </div>
+          <Badge
+            v-if="summarizeTokenScopes(row.scopes).overflowCount > 0"
+            variant="secondary"
+            class="font-mono text-xs tabular"
+          >
+            +{{ summarizeTokenScopes(row.scopes).overflowCount }}
+          </Badge>
+        </button>
       </template>
 
       <template #cell-server_allowlist="{ row }">
-        <div v-if="row.server_allowlist?.length" class="flex flex-wrap gap-1 md:max-w-[200px]">
-          <Badge v-for="node in row.server_allowlist" :key="node" variant="secondary" class="max-w-full">
+        <button
+          v-if="row.server_allowlist?.length"
+          type="button"
+          class="flex flex-wrap items-center gap-1 text-left"
+          @click="detailToken = row"
+        >
+          <Badge v-for="node in row.server_allowlist.slice(0, 2)" :key="node" variant="secondary" class="max-w-[160px]">
             <span v-if="unknownNode(node)" class="truncate font-mono text-destructive" :title="node">{{ $t('settings.access.unknownNode', { id: node }) }}</span>
             <NodeLabel v-else :id="node" />
           </Badge>
-        </div>
+          <Badge v-if="row.server_allowlist.length > 2" variant="outline" class="font-mono text-xs tabular">
+            +{{ row.server_allowlist.length - 2 }}
+          </Badge>
+        </button>
         <span v-else class="text-xs text-muted-foreground">{{ $t("common.misc.all") }}</span>
       </template>
 
@@ -420,9 +483,99 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
       </template>
 
       <template #cell-actions="{ row }">
-        <RowMenu v-if="canAdmin" :name="row.name || row.id" :items="menuFor(row)" />
+        <RowMenu :name="row.name || row.id" :items="menuFor(row)" />
       </template>
     </DataTable>
+
+    <!-- Token Detail Drawer (Cloudflare-style compact row -> full permissions sheet) -->
+    <ObjectSheet
+      :open="!!detailToken"
+      :title="detailToken?.name || detailToken?.id || ''"
+      :subtitle="detailToken?.id ?? ''"
+      @close="detailToken = undefined"
+    >
+      <div v-if="detailToken" class="space-y-4 text-xs">
+        <div class="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/20 p-3">
+          <div>
+            <div class="text-muted-foreground">{{ $t("settings.tokens.list.status") }}</div>
+            <div class="mt-1">
+              <Badge :variant="tokenBadge(detailToken)">
+                {{ isRevoked(detailToken) ? $t("common.status.revoked") : $t("common.status.active") }}
+              </Badge>
+            </div>
+          </div>
+          <div>
+            <div class="text-muted-foreground">{{ $t("settings.tokens.list.actor") }}</div>
+            <div class="mt-1 break-all font-mono">{{ detailToken.actor_id }}</div>
+          </div>
+          <div>
+            <div class="text-muted-foreground">{{ $t("settings.tokens.list.created") }}</div>
+            <div class="mt-1 tabular">{{ detailToken.created_at ? formatDateTime(detailToken.created_at) : $t("common.misc.none") }}</div>
+          </div>
+          <div>
+            <div class="text-muted-foreground">{{ $t("settings.tokens.list.scopes") }}</div>
+            <div class="mt-1 font-mono font-medium tabular">{{ detailToken.scopes.length }}</div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="font-medium text-foreground">{{ $t("settings.tokens.list.scopes") }}</div>
+          <div class="space-y-2">
+            <div
+              v-for="[domain, domainScopes] in summarizeTokenScopes(detailToken.scopes).domains"
+              :key="domain"
+              class="rounded-md border border-border bg-card p-2.5"
+            >
+              <div class="mb-1.5 flex items-center justify-between">
+                <span class="font-mono text-[11px] font-semibold uppercase text-muted-foreground">{{ domain }}</span>
+                <span class="font-mono text-[11px] tabular text-muted-foreground">{{ domainScopes.length }}</span>
+              </div>
+              <div class="flex flex-wrap gap-1">
+                <Badge v-for="sc in domainScopes" :key="sc" variant="outline" class="font-mono text-xs">
+                  {{ sc }}
+                </Badge>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="font-medium text-foreground">{{ $t("settings.tokens.list.serverAllowlist") }}</div>
+          <div v-if="detailToken.server_allowlist?.length" class="flex flex-wrap gap-1.5 rounded-md border border-border bg-card p-2.5">
+            <Badge v-for="node in detailToken.server_allowlist" :key="node" variant="secondary">
+              <span v-if="unknownNode(node)" class="font-mono text-destructive">{{ $t('settings.access.unknownNode', { id: node }) }}</span>
+              <NodeLabel v-else :id="node" />
+            </Badge>
+          </div>
+          <div v-else class="rounded-md border border-border bg-muted/15 px-3 py-2 text-muted-foreground">
+            {{ $t("common.misc.all") }}
+          </div>
+        </div>
+
+        <div v-if="canAdmin" class="flex justify-end gap-2 border-t border-border pt-3">
+          <Button
+            v-if="!isRevoked(detailToken)"
+            variant="destructive"
+            size="sm"
+            type="button"
+            @click="revokeTarget = detailToken; detailToken = undefined"
+          >
+            <ShieldOff class="size-3.5" aria-hidden="true" />
+            {{ $t("settings.tokens.list.revoke") }}
+          </Button>
+          <Button
+            v-else
+            variant="destructive"
+            size="sm"
+            type="button"
+            @click="deleteTarget = detailToken; detailToken = undefined"
+          >
+            <Trash2 class="size-3.5" aria-hidden="true" />
+            {{ $t("common.actions.delete") }}
+          </Button>
+        </div>
+      </div>
+    </ObjectSheet>
 
     <!-- Create dialog -->
     <Dialog :open="formOpen" @update:open="onFormOpenChange">

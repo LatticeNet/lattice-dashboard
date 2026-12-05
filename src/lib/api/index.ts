@@ -1121,6 +1121,8 @@ export const api = {
     // read (proxy:read). Monitoring's Topology draws them relay to exit.
     lineChains: (opts?: RequestOptions) =>
       http.get<{ chains: LineChainView[] | null }>("/api/network/lines/chains", undefined, opts),
+    topologyEdges: (opts?: RequestOptions) =>
+      http.get<{ edges: { from_node_id: string; to_node_id: string; line_count: number; kind: string }[] }>("/api/network/lines/topology", undefined, opts),
   },
 
   subscriptionShares: {
