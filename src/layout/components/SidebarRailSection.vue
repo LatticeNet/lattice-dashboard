@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :aria-controls="panelId"
       aria-haspopup="menu"
-      @click="open ? close() : show('intent')"
+      @click="open && openedBy === 'intent' ? close() : show('intent')"
       @keydown="onTriggerKeydown"
     >
       <span class="relative">

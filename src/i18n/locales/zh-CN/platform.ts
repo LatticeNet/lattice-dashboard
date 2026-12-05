@@ -81,6 +81,9 @@ export default {
       hotReload: "热重载运行时",
       hotReloaded: "插件目录已刷新（已重启 {count} 个活跃运行池）",
       consoleReleaseTitle: "平台自举版本",
+      consoleReleaseServer: "服务端 {version} ({commit})",
+      consoleReleaseBundle: "镜像内建前端 {ref}",
+      consoleReleaseHotSwap: "实时热切换：{id}",
       registeredEmptyTitle: "没有加载任何插件",
       registeredEmptyDescription:
         "本 server 启动时没有在插件目录里找到可用的插件包。把插件包放进该目录再重启 server。控制台自己不负责安装。",

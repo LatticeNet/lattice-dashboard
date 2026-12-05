@@ -84,6 +84,9 @@ export default {
       hotReload: "Hot-reload runtimes",
       hotReloaded: "Plugin catalog refreshed ({count} active runtime pool restarted)",
       consoleReleaseTitle: "Self-hosting release",
+      consoleReleaseServer: "server {version} ({commit})",
+      consoleReleaseBundle: "image console {ref}",
+      consoleReleaseHotSwap: "live hot-swap: {id}",
       registeredEmptyTitle: "No plugins loaded",
       registeredEmptyDescription:
         "This server found no usable bundle in its plugin directory when it started. Put a bundle there and restart the server. Nothing in this console installs one.",

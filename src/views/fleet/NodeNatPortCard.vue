@@ -195,46 +195,70 @@ async function saveReachability() {
         </table>
       </div>
 
-      <div v-if="canAdmin" class="grid gap-2 sm:grid-cols-5">
-        <select
-          v-model="draftRule.protocol"
-          :aria-label="$t('fleet.nodes.nat.columns.proto')"
-          class="h-8 rounded border border-input bg-background px-2 text-xs text-foreground"
-        >
-          <option value="tcp">TCP</option>
-          <option value="udp">UDP</option>
-          <option value="both">TCP+UDP</option>
-        </select>
-        <Input
-          v-model.number="draftRule.external_port"
-          type="number"
-          min="1"
-          max="65535"
-          step="1"
-          class="h-8 font-mono text-xs"
-          :aria-label="$t('fleet.nodes.nat.columns.external')"
-          :placeholder="$t('fleet.nodes.nat.columns.external')"
-        />
-        <Input
-          v-model.number="draftRule.internal_port"
-          type="number"
-          min="1"
-          max="65535"
-          step="1"
-          class="h-8 font-mono text-xs"
-          :aria-label="$t('fleet.nodes.nat.columns.internal')"
-          :placeholder="$t('fleet.nodes.nat.columns.internal')"
-        />
-        <select
-          v-model="draftRule.purpose"
-          :aria-label="$t('fleet.nodes.nat.columns.purpose')"
-          class="h-8 rounded border border-input bg-background px-2 text-xs text-foreground"
-        >
-          <option value="ssh">ssh</option>
-          <option value="proxy_inbound">proxy_inbound</option>
-          <option value="wireguard">wireguard</option>
-          <option value="app">app</option>
-        </select>
+      <div v-if="canAdmin" class="grid gap-2 sm:grid-cols-5 sm:items-end">
+        <div class="space-y-1">
+          <label for="nat-draft-proto" class="block text-[11px] font-medium text-muted-foreground sm:sr-only">
+            {{ $t("fleet.nodes.nat.columns.proto") }}
+          </label>
+          <select
+            id="nat-draft-proto"
+            v-model="draftRule.protocol"
+            :aria-label="$t('fleet.nodes.nat.columns.proto')"
+            class="h-8 w-full rounded border border-input bg-background px-2 text-xs text-foreground"
+          >
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+            <option value="both">TCP+UDP</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label for="nat-draft-ext" class="block text-[11px] font-medium text-muted-foreground sm:sr-only">
+            {{ $t("fleet.nodes.nat.columns.external") }}
+          </label>
+          <Input
+            id="nat-draft-ext"
+            v-model.number="draftRule.external_port"
+            type="number"
+            min="1"
+            max="65535"
+            step="1"
+            class="h-8 font-mono text-xs"
+            :aria-label="$t('fleet.nodes.nat.columns.external')"
+            :placeholder="$t('fleet.nodes.nat.columns.external')"
+          />
+        </div>
+        <div class="space-y-1">
+          <label for="nat-draft-int" class="block text-[11px] font-medium text-muted-foreground sm:sr-only">
+            {{ $t("fleet.nodes.nat.columns.internal") }}
+          </label>
+          <Input
+            id="nat-draft-int"
+            v-model.number="draftRule.internal_port"
+            type="number"
+            min="1"
+            max="65535"
+            step="1"
+            class="h-8 font-mono text-xs"
+            :aria-label="$t('fleet.nodes.nat.columns.internal')"
+            :placeholder="$t('fleet.nodes.nat.columns.internal')"
+          />
+        </div>
+        <div class="space-y-1">
+          <label for="nat-draft-purpose" class="block text-[11px] font-medium text-muted-foreground sm:sr-only">
+            {{ $t("fleet.nodes.nat.columns.purpose") }}
+          </label>
+          <select
+            id="nat-draft-purpose"
+            v-model="draftRule.purpose"
+            :aria-label="$t('fleet.nodes.nat.columns.purpose')"
+            class="h-8 w-full rounded border border-input bg-background px-2 text-xs text-foreground"
+          >
+            <option value="ssh">ssh</option>
+            <option value="proxy_inbound">proxy_inbound</option>
+            <option value="wireguard">wireguard</option>
+            <option value="app">app</option>
+          </select>
+        </div>
         <Button type="button" variant="outline" size="sm" class="h-8 gap-1" @click="addRule">
           <Plus class="size-3.5" aria-hidden="true" />
           {{ $t("common.actions.add") }}

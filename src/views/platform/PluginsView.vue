@@ -376,14 +376,13 @@ async function runVerify() {
           {{ $t("platform.plugins.consoleReleaseTitle") }}
         </span>
         <span class="font-mono text-muted-foreground">
-          server {{ consoleReleaseQuery.data.value.server_version || "-" }}
-          ({{ shortId(consoleReleaseQuery.data.value.server_commit, 8) }})
+          {{ $t("platform.plugins.consoleReleaseServer", { version: consoleReleaseQuery.data.value.server_version || "-", commit: shortId(consoleReleaseQuery.data.value.server_commit, 8) }) }}
         </span>
         <span class="font-mono text-muted-foreground">
-          console {{ shortId(consoleReleaseQuery.data.value.dashboard_ref, 10) }}
+          {{ $t("platform.plugins.consoleReleaseBundle", { ref: shortId(consoleReleaseQuery.data.value.dashboard_ref, 10) }) }}
         </span>
         <Badge v-if="consoleReleaseQuery.data.value.live_release?.release_id" variant="success" class="font-mono">
-          hot-swap: {{ consoleReleaseQuery.data.value.live_release.release_id }}
+          {{ $t("platform.plugins.consoleReleaseHotSwap", { id: consoleReleaseQuery.data.value.live_release.release_id }) }}
         </Badge>
       </div>
       <span v-if="consoleReleaseQuery.data.value.dashboard_built" class="font-mono text-muted-foreground tabular">

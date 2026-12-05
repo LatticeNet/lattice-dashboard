@@ -102,8 +102,7 @@ const pillBase =
       :title="`${t('shell.pulse.spendLabel')}: ${spendList.join(' + ')}`"
     >
       <Coins class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span class="text-foreground">{{ spendList[0] }}</span>
-      <span v-if="spendList.length > 1" class="hidden 2xl:inline">· {{ spendList.slice(1).join(" · ") }}</span>
+      <span class="text-foreground">{{ spendList.join(" · ") }}</span>
     </RouterLink>
 
     <RouterLink

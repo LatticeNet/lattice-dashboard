@@ -21,6 +21,8 @@ import {
 } from "./graphModel";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
+import MetricStrip, { type Metric } from "@/components/common/MetricStrip.vue";
 import { Button } from "@/components/ui/button";
 
 const { t, locale } = useI18n();
@@ -29,7 +31,63 @@ const router = useRouter();
 const auth = useAuthStore();
 const canReadCosts = computed(() => auth.can("inventory:read"));
 
-const activeTab = computed<GraphTab>(() => parseGraphTab(route.query.tab));
+const activeTab = computed<GraphTab>({
+  get: () => parseGraphTab(route.query.tab),
+  set: (tab) => setTab(tab),
+});
+
+const graphLayerTabs = computed<LayerTab<GraphTab>[]>(() =>
+  GRAPH_TABS.map((tab) => ({
+    value: tab,
+    label: t(`fleet.graph.tabs.${tab}`),
+    count:
+      tab === "entities"
+        ? entityTotal.value
+        : tab === "edges"
+          ? (summaryQuery.data.value?.edge_count ?? allEdges.value.length)
+          : tab === "drift"
+            ? allDrifts.value.length
+            : canReadCosts.value
+              ? allCosts.value.length
+              : undefined,
+    tone: tab === "drift" && allDrifts.value.length > 0 ? "warning" : "default",
+  })),
+);
+
+const graphMetrics = computed<Metric[]>(() => {
+  const costsFormatted = costSummary.value.map((row) => formatMinorCurrency(row.total_minor, row.currency, locale.value));
+  return [
+    {
+      key: "entities",
+      label: t("fleet.graph.cards.entities"),
+      value: entityTotal.value,
+      hint: t("fleet.graph.cards.kindsCount", { n: kinds.value.length }),
+    },
+    {
+      key: "edges",
+      label: t("fleet.graph.cards.edges"),
+      value: summaryQuery.data.value?.edge_count ?? allEdges.value.length,
+      hint: t("fleet.graph.cards.factsFresh", {
+        fresh: summaryQuery.data.value?.fresh_facts ?? 0,
+        unknown: summaryQuery.data.value?.unknown_facts ?? 0,
+      }),
+    },
+    {
+      key: "drift",
+      label: t("fleet.graph.cards.drift"),
+      value: allDrifts.value.length,
+      hint: t("fleet.graph.cards.driftHint"),
+      tone: allDrifts.value.length > 0 ? "warning" : "default",
+    },
+    {
+      key: "costs",
+      label: t("fleet.graph.cards.costs"),
+      value: costsFormatted[0] ?? t("fleet.graph.emptyShort"),
+      hint: costsFormatted.length > 1 ? costsFormatted.slice(1).join(" · ") : undefined,
+      tone: costsFormatted.length > 0 ? "default" : "muted",
+    },
+  ];
+});
 const selectedKind = ref("");
 const selectedScope = ref("");
 const selectedRel = ref("");
@@ -115,14 +173,14 @@ async function refreshAll(): Promise<void> {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-5 p-4 sm:p-6">
     <PageHeader
       :title="t('fleet.graph.title')"
       :description="t('fleet.graph.description')"
     >
       <template #actions>
         <Button variant="outline" size="sm" :disabled="isRefreshing" @click="refreshAll">
-          <RotateCw class="mr-1.5 h-3.5 w-3.5" :class="{ 'animate-spin': isRefreshing }" />
+          <RotateCw class="size-4" :class="{ 'animate-spin': isRefreshing }" aria-hidden="true" />
           {{ t("fleet.graph.refresh") }}
         </Button>
       </template>
@@ -135,90 +193,41 @@ async function refreshAll(): Promise<void> {
       {{ errorMessage }}
     </div>
 
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <div class="rounded-lg border bg-card p-4">
-        <div class="text-xs font-medium text-muted-foreground">{{ t("fleet.graph.cards.entities") }}</div>
-        <div class="mt-1 text-2xl font-semibold tabular-nums">{{ entityTotal }}</div>
-        <div class="mt-1 text-xs text-muted-foreground">
-          {{ t("fleet.graph.cards.kindsCount", { n: kinds.length }) }}
-        </div>
-      </div>
-      <div class="rounded-lg border bg-card p-4">
-        <div class="text-xs font-medium text-muted-foreground">{{ t("fleet.graph.cards.edges") }}</div>
-        <div class="mt-1 text-2xl font-semibold tabular-nums">{{ summaryQuery.data.value?.edge_count ?? allEdges.length }}</div>
-        <div class="mt-1 text-xs text-muted-foreground">
-          {{ t("fleet.graph.cards.factsFresh", { fresh: summaryQuery.data.value?.fresh_facts ?? 0, unknown: summaryQuery.data.value?.unknown_facts ?? 0 }) }}
-        </div>
-      </div>
-      <div class="rounded-lg border bg-card p-4">
-        <div class="text-xs font-medium text-muted-foreground">{{ t("fleet.graph.cards.drift") }}</div>
-        <div class="mt-1 text-2xl font-semibold tabular-nums" :class="{ 'text-amber-600 dark:text-amber-400': allDrifts.length > 0 }">
-          {{ allDrifts.length }}
-        </div>
-        <div class="mt-1 text-xs text-muted-foreground">{{ t("fleet.graph.cards.driftHint") }}</div>
-      </div>
-      <div class="rounded-lg border bg-card p-4">
-        <div class="text-xs font-medium text-muted-foreground">{{ t("fleet.graph.cards.costs") }}</div>
-        <div class="mt-1 space-y-0.5 text-sm font-semibold tabular-nums">
-          <div v-for="row in costSummary" :key="`${row.currency}:${row.basis ?? ''}`">
-            {{ formatMinorCurrency(row.total_minor, row.currency, locale) }}
-            <span v-if="row.basis" class="text-xs font-normal text-muted-foreground">({{ row.basis }})</span>
-          </div>
-          <div v-if="costSummary.length === 0" class="text-muted-foreground font-normal">
-            {{ t("fleet.graph.emptyShort") }}
-          </div>
-        </div>
-      </div>
-    </div>
+    <MetricStrip :metrics="graphMetrics" :columns="4" />
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
-      <div class="flex flex-wrap gap-1.5" role="tablist">
-        <Button
-          v-for="tab in GRAPH_TABS"
-          :key="tab"
-          size="sm"
-          :variant="activeTab === tab ? 'default' : 'ghost'"
-          role="tab"
-          :aria-selected="activeTab === tab"
-          @click="setTab(tab)"
-        >
-          {{ t(`fleet.graph.tabs.${tab}`) }}
-        </Button>
-      </div>
+    <LayerTabs v-model="activeTab" :tabs="graphLayerTabs" :label="t('fleet.graph.title')" />
 
-      <div class="flex flex-wrap items-center gap-2">
-        <input
-          v-if="activeTab === 'entities' || activeTab === 'edges'"
-          v-model="searchQuery"
-          type="search"
-          :placeholder="t('fleet.graph.searchPlaceholder')"
-          class="h-8 rounded-md border bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-        />
-        <select
-          v-if="activeTab === 'entities'"
-          v-model="selectedKind"
-          class="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          <option value="">{{ t("fleet.graph.allKinds") }}</option>
-          <option v-for="k in kinds" :key="k" :value="k">{{ k }}</option>
-        </select>
-        <select
-          v-if="activeTab === 'entities' && scopes.length > 0"
-          v-model="selectedScope"
-          class="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          <option value="">{{ t("fleet.graph.allScopes") }}</option>
-          <option v-for="sc in scopes" :key="sc" :value="sc">{{ sc }}</option>
-        </select>
-        <select
-          v-if="activeTab === 'edges'"
-          v-model="selectedRel"
-          class="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          <option value="">{{ t("fleet.graph.allRelations") }}</option>
-          <option v-for="rel in relations" :key="rel" :value="rel">{{ rel }}</option>
-        </select>
-      </div>
+    <div v-if="activeTab === 'entities' || activeTab === 'edges'" class="flex flex-wrap items-center gap-2">
+      <input
+        v-model="searchQuery"
+        type="search"
+        :placeholder="t('fleet.graph.searchPlaceholder')"
+        class="h-8 rounded-md border bg-background px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+      />
+      <select
+        v-if="activeTab === 'entities'"
+        v-model="selectedKind"
+        class="h-8 rounded-md border bg-background px-2 text-xs"
+      >
+        <option value="">{{ t("fleet.graph.allKinds") }}</option>
+        <option v-for="k in kinds" :key="k" :value="k">{{ k }}</option>
+      </select>
+      <select
+        v-if="activeTab === 'entities' && scopes.length > 0"
+        v-model="selectedScope"
+        class="h-8 rounded-md border bg-background px-2 text-xs"
+      >
+        <option value="">{{ t("fleet.graph.allScopes") }}</option>
+        <option v-for="sc in scopes" :key="sc" :value="sc">{{ sc }}</option>
+      </select>
+      <select
+        v-if="activeTab === 'edges'"
+        v-model="selectedRel"
+        class="h-8 rounded-md border bg-background px-2 text-xs"
+      >
+        <option value="">{{ t("fleet.graph.allRelations") }}</option>
+        <option v-for="rel in relations" :key="rel" :value="rel">{{ rel }}</option>
+      </select>
     </div>
 
     <div v-if="activeTab === 'entities'" class="overflow-x-auto rounded-lg border">
