@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { ArrowRight, RotateCw, Server, Waypoints } from "lucide-vue-next";
@@ -127,7 +127,16 @@ function resolveEntityNodeName(item: { id: string; labels?: Record<string, strin
 
 const summaryQuery = useAsyncData((signal) => api.graph.summary(undefined, { signal }), { pollInterval: 30_000 });
 const entitiesQuery = useAsyncData((signal) => api.graph.entities({ limit: 500 }, { signal }), { pollInterval: 30_000 });
-const edgesQuery = useAsyncData((signal) => api.graph.edges({ limit: 500 }, { signal }), { pollInterval: 60_000 });
+// A chosen relation is filtered by the server, so a rare relation is read in
+// full rather than only where it falls inside the first 500 edges.
+const EDGE_PAGE = 500;
+const edgesQuery = useAsyncData(
+  (signal) => api.graph.edges({ limit: EDGE_PAGE, rel: selectedRel.value || undefined }, { signal }),
+  { pollInterval: 60_000 },
+);
+watch(selectedRel, () => {
+  void edgesQuery.refresh();
+});
 const driftQuery = useAsyncData((signal) => api.graph.drift(undefined, { signal }), { pollInterval: 30_000 });
 const costsQuery = useAsyncData((signal) => api.graph.costs({ limit: 500 }, { signal }), {
   immediate: canReadCosts.value,
@@ -141,13 +150,32 @@ const allCosts = computed(() => costsQuery.data.value?.costs ?? []);
 
 const kinds = computed(() => distinctKinds(allEntities.value));
 const scopes = computed(() => distinctScopes(allEntities.value));
-const relations = computed(() => Array.from(new Set(allEdges.value.map((e) => e.rel))).sort());
-
-/** Relation types by how many edges carry them, for the strip above the groups. */
-const relationMix = computed(() => {
-  const counts = new Map<string, number>();
-  for (const ed of allEdges.value) counts.set(ed.rel, (counts.get(ed.rel) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+/**
+ * Relation types by how many edges carry them, from the last unfiltered read,
+ * so picking one does not collapse the strip (or the select) to that one.
+ */
+const relationMix = ref<[string, number][]>([]);
+const mixSample = ref(0);
+watch(
+  () => edgesQuery.data.value,
+  (data) => {
+    if (!data || selectedRel.value) return;
+    const counts = new Map<string, number>();
+    for (const ed of data.edges ?? []) counts.set(ed.rel, (counts.get(ed.rel) ?? 0) + 1);
+    relationMix.value = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    mixSample.value = (data.edges ?? []).length;
+  },
+  { immediate: true },
+);
+const relations = computed(() => {
+  const names = new Set(relationMix.value.map(([rel]) => rel));
+  for (const ed of allEdges.value) names.add(ed.rel);
+  return [...names].sort();
+});
+/** The strip counts a sample when the graph holds more edges than one read returns. */
+const mixPartial = computed(() => {
+  const total = summaryQuery.data.value?.edge_count ?? 0;
+  return total > mixSample.value ? { loaded: mixSample.value, total } : undefined;
 });
 
 /** A host's edges show this many until the operator asks for the rest. */
@@ -455,7 +483,9 @@ async function refreshAll(): Promise<void> {
 
     <div v-else-if="activeTab === 'edges' && edgesLayout === 'byNode'" class="space-y-3">
       <div v-if="relationMix.length" class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs" :aria-label="t('fleet.graph.relationMix')">
-        <span class="me-1 text-muted-foreground">{{ t("fleet.graph.relationMix") }}</span>
+        <span class="me-1 text-muted-foreground">
+          {{ t("fleet.graph.relationMix") }}<template v-if="mixPartial"> · {{ t("fleet.graph.relationMixSample", mixPartial) }}</template>
+        </span>
         <button
           v-for="[rel, count] in relationMix"
           :key="rel"
