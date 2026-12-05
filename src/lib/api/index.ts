@@ -1241,7 +1241,7 @@ export const api = {
         malformed_nodes_count?: number;
         remapped?: Record<string, string>;
         aliases?: Record<string, string>;
-      }>("/api/nodes/rekey", { dry_run: dryRun }),
+      }>("/api/nodes/rekey", dryRun ? { dry_run: true } : { all_malformed: true }),
     nodeReachability: {
       get: (node_id: string, opts?: RequestOptions) =>
         http.get<{ node_id: string; reachability?: NodeReachabilitySpec }>("/api/nodes/reachability", { node_id }, opts),
