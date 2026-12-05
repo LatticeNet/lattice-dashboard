@@ -351,8 +351,10 @@ function summarizeTokenScopes(scopes: readonly string[]): {
   if (scopes.length <= 2) {
     return { primary: [...scopes], overflowCount: 0, domains };
   }
-  const summaryPills = domains.slice(0, 2).map(([dom, list]) => `${dom} (${list.length})`);
-  const shownCount = domains.slice(0, 2).reduce((acc, [, list]) => acc + list.length, 0);
+  // The row names the domains the token reaches deepest into; the drawer lists them all.
+  const widest = [...domains].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 2);
+  const summaryPills = widest.map(([dom, list]) => `${dom} (${list.length})`);
+  const shownCount = widest.reduce((acc, [, list]) => acc + list.length, 0);
   return {
     primary: summaryPills,
     overflowCount: Math.max(0, scopes.length - shownCount),
@@ -425,7 +427,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
       </template>
 
       <template #cell-actor="{ row }">
-        <span class="break-all font-mono text-xs text-muted-foreground">{{ row.actor_id }}</span>
+        <span class="whitespace-nowrap font-mono text-xs text-muted-foreground">{{ row.actor_id }}</span>
       </template>
 
       <template #cell-scopes="{ row }">
@@ -471,7 +473,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
       </template>
 
       <template #cell-created_at="{ row }">
-        <span class="tabular text-xs text-muted-foreground">
+        <span class="whitespace-nowrap tabular text-xs text-muted-foreground">
           {{ row.created_at ? formatDateTime(row.created_at) : $t("common.misc.none") }}
         </span>
       </template>

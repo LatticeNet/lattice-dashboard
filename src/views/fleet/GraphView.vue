@@ -143,6 +143,23 @@ const kinds = computed(() => distinctKinds(allEntities.value));
 const scopes = computed(() => distinctScopes(allEntities.value));
 const relations = computed(() => Array.from(new Set(allEdges.value.map((e) => e.rel))).sort());
 
+/** Relation types by how many edges carry them, for the strip above the groups. */
+const relationMix = computed(() => {
+  const counts = new Map<string, number>();
+  for (const ed of allEdges.value) counts.set(ed.rel, (counts.get(ed.rel) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+});
+
+/** A host's edges show this many until the operator asks for the rest. */
+const EDGE_GROUP_PREVIEW = 12;
+const expandedEdgeGroups = ref<Set<string>>(new Set());
+function toggleEdgeGroup(key: string): void {
+  const next = new Set(expandedEdgeGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedEdgeGroups.value = next;
+}
+
 const filteredEntities = computed(() =>
   filterGraphEntities(allEntities.value, {
     kind: selectedKind.value || undefined,
@@ -437,6 +454,20 @@ async function refreshAll(): Promise<void> {
     </div>
 
     <div v-else-if="activeTab === 'edges' && edgesLayout === 'byNode'" class="space-y-3">
+      <div v-if="relationMix.length" class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs" :aria-label="t('fleet.graph.relationMix')">
+        <span class="me-1 text-muted-foreground">{{ t("fleet.graph.relationMix") }}</span>
+        <button
+          v-for="[rel, count] in relationMix"
+          :key="rel"
+          type="button"
+          :aria-pressed="selectedRel === rel"
+          :class="selectedRel === rel ? 'inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/10 px-2 py-0.5 font-mono text-foreground' : 'inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 font-mono text-muted-foreground hover:text-foreground'"
+          @click="selectedRel = selectedRel === rel ? '' : rel"
+        >
+          {{ rel }}
+          <span class="tabular text-[10px] opacity-75">{{ count }}</span>
+        </button>
+      </div>
       <div
         v-for="grp in groupedEdgesByNode"
         :key="grp.nodeId || '__global__'"
@@ -456,17 +487,17 @@ async function refreshAll(): Promise<void> {
             <span v-if="grp.nodeId" class="font-mono text-xs text-muted-foreground">{{ grp.nodeId }}</span>
           </div>
           <span class="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular">
-            {{ grp.items.length }} edges
+            {{ t("fleet.graph.edgeCount", { n: grp.items.length }) }}
           </span>
         </div>
         <div class="mt-2.5 grid grid-cols-1 gap-1.5 text-xs md:grid-cols-2">
           <div
-            v-for="ed in grp.items"
+            v-for="ed in expandedEdgeGroups.has(grp.nodeId || '__global__') ? grp.items : grp.items.slice(0, EDGE_GROUP_PREVIEW)"
             :key="`${ed.from}:${ed.rel}:${ed.to}:${ed.seq ?? 0}:${ed.source}`"
-            class="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/15 px-2.5 py-1.5"
+            class="flex flex-col gap-1 rounded-md border border-border/70 bg-muted/15 px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
             :title="`${ed.from} -[${ed.rel}]-> ${ed.to}`"
           >
-            <div class="flex min-w-0 items-center gap-1.5">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
               <span class="shrink-0 rounded bg-primary/10 px-1 py-0.5 font-mono text-[10px] text-primary">
                 {{ formatGraphRefLabel(ed.from).kind }}
               </span>
@@ -484,8 +515,17 @@ async function refreshAll(): Promise<void> {
             <span class="shrink-0 font-mono text-[10px] text-muted-foreground">{{ ed.source }}</span>
           </div>
         </div>
+        <button
+          v-if="grp.items.length > EDGE_GROUP_PREVIEW"
+          type="button"
+          class="mt-2 rounded-sm text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          :aria-expanded="expandedEdgeGroups.has(grp.nodeId || '__global__')"
+          @click="toggleEdgeGroup(grp.nodeId || '__global__')"
+        >
+          {{ expandedEdgeGroups.has(grp.nodeId || '__global__') ? t("fleet.graph.showFewer") : t("fleet.graph.showMore", { n: grp.items.length - EDGE_GROUP_PREVIEW }) }}
+        </button>
       </div>
-      <div v-if="groupedEdgesByNode.length === 0" class="rounded-lg border py-8 text-center text-xs text-muted-foreground">
+      <div v-if="groupedEdgesByNode.length === 0" class="rounded-lg border py-8 text-center text-xs text-muted-foreground" data-empty-edges>
         {{ t("fleet.graph.emptyEdges") }}
       </div>
     </div>
