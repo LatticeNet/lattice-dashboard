@@ -185,11 +185,11 @@ export default {
       ribbon: {
         compute: "总算力池",
         computeFiltered: "筛选算力池",
-        avgCpu: "{online} 台在线平均负载 {pct}%",
+        avgCpu: "平均 {pct}%（{online} 在线）",
         reportingCount: "{n} 台上报中",
         memory: "总内存池",
         storage: "总存储池",
-        highDisk: "{n} 台磁盘使用率 >=85%",
+        highDisk: "{n} 台磁盘 >=85%",
         throughput: "实时全网吞吐",
       },
       nat: {

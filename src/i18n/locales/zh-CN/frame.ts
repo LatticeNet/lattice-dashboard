@@ -415,7 +415,7 @@ export default {
     sections: {
       overview: "概览",
       fleet: "算力基座",
-      cloud: "云服务",
+      cloud: "云平台",
       vpn: "VPN",
       operations: "运维与证据",
       networking: "网络与边缘",
