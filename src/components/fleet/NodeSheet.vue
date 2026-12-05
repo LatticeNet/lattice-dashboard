@@ -45,7 +45,7 @@ import { api, unwrap, type MachineView, type Node, type SSHGuardNodeStatus, type
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useMachineLinkReveal } from "@/composables/useMachineLinkReveal";
 import { usePluginContributions } from "@/composables/usePluginContributions";
-import { formatAge, formatDateTime, formatRelativeTime, isZeroTime } from "@/lib/format";
+import { formatAge, formatBytes, formatDateTime, formatDuration, formatRelativeTime, isZeroTime } from "@/lib/format";
 import { describeNodeStatus, isReporting, nodeStatus, nodeStatusReason, nodeStatusSince } from "@/lib/nodeStatus";
 import { useAuthStore } from "@/stores/auth";
 import { buildNodeQueue } from "@/views/fleet/nodeTaskQueueModel";
@@ -248,6 +248,43 @@ const STATUS_TONE: Record<string, string> = {
           {{ $t('fleet.nodes.sheet.likelyUnpaid', { date: renewal.date }) }}
         </p>
       </section>
+      <!-- Compact Hardware & Posture Snapshot -->
+      <div
+        v-if="node.host_facts || node.assessment || node.metrics?.memory_total"
+        class="space-y-2 rounded-md border border-border/80 bg-muted/20 p-3 text-xs"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-medium text-foreground">
+            {{ node.host_facts?.cpu_model || [node.host_facts?.platform || node.host_facts?.os, node.host_facts?.arch].filter(Boolean).join(" · ") || node.id }}
+          </span>
+          <span
+            v-if="node.assessment"
+            class="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary tabular"
+          >
+            {{ node.assessment.grade }} · {{ node.assessment.score }}/100
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground tabular">
+          <span v-if="node.host_facts?.cpu_cores">{{ node.host_facts.cpu_cores }} vCPU</span>
+          <span v-if="node.metrics?.memory_total">RAM {{ formatBytes(node.metrics.memory_used) }}/{{ formatBytes(node.metrics.memory_total) }}</span>
+          <span v-if="(node.metrics?.swap_total ?? node.host_facts?.swap_total ?? 0) > 0">
+            Swap {{ formatBytes(node.metrics?.swap_used ?? 0) }}/{{ formatBytes(node.metrics?.swap_total ?? node.host_facts?.swap_total ?? 0) }}
+          </span>
+          <span v-if="node.metrics?.uptime_seconds">Up {{ formatDuration(node.metrics.uptime_seconds) }}</span>
+          <span v-if="node.host_facts?.hostname">{{ node.host_facts.hostname }}</span>
+          <span v-if="node.host_facts?.users?.length">{{ node.host_facts.users.length }} users</span>
+        </div>
+        <div v-if="(node.metrics?.disks?.length ?? 0) > 0" class="flex flex-wrap gap-1.5 pt-0.5 font-mono text-[11px] tabular">
+          <span
+            v-for="d in node.metrics?.disks"
+            :key="d.mount_point"
+            class="rounded border border-border bg-background px-1.5 py-0.5"
+          >
+            {{ d.mount_point }} {{ formatBytes(d.used_bytes) }}/{{ formatBytes(d.total_bytes) }}
+          </span>
+        </div>
+      </div>
+
       <!-- What applies to it on the network (design 32 D4), below the lead. -->
       <NodeNetworkSummary :node-id="node.id" />
 

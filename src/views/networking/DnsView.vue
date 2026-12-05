@@ -43,6 +43,7 @@ import {
   api,
   unwrap,
   type ApprovalView,
+  type DiscoveredDNSCandidate,
   type DNSDeploymentBody,
   type DNSDeploymentView,
   type DNSListener,
@@ -124,6 +125,25 @@ const deploymentsQuery = useAsyncData(
   (signal) => api.dns.deployments({ signal }).then((r) => unwrap(r, "deployments")),
   { pollInterval: 15000 },
 );
+const discoverDnsQuery = useAsyncData(
+  (signal) => (canAdmin.value ? api.dns.discover({ signal }).then((r) => r.candidates ?? []) : Promise.resolve([])),
+  { immediate: canAdmin.value, pollInterval: 30000 },
+);
+const unregisteredDnsCandidates = computed(() =>
+  (discoverDnsQuery.data.value ?? []).filter((c) => !c.already_registered),
+);
+
+function prefillFromDiscovered(cand: DiscoveredDNSCandidate) {
+  openCreate("external");
+  form.name = `${cand.node_name} (${cand.engine_process})`;
+  form.node_id = cand.node_id;
+  if (cand.detected_listeners.length > 0) {
+    form.listeners = cand.detected_listeners.map((l) => ({
+      protocol: l.protocol === "udp" ? "udp" : "tcp",
+      port: String(l.port),
+    }));
+  }
+}
 const nodesQuery = useAsyncData((signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")), {
   pollInterval: 0,
 });
@@ -1065,6 +1085,40 @@ function closePlan(open: boolean) {
     </PageHeader>
 
     <AttentionList :items="attention" />
+
+    <!-- Auto-Discovered Out-of-Band DNS Resolvers Banner -->
+    <div
+      v-if="unregisteredDnsCandidates.length > 0"
+      class="space-y-2.5 rounded-lg border border-primary/35 bg-primary/5 p-3.5 text-xs"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p class="font-semibold text-foreground">{{ $t("networking.dnsPage.discoveredTitle", { n: unregisteredDnsCandidates.length }) }}</p>
+          <p class="text-muted-foreground">{{ $t("networking.dnsPage.discoveredDesc") }}</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div
+          v-for="cand in unregisteredDnsCandidates"
+          :key="cand.node_id"
+          class="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2"
+        >
+          <div class="min-w-0">
+            <p class="truncate font-medium text-foreground">
+              {{ cand.node_name }}
+              <span class="ml-1 font-mono text-[11px] text-primary">{{ cand.engine_process }}</span>
+            </p>
+            <p class="truncate font-mono text-[11px] text-muted-foreground">
+              {{ cand.detected_listeners.map((l) => `${l.protocol}/${l.port}`).join(" · ") }}
+            </p>
+          </div>
+          <Button v-if="canAdmin" size="sm" variant="outline" class="h-7 shrink-0 text-xs" @click="prefillFromDiscovered(cand)">
+            <Eye class="size-3" aria-hidden="true" />
+            {{ $t("networking.dnsPage.adoptResolver") }}
+          </Button>
+        </div>
+      </div>
+    </div>
 
     <SetupChecklist
       v-if="listEmpty"

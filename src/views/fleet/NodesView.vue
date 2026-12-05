@@ -308,10 +308,50 @@ function toggleColumn(id: string): void {
 const optionalColumns = computed(() => NODE_COLUMNS.filter((column) => column.optional).map((column) => ({ id: column.id, label: t(column.labelKey) })));
 
 /** Columns that hold one value on every node leave for the head (design 23, 4.2). */
-const uniform = computed(() => uniformColumns(nodes.value, ["owner", "agent", "archOs", "agentConfig", "role"]));
+const uniform = computed(() => uniformColumns(nodes.value, ["owner", "agent", "agentConfig", "role"]));
 const uniformIds = computed(() => new Set(uniform.value.map((entry) => entry.id)));
 
-const ALIGN_RIGHT = new Set(["cpu", "upload", "download", "memory", "disk"]);
+const groupNameById = computed(() => {
+  const map = new Map<string, string>();
+  for (const g of groupsQuery.data.value ?? []) map.set(g.id, g.name);
+  return map;
+});
+
+function nodeGroupLabels(node: Node): string {
+  return (node.group_ids ?? [])
+    .map((gid) => groupNameById.value.get(gid) || gid)
+    .join(", ");
+}
+
+function nodeSwapTotal(node: Node): number {
+  return node.metrics?.swap_total || node.host_facts?.swap_total || 0;
+}
+
+function nodeTotalStorageBytes(node: Node): { used: number; total: number; extraCount: number; tooltip: string } {
+  const disks = node.metrics?.disks ?? [];
+  if (disks.length > 0) {
+    let used = 0;
+    let total = 0;
+    const parts: string[] = [];
+    for (const d of disks) {
+      used += d.used_bytes ?? 0;
+      total += d.total_bytes ?? 0;
+      parts.push(`${d.mount_point}: ${formatBytes(d.used_bytes)} / ${formatBytes(d.total_bytes)}`);
+    }
+    const extraCount = disks.filter((d) => d.mount_point !== "/").length;
+    return { used, total, extraCount, tooltip: parts.join(" · ") };
+  }
+  const u = node.metrics?.disk_used ?? 0;
+  const tot = node.metrics?.disk_total ?? 0;
+  return {
+    used: u,
+    total: tot,
+    extraCount: 0,
+    tooltip: tot > 0 ? `/: ${formatBytes(u)} / ${formatBytes(tot)}` : "",
+  };
+}
+
+const ALIGN_RIGHT = new Set(["cpu", "upload", "download", "memory", "swap", "disk"]);
 const SORT_VALUE: Record<string, (node: Node) => unknown> = {
   name: (node) => (node.name || node.id).toLowerCase(),
   owner: (node) => nodeOwner(node).toLowerCase(),
@@ -321,8 +361,10 @@ const SORT_VALUE: Record<string, (node: Node) => unknown> = {
   cpu: (node) => metricSortValue(node, shownPercent(node.metrics?.cpu_percent)),
   upload: (node) => networkSortValue(node, "tx"),
   download: (node) => networkSortValue(node, "rx"),
-  memory: (node) => metricSortValue(node, ratioPercent(node.metrics?.memory_used, node.metrics?.memory_total)),
-  disk: (node) => metricSortValue(node, ratioPercent(node.metrics?.disk_used, node.metrics?.disk_total)),
+  memory: (node) => metricSortValue(node, node.metrics?.memory_total ?? 0),
+  swap: (node) => nodeSwapTotal(node),
+  disk: (node) => nodeTotalStorageBytes(node).total,
+  groups: (node) => nodeGroupLabels(node).toLowerCase(),
   tags: (node) => (node.tags ?? []).join(" "),
   hostname: (node) => node.host_facts?.hostname ?? "",
   role: (node) => node.role ?? "",
@@ -1065,9 +1107,11 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
         </template>
         <template #cell-cpu="{ row }">
           <span
-            :class="cn('font-mono text-xs tabular', metricCell(row, shownPercent(row.metrics?.cpu_percent)).stale && 'text-muted-foreground')"
-            :title="metricCell(row, shownPercent(row.metrics?.cpu_percent)).title"
-          >{{ metricCell(row, shownPercent(row.metrics?.cpu_percent)).text }}<span v-if="metricCell(row, shownPercent(row.metrics?.cpu_percent)).age" class="ml-1 text-[10px]">{{ metricCell(row, shownPercent(row.metrics?.cpu_percent)).age }}</span></span>
+            :class="cn('whitespace-nowrap font-mono text-xs tabular', metricCell(row, shownPercent(row.metrics?.cpu_percent)).stale && 'text-muted-foreground')"
+            :title="row.host_facts?.cpu_model || metricCell(row, shownPercent(row.metrics?.cpu_percent)).title"
+          >
+            <span v-if="row.host_facts?.cpu_cores" class="text-muted-foreground">{{ row.host_facts.cpu_cores }}c · </span>{{ metricCell(row, shownPercent(row.metrics?.cpu_percent)).text }}<span v-if="metricCell(row, shownPercent(row.metrics?.cpu_percent)).age" class="ml-1 text-[10px]">{{ metricCell(row, shownPercent(row.metrics?.cpu_percent)).age }}</span>
+          </span>
         </template>
         <template #cell-upload="{ row }">
           <!-- One evaluation per row: the cell reads it in four places. -->
@@ -1089,15 +1133,51 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
         </template>
         <template #cell-memory="{ row }">
           <span
-            :class="cn('font-mono text-xs tabular', metricCell(row, ratioPercent(row.metrics?.memory_used, row.metrics?.memory_total)).stale && 'text-muted-foreground')"
-            :title="metricCell(row, ratioPercent(row.metrics?.memory_used, row.metrics?.memory_total)).title ?? (hasMetricSample(row.metrics) ? `${formatBytes(row.metrics.memory_used)} / ${formatBytes(row.metrics.memory_total)}` : undefined)"
-          >{{ metricCell(row, ratioPercent(row.metrics?.memory_used, row.metrics?.memory_total)).text }}<span v-if="metricCell(row, ratioPercent(row.metrics?.memory_used, row.metrics?.memory_total)).age" class="ml-1 text-[10px]">{{ metricCell(row, ratioPercent(row.metrics?.memory_used, row.metrics?.memory_total)).age }}</span></span>
+            v-if="hasMetricSample(row.metrics) && row.metrics?.memory_total"
+            :class="cn('whitespace-nowrap font-mono text-xs tabular', !isReporting(row) && 'text-muted-foreground')"
+            :title="`${formatBytes(row.metrics.memory_used)} / ${formatBytes(row.metrics.memory_total)} (${ratioPercent(row.metrics.memory_used, row.metrics.memory_total) ?? 0}%)`"
+          >
+            {{ formatBytes(row.metrics.memory_used) }}<span class="text-muted-foreground">/{{ formatBytes(row.metrics.memory_total) }}</span>
+            <span
+              :class="cn('ml-1 text-[10px]', (ratioPercent(row.metrics.memory_used, row.metrics.memory_total) ?? 0) >= 85 ? 'text-warning-text' : 'text-muted-foreground')"
+            >{{ ratioPercent(row.metrics.memory_used, row.metrics.memory_total) ?? 0 }}%</span>
+          </span>
+          <span v-else class="font-mono text-xs text-muted-foreground">{{ NO_VALUE }}</span>
+        </template>
+        <template #cell-swap="{ row }">
+          <span
+            v-if="nodeSwapTotal(row) > 0"
+            class="whitespace-nowrap font-mono text-xs tabular"
+            :title="`Swap: ${formatBytes(row.metrics?.swap_used ?? 0)} / ${formatBytes(nodeSwapTotal(row))}`"
+          >
+            <template v-if="(row.metrics?.swap_used ?? 0) > 0">
+              {{ formatBytes(row.metrics?.swap_used ?? 0) }}<span class="text-muted-foreground">/{{ formatBytes(nodeSwapTotal(row)) }}</span>
+            </template>
+            <span v-else class="text-muted-foreground">{{ formatBytes(nodeSwapTotal(row)) }}</span>
+          </span>
+          <span v-else class="font-mono text-xs text-muted-foreground/60">0</span>
         </template>
         <template #cell-disk="{ row }">
-          <span
-            :class="cn('font-mono text-xs tabular', metricCell(row, ratioPercent(row.metrics?.disk_used, row.metrics?.disk_total)).stale && 'text-muted-foreground')"
-            :title="metricCell(row, ratioPercent(row.metrics?.disk_used, row.metrics?.disk_total)).title ?? (hasMetricSample(row.metrics) ? `${formatBytes(row.metrics.disk_used)} / ${formatBytes(row.metrics.disk_total)}` : undefined)"
-          >{{ metricCell(row, ratioPercent(row.metrics?.disk_used, row.metrics?.disk_total)).text }}<span v-if="metricCell(row, ratioPercent(row.metrics?.disk_used, row.metrics?.disk_total)).age" class="ml-1 text-[10px]">{{ metricCell(row, ratioPercent(row.metrics?.disk_used, row.metrics?.disk_total)).age }}</span></span>
+          <template v-for="d in [nodeTotalStorageBytes(row)]" :key="row.id">
+            <span
+              v-if="hasMetricSample(row.metrics) && d.total > 0"
+              :class="cn('whitespace-nowrap font-mono text-xs tabular', !isReporting(row) && 'text-muted-foreground')"
+              :title="d.tooltip"
+            >
+              {{ formatBytes(d.used) }}<span class="text-muted-foreground">/{{ formatBytes(d.total) }}</span>
+              <span
+                :class="cn('ml-1 text-[10px]', (ratioPercent(d.used, d.total) ?? 0) >= 85 ? 'text-warning-text' : 'text-muted-foreground')"
+              >{{ ratioPercent(d.used, d.total) ?? 0 }}%</span>
+              <span
+                v-if="d.extraCount > 0"
+                class="ml-1 rounded border border-primary/30 bg-primary/10 px-1 py-px text-[10px] font-sans text-primary"
+              >+{{ d.extraCount }}</span>
+            </span>
+            <span v-else class="font-mono text-xs text-muted-foreground">{{ NO_VALUE }}</span>
+          </template>
+        </template>
+        <template #cell-groups="{ row }">
+          <span class="block max-w-48 truncate text-xs text-muted-foreground" :title="nodeGroupLabels(row)">{{ nodeGroupLabels(row) }}</span>
         </template>
         <template #cell-tags="{ row }">
           <span class="block max-w-64 truncate text-xs text-muted-foreground" :title="(row.tags ?? []).join(', ')">{{ (row.tags ?? []).join(', ') }}</span>

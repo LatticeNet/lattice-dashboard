@@ -43,15 +43,108 @@ export interface SecretMountRef {
   file_mode?: string;
 }
 
+export interface DiskMount {
+  mount_point: string;
+  device?: string;
+  fs_type?: string;
+  role: "system" | "attached" | string;
+  used_bytes: number;
+  total_bytes: number;
+  read_only?: boolean;
+}
+
+export interface HostUserSummary {
+  username: string;
+  uid: number;
+  home?: string;
+  shell?: string;
+  groups?: string[];
+  privileged?: boolean;
+}
+
+export interface NodeAssessmentCheck {
+  id: string;
+  category: "network" | "compute" | "storage" | "security" | string;
+  status: "pass" | "warn" | "info" | string;
+  title: string;
+  detail?: string;
+}
+
+export interface NodeEnvironmentAssessment {
+  score: number;
+  grade: "S" | "A" | "B" | "C" | string;
+  cpu_tier?: "high-perf" | "standard" | "burstable" | "arm-efficient" | string;
+  cpu_bogomips?: number;
+  cpu_mhz?: number;
+  aes_hardware?: boolean;
+  tcp_congestion?: string;
+  default_qdisc?: string;
+  mptcp_disabled?: boolean;
+  ipv4_forwarding?: boolean;
+  ipv6_available?: boolean;
+  checks?: NodeAssessmentCheck[];
+  evaluated_at?: string;
+  next_evaluation_at?: string;
+  interval_hours?: number;
+}
+
+export interface WorkloadInspectReport {
+  protocol_version: string;
+  workload_slug: string;
+  node_id?: string;
+  state: "ready" | "degraded" | "draining" | "stopped" | string;
+  build_version?: string;
+  build_commit?: string;
+  pid?: number;
+  uptime_seconds?: number;
+  rss_bytes?: number;
+  goroutines?: number;
+  requests_total?: number;
+  errors_total?: number;
+  p95_latency_ms?: number;
+  upstreams?: Record<string, string>;
+  metrics?: Record<string, number>;
+  meta?: Record<string, string>;
+  last_error?: string;
+  inspected_at?: string;
+}
+
+export interface DiscoveredWorkloadCandidate {
+  entity_id: string;
+  node_id: string;
+  node_name: string;
+  service_name: string;
+  suggested_kind: string;
+  state?: string;
+  listen_port?: number;
+  already_adopted: boolean;
+  adopted_id?: string;
+}
+
+export interface DiscoveredDNSCandidate {
+  node_id: string;
+  node_name: string;
+  public_ip?: string;
+  engine_process: string;
+  detected_listeners: Array<{ protocol: string; port: number }>;
+  already_registered: boolean;
+  deployment_id?: string;
+}
+
 export interface WorkloadUnit {
   id: string;
   name: string;
   slug: string;
   kind: string;
+  origin?: "declared" | "adopted" | string;
+  driver_plugin_id?: string;
+  service_unit_name?: string;
+  inspect_endpoint?: string;
+  upstreams?: string[];
   placement: PlacementSpec;
   artifact_url?: string;
   image?: string;
-  digest_sha256: string;
+  digest_sha256?: string;
   schedule?: string;
   run_user?: string;
   memory_max_mb?: number;
@@ -67,6 +160,7 @@ export interface WorkloadUnit {
   last_plan_sha?: string;
   last_applied_at?: string;
   last_error?: string;
+  last_inspect?: WorkloadInspectReport | null;
   created_at: string;
   updated_at: string;
 }
@@ -136,6 +230,8 @@ export interface SpendSummaryResponse {
   monthly_cents_by_currency: Record<string, number>;
   annual_cents_by_currency: Record<string, number>;
   annual_by_vendor: Record<string, Record<string, number>>;
+  free_count?: number;
+  unconfigured_count?: number;
 }
 
 export interface DeclaredExpiryItem {

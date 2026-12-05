@@ -109,6 +109,7 @@ import NodeNatPortCard from "./NodeNatPortCard.vue";
 import NodePathsCard from "./NodePathsCard.vue";
 import NodeHistoryCard from "./NodeHistoryCard.vue";
 import NodeDeployedServicesCard from "./NodeDeployedServicesCard.vue";
+import NodePostureCard from "./NodePostureCard.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -1879,6 +1880,9 @@ async function saveDebug(): Promise<void> {
                 </div>
               </CardContent>
             </Card>
+
+            <!-- Multi-disk, local users, and 24h environment & architecture assessment -->
+            <NodePostureCard :node="node" :can-admin="canAdminNodes" @refreshed="nodesQuery.refresh" />
 
             <!-- Whether now is normal: what its beats carried over days and months. -->
             <NodeHistoryCard :node-id="node.id" />

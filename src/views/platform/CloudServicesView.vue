@@ -2,12 +2,13 @@
 import { computed, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
-import { Cloud, Cpu, Database, Globe, Plus, Server, Trash2 } from "lucide-vue-next";
+import { CheckCircle2, Cloud, Code2, Cpu, Database, Download, Globe, Layers, Plus, Server, Trash2 } from "lucide-vue-next";
 
 import {
   api,
   unwrap,
   type CloudOverviewResponse,
+  type DiscoveredWorkloadCandidate,
   type ManagedDatabase,
   type Node,
   type PublishedRoute,
@@ -41,7 +42,7 @@ const canReadOverview = computed(() => canReadNodes.value && !isConfined.value);
 const canReadSpend = computed(() => auth.can("inventory:read") && !isConfined.value);
 const canWrite = computed(() => auth.can("workload:admin") && !isConfined.value);
 
-const CLOUD_LAYERS = ["workloads", "databases", "routes"] as const;
+const CLOUD_LAYERS = ["workloads", "discover", "databases", "routes", "sdk"] as const;
 type CloudLayer = (typeof CLOUD_LAYERS)[number];
 const layer = useLayer<CloudLayer>(
   () => CLOUD_LAYERS,
@@ -55,6 +56,10 @@ const overview = useAsyncData<CloudOverviewResponse>(
 const workloads = useAsyncData<WorkloadUnit[]>(
   (signal) => api.cloud.workloads.list({ signal }).then((r) => unwrap(r, "workloads")),
   { pollInterval: 15_000 },
+);
+const discovered = useAsyncData<DiscoveredWorkloadCandidate[]>(
+  (signal) => api.cloud.discover({ signal }),
+  { immediate: canReadOverview.value, pollInterval: canReadOverview.value ? 30_000 : 0 },
 );
 const databases = useAsyncData<ManagedDatabase[]>(
   (signal) => api.cloud.databases.list({ signal }).then((r) => unwrap(r, "databases")),
@@ -80,10 +85,21 @@ const proof = useProof(() => [
   routes,
 ]);
 
+const unadoptedCount = computed(
+  () => (discovered.data.value ?? []).filter((c) => !c.already_adopted).length,
+);
+
 const tabs = computed<LayerTab<CloudLayer>[]>(() => [
   { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
+  {
+    value: "discover",
+    label: t("platform.cloud.tabs.discover"),
+    count: unadoptedCount.value,
+    tone: unadoptedCount.value > 0 ? "warning" : "default",
+  },
   { value: "databases", label: t("platform.cloud.tabs.databases"), count: databases.data.value?.length ?? 0 },
   { value: "routes", label: t("platform.cloud.tabs.routes"), count: routes.data.value?.length ?? 0 },
+  { value: "sdk", label: t("platform.cloud.tabs.sdk") },
 ]);
 
 const ribbonMetrics = computed<Metric[]>(() => {
@@ -147,9 +163,11 @@ function formatRoutePath(prefix: string | undefined): string {
 }
 
 const creating = ref(false);
+const adoptingKey = ref<string | null>(null);
 const workloadForm = reactive({
   name: "",
-  image: "",
+  kind: "native_worker",
+  target_ref: "",
   node_id: "",
   listen_port: 8080,
 });
@@ -201,18 +219,47 @@ async function confirmDelete() {
 
 async function refreshAll() {
   const tasks: Promise<unknown>[] = [workloads.refresh(), databases.refresh(), routes.refresh()];
-  if (canReadOverview.value) tasks.push(overview.refresh());
+  if (canReadOverview.value) tasks.push(overview.refresh(), discovered.refresh());
   await Promise.all(tasks);
 }
 
+async function adoptCandidate(cand: DiscoveredWorkloadCandidate) {
+  if (!canWrite.value) return;
+  adoptingKey.value = cand.entity_id;
+  try {
+    await api.cloud.adopt({
+      node_id: cand.node_id,
+      service_unit_name: cand.service_name,
+      kind: cand.suggested_kind,
+      listen_port: cand.listen_port || undefined,
+    });
+    toast.success(t("platform.cloud.discover.adoptedToast", { name: cand.service_name }));
+    await Promise.all([workloads.refresh(), discovered.refresh()]);
+    if (canReadOverview.value) await overview.refresh();
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : String(err));
+  } finally {
+    adoptingKey.value = null;
+  }
+}
+
 async function submitWorkload() {
-  if (!workloadForm.name.trim() || !workloadForm.image.trim()) return;
+  if (!workloadForm.name.trim() || !workloadForm.target_ref.trim()) return;
   creating.value = true;
   try {
+    const refVal = workloadForm.target_ref.trim();
+    const isContainer = workloadForm.kind === "docker_compose";
+    const isSystemd = workloadForm.kind === "systemd";
     await api.cloud.workloads.upsert({
       name: workloadForm.name.trim(),
-      kind: "systemd",
-      image: workloadForm.image.trim(),
+      kind: workloadForm.kind,
+      image: isContainer ? refVal : undefined,
+      service_unit_name: isSystemd ? refVal : undefined,
+      artifact_url: !isContainer && !isSystemd ? refVal : undefined,
+      inspect_endpoint:
+        workloadForm.kind === "native_worker"
+          ? `http://127.0.0.1:${Number(workloadForm.listen_port) || 8080}/__lattice/v1/inspect`
+          : undefined,
       digest_sha256: "sha256:declarative",
       listen_port: Number(workloadForm.listen_port) || 8080,
       enabled: true,
@@ -222,7 +269,7 @@ async function submitWorkload() {
       },
     });
     workloadForm.name = "";
-    workloadForm.image = "";
+    workloadForm.target_ref = "";
     await workloads.refresh();
     if (canReadOverview.value) await overview.refresh();
   } catch (err) {
@@ -307,7 +354,7 @@ async function submitRoute() {
     <section v-if="layer === 'workloads'" class="space-y-4">
       <form
         v-if="canWrite"
-        class="grid gap-3 rounded-md border border-border bg-card p-4 sm:grid-cols-5"
+        class="grid gap-3 rounded-md border border-border bg-card p-4 sm:grid-cols-6"
         @submit.prevent="submitWorkload"
       >
         <Input
@@ -315,10 +362,21 @@ async function submitRoute() {
           :aria-label="$t('platform.cloud.workloads.namePlaceholder')"
           :placeholder="$t('platform.cloud.workloads.namePlaceholder')"
         />
+        <select
+          v-model="workloadForm.kind"
+          :aria-label="$t('platform.cloud.workloads.kindLabel')"
+          class="h-9 rounded border border-input bg-background px-2.5 text-xs text-foreground"
+        >
+          <option value="native_worker">{{ $t("platform.cloud.workloads.kinds.native_worker") }}</option>
+          <option value="native_pages">{{ $t("platform.cloud.workloads.kinds.native_pages") }}</option>
+          <option value="systemd">{{ $t("platform.cloud.workloads.kinds.systemd") }}</option>
+          <option value="docker_compose">{{ $t("platform.cloud.workloads.kinds.docker_compose") }}</option>
+          <option value="custom_driver">{{ $t("platform.cloud.workloads.kinds.custom_driver") }}</option>
+        </select>
         <Input
-          v-model="workloadForm.image"
-          :aria-label="$t('platform.cloud.workloads.imagePlaceholder')"
-          :placeholder="$t('platform.cloud.workloads.imagePlaceholder')"
+          v-model="workloadForm.target_ref"
+          :aria-label="$t('platform.cloud.workloads.targetPlaceholder')"
+          :placeholder="$t('platform.cloud.workloads.targetPlaceholder')"
           class="sm:col-span-2"
         />
         <select
@@ -349,6 +407,7 @@ async function submitRoute() {
           <thead class="border-b border-border bg-muted/40 text-muted-foreground">
             <tr>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.service") }}</th>
+              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.workloads.kindLabel") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.artifact") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.substrateNode") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.port") }}</th>
@@ -357,19 +416,26 @@ async function submitRoute() {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="(workloads.data.value?.length ?? 0) === 0">
-              <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">
+              <td colspan="6" class="px-3 py-8 text-center text-muted-foreground">
                 {{ $t("platform.cloud.workloads.empty") }}
               </td>
             </tr>
             <tr v-for="w in workloads.data.value ?? []" :key="w.id" class="hover:bg-muted/30">
               <td class="px-3 py-2.5">
-                <div class="flex items-center gap-2 font-medium text-foreground">
+                <div class="flex flex-wrap items-center gap-2 font-medium text-foreground">
                   <Cpu class="size-3.5 text-primary" aria-hidden="true" />
                   <span>{{ w.name }}</span>
-                  <span class="font-mono text-[11px] text-muted-foreground">({{ w.slug }})</span>
+                  <span v-if="w.origin === 'adopted'" class="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-400">
+                    adopted
+                  </span>
                 </div>
               </td>
-              <td class="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">{{ w.image || w.artifact_url }}</td>
+              <td class="px-3 py-2.5">
+                <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{{ w.kind }}</span>
+              </td>
+              <td class="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">
+                {{ w.service_unit_name || w.image || w.artifact_url || w.slug }}
+              </td>
               <td class="px-3 py-2.5">
                 <RouterLink
                   v-if="w.placement?.node_id && canReadNodes"
@@ -381,7 +447,7 @@ async function submitRoute() {
                 <span v-else class="font-mono text-muted-foreground">{{ w.placement?.node_id || w.placement?.mode }}</span>
               </td>
               <td class="px-3 py-2.5 font-mono text-[11px] tabular-nums">
-                {{ w.listen_port ? `wg0:${w.listen_port}` : $t("common.misc.none") }}
+                {{ w.listen_port ? `:${w.listen_port}` : $t("common.misc.none") }}
               </td>
               <td class="px-3 py-2.5 text-right">
                 <Button
@@ -398,6 +464,98 @@ async function submitRoute() {
             </tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- Non-disruptive Live Fleet Service Adoption -->
+    <section v-else-if="layer === 'discover'" class="space-y-4">
+      <div class="rounded-lg border border-primary/25 bg-primary/5 p-3.5 text-xs text-muted-foreground">
+        <p class="font-medium text-foreground">{{ $t("platform.cloud.discover.bannerTitle") }}</p>
+        <p class="mt-0.5">{{ $t("platform.cloud.discover.bannerDesc") }}</p>
+      </div>
+
+      <div class="overflow-x-auto rounded-md border border-border bg-card">
+        <table class="w-full text-left text-xs">
+          <thead class="border-b border-border bg-muted/40 text-muted-foreground">
+            <tr>
+              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.substrateNode") }}</th>
+              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.service") }}</th>
+              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.workloads.kindLabel") }}</th>
+              <th class="px-3 py-2.5 font-medium text-right">{{ $t("platform.cloud.columns.actions") }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <tr v-if="(discovered.data.value?.length ?? 0) === 0">
+              <td colspan="4" class="px-3 py-8 text-center text-muted-foreground">
+                {{ $t("platform.cloud.discover.empty") }}
+              </td>
+            </tr>
+            <tr v-for="cand in discovered.data.value ?? []" :key="cand.entity_id" class="hover:bg-muted/30">
+              <td class="px-3 py-2.5">
+                <RouterLink :to="`/nodes/${encodeURIComponent(cand.node_id)}`" class="font-medium text-primary hover:underline">
+                  {{ cand.node_name }}
+                </RouterLink>
+              </td>
+              <td class="px-3 py-2.5 font-mono text-foreground">{{ cand.service_name }}</td>
+              <td class="px-3 py-2.5 font-mono text-muted-foreground">{{ cand.suggested_kind }}</td>
+              <td class="px-3 py-2.5 text-right">
+                <span v-if="cand.already_adopted" class="inline-flex items-center gap-1 text-emerald-400">
+                  <CheckCircle2 class="size-3.5" aria-hidden="true" />
+                  {{ $t("platform.cloud.discover.adopted") }}
+                </span>
+                <Button
+                  v-else-if="canWrite"
+                  size="sm"
+                  variant="outline"
+                  class="h-7 text-xs"
+                  :disabled="adoptingKey === cand.entity_id"
+                  @click="adoptCandidate(cand)"
+                >
+                  <Download class="size-3" aria-hidden="true" />
+                  {{ $t("platform.cloud.discover.adoptBtn") }}
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Native LWP v1 Workload Protocol & Plugin UI SDK Spec -->
+    <section v-else-if="layer === 'sdk'" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div class="space-y-3 rounded-lg border border-border bg-card p-4">
+        <div class="flex items-center gap-2 text-sm font-semibold">
+          <Code2 class="size-4 text-primary" aria-hidden="true" />
+          {{ $t("platform.cloud.sdk.nativeTitle") }}
+        </div>
+        <p class="text-xs text-muted-foreground">{{ $t("platform.cloud.sdk.nativeDesc") }}</p>
+        <pre class="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] leading-relaxed">import "github.com/LatticeNet/lattice-sdk/workload"
+
+ins := workload.NewInspector(workload.Options{
+    Slug:         "lichenfolio-api",
+    BuildVersion: "1.2.0",
+    Upstreams: map[string]workload.UpstreamProbe{
+        "db_main": checkPostgres,
+    },
+})
+http.ListenAndServe("127.0.0.1:8080", ins.Wrap(mux))
+// Auto-serves loopback GET /__lattice/v1/inspect (lwp.v1)</pre>
+      </div>
+
+      <div class="space-y-3 rounded-lg border border-border bg-card p-4">
+        <div class="flex items-center gap-2 text-sm font-semibold">
+          <Layers class="size-4 text-sky-400" aria-hidden="true" />
+          {{ $t("platform.cloud.sdk.protocolTitle") }}
+        </div>
+        <p class="text-xs text-muted-foreground">{{ $t("platform.cloud.sdk.protocolDesc") }}</p>
+        <pre class="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] leading-relaxed">{
+  "protocol_version": "lwp.v1",
+  "workload_slug": "custom-distributed-svc",
+  "state": "ready",
+  "p95_latency_ms": 4.2,
+  "upstreams": { "wg0:10.66.0.4:5432": "healthy" },
+  "ui_driver": "latticenet.custom-workload-ui"
+}</pre>
       </div>
     </section>
 

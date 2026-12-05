@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { RotateCw } from "lucide-vue-next";
-import { api } from "@/lib/api";
+import { RotateCw, Server } from "lucide-vue-next";
+import { api, unwrap, type Node } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 import { useAsyncData } from "@/composables/useAsyncData";
 import {
@@ -92,6 +92,37 @@ const selectedKind = ref("");
 const selectedScope = ref("");
 const selectedRel = ref("");
 const searchQuery = ref("");
+const entitiesLayout = ref<"byNode" | "flat">("byNode");
+
+const nodesQuery = useAsyncData<Node[]>(
+  (signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")),
+  { pollInterval: 30_000 },
+);
+const nodeNameById = computed(() => {
+  const m = new Map<string, string>();
+  for (const n of nodesQuery.data.value ?? []) {
+    m.set(n.id, n.display_name || n.name || n.id);
+  }
+  return m;
+});
+
+function resolveEntityNodeId(item: { id: string; labels?: Record<string, string> }): string | undefined {
+  if (item.labels?.node_id) return item.labels.node_id;
+  if (item.id.startsWith("node:")) return item.id.slice("node:".length);
+  const colon = item.id.indexOf(":");
+  if (colon <= 0) return undefined;
+  const rest = item.id.slice(colon + 1);
+  const slash = rest.indexOf("/");
+  if (slash > 0) return rest.slice(0, slash);
+  return undefined;
+}
+
+function resolveEntityNodeName(item: { id: string; labels?: Record<string, string> }): string | undefined {
+  if (item.labels?.node_name) return item.labels.node_name;
+  const nid = resolveEntityNodeId(item);
+  if (!nid) return undefined;
+  return nodeNameById.value.get(nid) ?? nid;
+}
 
 const summaryQuery = useAsyncData((signal) => api.graph.summary(undefined, { signal }), { pollInterval: 30_000 });
 const entitiesQuery = useAsyncData((signal) => api.graph.entities({ limit: 500 }, { signal }), { pollInterval: 30_000 });
@@ -118,6 +149,22 @@ const filteredEntities = computed(() =>
     query: searchQuery.value,
   }),
 );
+
+const groupedByNode = computed(() => {
+  const groups = new Map<string, { nodeId?: string; title: string; items: typeof filteredEntities.value }>();
+  for (const item of filteredEntities.value) {
+    const nid = resolveEntityNodeId(item);
+    const key = nid || "__global__";
+    const title = nid ? (nodeNameById.value.get(nid) || item.labels?.node_name || nid) : t("fleet.graph.globalEntities");
+    const bucket = groups.get(key) ?? { nodeId: nid, title, items: [] };
+    bucket.items.push(item);
+    groups.set(key, bucket);
+  }
+  return [...groups.values()].sort((a, b) => {
+    if (!a.nodeId !== !b.nodeId) return a.nodeId ? -1 : 1;
+    return b.items.length - a.items.length || a.title.localeCompare(b.title);
+  });
+});
 
 const filteredEdges = computed(() =>
   filterGraphEdges(allEdges.value, {
@@ -220,6 +267,22 @@ async function refreshAll(): Promise<void> {
         <option value="">{{ t("fleet.graph.allScopes") }}</option>
         <option v-for="sc in scopes" :key="sc" :value="sc">{{ sc }}</option>
       </select>
+      <div v-if="activeTab === 'entities'" class="ms-auto inline-flex rounded-md border border-border bg-muted/30 p-0.5 text-xs">
+        <button
+          type="button"
+          :class="entitiesLayout === 'byNode' ? 'rounded bg-background px-2.5 py-1 font-medium text-foreground shadow-xs' : 'px-2.5 py-1 text-muted-foreground'"
+          @click="entitiesLayout = 'byNode'"
+        >
+          {{ t("fleet.graph.groupByNode") }}
+        </button>
+        <button
+          type="button"
+          :class="entitiesLayout === 'flat' ? 'rounded bg-background px-2.5 py-1 font-medium text-foreground shadow-xs' : 'px-2.5 py-1 text-muted-foreground'"
+          @click="entitiesLayout = 'flat'"
+        >
+          {{ t("fleet.graph.flatTable") }}
+        </button>
+      </div>
       <select
         v-if="activeTab === 'edges'"
         v-model="selectedRel"
@@ -230,14 +293,55 @@ async function refreshAll(): Promise<void> {
       </select>
     </div>
 
-    <div v-if="activeTab === 'entities'" class="overflow-x-auto rounded-lg border">
+    <!-- By-Node Attribution View -->
+    <div v-if="activeTab === 'entities' && entitiesLayout === 'byNode'" class="space-y-3">
+      <div
+        v-for="grp in groupedByNode"
+        :key="grp.nodeId || '__global__'"
+        class="rounded-lg border border-border bg-card p-3.5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+          <div class="flex items-center gap-2 text-sm font-medium">
+            <Server class="size-4 text-primary" aria-hidden="true" />
+            <RouterLink
+              v-if="grp.nodeId"
+              :to="{ name: 'node-detail', params: { id: grp.nodeId } }"
+              class="hover:text-primary hover:underline"
+            >
+              {{ grp.title }}
+            </RouterLink>
+            <span v-else>{{ grp.title }}</span>
+            <span v-if="grp.nodeId" class="font-mono text-xs text-muted-foreground">{{ grp.nodeId }}</span>
+          </div>
+          <span class="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular">
+            {{ grp.items.length }} entities
+          </span>
+        </div>
+        <div class="mt-2.5 flex flex-wrap gap-1.5 text-xs">
+          <span
+            v-for="item in grp.items"
+            :key="`${item.id}:${item.source}`"
+            class="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-muted/20 px-2 py-1"
+            :title="`${item.id} (${item.source})`"
+          >
+            <span class="rounded bg-primary/10 px-1 py-0.5 font-mono text-[10px] text-primary">{{ item.kind }}</span>
+            <span class="font-medium text-foreground">{{ item.name || item.id.split("/").pop() || item.id }}</span>
+          </span>
+        </div>
+      </div>
+      <div v-if="groupedByNode.length === 0" class="rounded-lg border py-8 text-center text-xs text-muted-foreground">
+        {{ t("fleet.graph.emptyEntities") }}
+      </div>
+    </div>
+
+    <div v-else-if="activeTab === 'entities'" class="overflow-x-auto rounded-lg border">
       <table class="w-full text-left text-xs">
         <thead class="border-b bg-muted/40 text-muted-foreground">
           <tr>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.id") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.kind") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.name") }}</th>
-            <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.scope") }}</th>
+            <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.hostNode") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.source") }}</th>
             <th class="px-3 py-2 font-medium">{{ t("fleet.graph.columns.observedAt") }}</th>
           </tr>
@@ -247,7 +351,16 @@ async function refreshAll(): Promise<void> {
             <td class="px-3 py-2 font-mono">{{ item.id }}</td>
             <td class="px-3 py-2">{{ item.kind }}</td>
             <td class="px-3 py-2">{{ item.name || "-" }}</td>
-            <td class="px-3 py-2">{{ item.scope || "-" }}</td>
+            <td class="px-3 py-2">
+              <RouterLink
+                v-if="resolveEntityNodeId(item)"
+                :to="{ name: 'node-detail', params: { id: resolveEntityNodeId(item)! } }"
+                class="font-medium text-primary hover:underline"
+              >
+                {{ resolveEntityNodeName(item) }}
+              </RouterLink>
+              <span v-else class="text-muted-foreground">-</span>
+            </td>
             <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.source }}</td>
             <td class="px-3 py-2 tabular-nums text-muted-foreground">{{ item.observed_at }}</td>
           </tr>
@@ -323,7 +436,16 @@ async function refreshAll(): Promise<void> {
         </thead>
         <tbody class="divide-y">
           <tr v-for="c in allCosts" :key="`${c.entity}:${c.period}:${c.currency}:${c.basis}:${c.source}`" class="hover:bg-muted/20">
-            <td class="px-3 py-2 font-mono">{{ c.entity }}</td>
+            <td class="px-3 py-2">
+              <RouterLink
+                v-if="c.entity.startsWith('node:')"
+                :to="{ name: 'node-detail', params: { id: c.entity.slice(5) } }"
+                class="font-medium text-primary hover:underline"
+              >
+                {{ nodeNameById.get(c.entity.slice(5)) || c.entity }}
+              </RouterLink>
+              <span v-else class="font-mono">{{ c.entity }}</span>
+            </td>
             <td class="px-3 py-2 tabular-nums">{{ c.period }}</td>
             <td class="px-3 py-2 font-medium tabular-nums">{{ formatMinorCurrency(c.amount_minor, c.currency, locale) }}</td>
             <td class="px-3 py-2">{{ c.basis }}</td>

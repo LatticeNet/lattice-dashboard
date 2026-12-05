@@ -157,6 +157,77 @@ const command = computed(() => {
   return result.value.commands?.[platform.value] || result.value.command || result.value.token;
 });
 
+const ENROLL_PRESETS = [
+  {
+    id: "relay",
+    prefix: "[cd]-",
+    role: "relay",
+    tags: "entry,relay,sing-box",
+    exec: true,
+    root: true,
+    terminal: true,
+    sshAlerts: true,
+  },
+  {
+    id: "exit",
+    prefix: "[cd]-",
+    role: "exit",
+    tags: "residential,exit,isp",
+    exec: true,
+    root: true,
+    terminal: true,
+    sshAlerts: true,
+  },
+  {
+    id: "nat",
+    prefix: "[cd]-",
+    role: "nat-edge",
+    tags: "nat,port-mapped",
+    exec: true,
+    root: true,
+    terminal: true,
+    sshAlerts: false,
+  },
+  {
+    id: "app",
+    prefix: "[cd]-",
+    role: "app-pillar",
+    tags: "pillar,workload,wireguard",
+    exec: true,
+    root: true,
+    terminal: true,
+    sshAlerts: true,
+  },
+  {
+    id: "observe",
+    prefix: "[cd]-",
+    role: "workstation",
+    tags: "observe-only,desktop",
+    exec: false,
+    root: false,
+    terminal: false,
+    sshAlerts: false,
+  },
+] as const;
+
+const activePreset = ref<string>("");
+
+function applyPreset(preset: (typeof ENROLL_PRESETS)[number]) {
+  activePreset.value = preset.id;
+  if (!name.value.trim()) {
+    name.value = preset.prefix;
+  } else if (!name.value.startsWith("[")) {
+    name.value = `${preset.prefix}${name.value}`;
+  }
+  role.value = preset.role;
+  tags.value = preset.tags;
+  allowExec.value = preset.exec;
+  allowRootExec.value = preset.root;
+  noExec.value = !preset.exec;
+  allowTerminal.value = preset.terminal;
+  sshAlerts.value = preset.sshAlerts;
+}
+
 const CHOICE =
   "flex items-start gap-2 rounded-md border border-border bg-background/60 p-3 text-sm";
 </script>
@@ -191,6 +262,33 @@ const CHOICE =
           </button>
         </div>
         <code class="block overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-background/70 p-3 font-mono text-xs"><ShellText v-if="platform === 'linux'" :text="command" /><template v-else>{{ command }}</template></code>
+      </div>
+
+      <!-- Quick-fill Scenario Presets -->
+      <div v-if="!result" class="space-y-2 rounded-lg border border-border/80 bg-muted/20 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-foreground">{{ $t("fleet.nodes.enroll.presetsTitle") }}</span>
+          <span class="text-[11px] text-muted-foreground">{{ $t("fleet.nodes.enroll.presetsHint") }}</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="p in ENROLL_PRESETS"
+            :key="p.id"
+            type="button"
+            :class="cn(
+              'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+              activePreset === p.id
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+            )"
+            @click="applyPreset(p)"
+          >
+            {{ $t(`fleet.nodes.enroll.presets.${p.id}`) }}
+          </button>
+        </div>
+        <p class="text-[11px] text-muted-foreground">
+          {{ $t("fleet.nodes.enroll.namingTip") }}
+        </p>
       </div>
 
       <form id="enroll-form" class="grid grid-cols-1 gap-3 sm:grid-cols-2" @submit.prevent="submit">

@@ -11,6 +11,16 @@ export default {
       searchNames: "Search names…",
       searchNodes: "Search nodes…",
     },
+    bootstrap: {
+      title: "Platform self-bootstrap overview",
+      kernel: "Control plane & console",
+      agentFleet: "Fleet node-agent rollout",
+      plugins: "Signed microkernel plugins",
+      pluginsDesc: "OPAQUE-origin UI + Go runtimes",
+      alerting: "Alerting & witness",
+      witnessActive: "Witness dead-man active",
+      alertingSub: "Bark / Webhook / Witness lease",
+    },
     cloud: {
       title: "Cloud Services",
       description: "Declarative workloads, WireGuard-bound databases, and unified edge routes scheduled across your sovereign substrate.",
@@ -18,8 +28,10 @@ export default {
       tabsLabel: "Cloud service layers",
       tabs: {
         workloads: "Workloads",
+        discover: "Adopt live services",
         databases: "Managed databases",
         routes: "Edge routes",
+        sdk: "LWP v1 & SDK",
       },
       metrics: {
         computePool: "Compute pool",
@@ -44,11 +56,34 @@ export default {
         actions: "Actions",
       },
       workloads: {
-        namePlaceholder: "Service name (e.g. Vaultwarden)",
+        namePlaceholder: "Service name (e.g. Lichenfolio Worker)",
         imagePlaceholder: "Container image (e.g. ghcr.io/...)",
+        kindLabel: "Runtime kind",
+        targetPlaceholder: "Artifact URL, systemd unit, or OCI image",
+        kinds: {
+          native_worker: "Native Worker (SDK + Inspect)",
+          native_pages: "Native Pages / Edge Site",
+          systemd: "Systemd Service Unit",
+          docker_compose: "OCI / Quadlet Container",
+          custom_driver: "Custom LWP v1 Driver",
+        },
         autoPlace: "Auto-place on healthy node",
         deploy: "Deploy",
         empty: "No declarative workloads scheduled yet.",
+      },
+      discover: {
+        bannerTitle: "Non-disruptive live fleet service adoption",
+        bannerDesc: "Services already observed running on your nodes in graph.db. Adopting registers them into Cloud Services and links them to their host node with zero restart or traffic interruption.",
+        empty: "No unadopted application services discovered.",
+        adopted: "Adopted",
+        adoptBtn: "Adopt live",
+        adoptedToast: "Adopted {name} into Cloud Services",
+      },
+      sdk: {
+        nativeTitle: "Native Worker & Pages SDK (lattice-sdk/workload)",
+        nativeDesc: "Wrap any internal Go or Node HTTP service in one line to expose loopback-fenced GET /__lattice/v1/inspect telemetry, correlation tracing, and upstream health.",
+        protocolTitle: "Lattice Workload Protocol (LWP v1) & Plugin UI SDK",
+        protocolDesc: "Third-party or distributed multi-node services integrate over Unix socket / wg0 private mesh and bind custom sandboxed UI lenses via ui_driver.",
       },
       databases: {
         namePlaceholder: "Database name",

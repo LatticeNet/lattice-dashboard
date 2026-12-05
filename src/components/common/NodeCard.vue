@@ -382,13 +382,14 @@ function onGroup(id: string) {
           <span class="truncate @max-[18rem]:whitespace-normal">{{ displayName.body }}</span>
         </div>
         <p
-          v-if="node.host_facts"
+          v-if="node.host_facts || node.public_ip"
           class="mt-1 truncate font-mono text-xs text-muted-foreground tabular"
           :title="hostFactsLine"
         >
-          {{ node.host_facts.hostname || node.id }}
-          <template v-if="node.host_facts.os"> · {{ node.host_facts.os }}</template>
-          <template v-if="node.host_facts.arch"> · {{ node.host_facts.arch }}</template>
+          {{ node.public_ip || node.host_facts?.hostname || node.id }}
+          <template v-if="node.host_facts?.platform || node.host_facts?.os"> · {{ node.host_facts?.platform || node.host_facts?.os }}</template>
+          <template v-if="node.host_facts?.arch"> · {{ node.host_facts.arch }}</template>
+          <template v-if="node.host_facts?.cpu_cores"> · {{ node.host_facts.cpu_cores }}c</template>
         </p>
       </div>
     </div>
@@ -484,7 +485,7 @@ function onGroup(id: string) {
     </p>
     <div :class="cn(compact ? 'grid grid-cols-1 gap-2 @min-[18rem]:grid-cols-3' : 'space-y-2.5', staleMetrics ? 'mt-1.5' : compact ? 'mt-3' : 'mt-4')">
       <MetricBar
-        :label="cpuLabel"
+        :label="node.host_facts?.cpu_cores ? `${cpuLabel} (${node.host_facts.cpu_cores}c)` : cpuLabel"
         tone="cpu"
         :percent="node.metrics?.cpu_percent"
         :unavailable="noSample"
@@ -495,7 +496,7 @@ function onGroup(id: string) {
         tone="memory"
         :used="node.metrics?.memory_used"
         :total="node.metrics?.memory_total"
-        :value-text="bytesPercent(node.metrics?.memory_used, node.metrics?.memory_total)"
+        :value-text="!noSample && node.metrics?.memory_total ? `${formatBytes(node.metrics.memory_used)} / ${formatBytes(node.metrics.memory_total)}` : bytesPercent(node.metrics?.memory_used, node.metrics?.memory_total)"
         :title="bytesPair(node.metrics?.memory_used, node.metrics?.memory_total)"
         :unavailable="noSample"
         :stale="staleMetrics"
@@ -505,11 +506,30 @@ function onGroup(id: string) {
         tone="disk"
         :used="node.metrics?.disk_used"
         :total="node.metrics?.disk_total"
-        :value-text="bytesPercent(node.metrics?.disk_used, node.metrics?.disk_total)"
+        :value-text="!noSample && node.metrics?.disk_total ? `${formatBytes(node.metrics.disk_used)} / ${formatBytes(node.metrics.disk_total)}` : bytesPercent(node.metrics?.disk_used, node.metrics?.disk_total)"
         :title="bytesPair(node.metrics?.disk_used, node.metrics?.disk_total)"
         :unavailable="noSample"
         :stale="staleMetrics"
       />
+    </div>
+    <div
+      v-if="!noSample && ((node.metrics?.swap_total ?? node.host_facts?.swap_total ?? 0) > 0 || (node.metrics?.disks?.length ?? 0) > 1)"
+      class="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground tabular"
+    >
+      <span
+        v-if="(node.metrics?.swap_total ?? node.host_facts?.swap_total ?? 0) > 0"
+        class="rounded border border-border/70 bg-muted/30 px-1.5 py-0.5"
+      >
+        Swap {{ formatBytes(node.metrics?.swap_used ?? 0) }} / {{ formatBytes(node.metrics?.swap_total ?? node.host_facts?.swap_total ?? 0) }}
+      </span>
+      <span
+        v-for="d in (node.metrics?.disks ?? []).filter((m) => m.mount_point !== '/')"
+        :key="d.mount_point"
+        class="rounded border border-primary/25 bg-primary/5 px-1.5 py-0.5 text-foreground"
+        :title="`${d.mount_point} (${d.device || d.fs_type || 'disk'})`"
+      >
+        {{ d.mount_point }} {{ formatBytes(d.used_bytes) }}/{{ formatBytes(d.total_bytes) }}
+      </span>
     </div>
 
     <!-- Footer stats -->

@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { GROUP_COLOR_TOKENS, groupColor } from "@/lib/groupColors";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import NodeGroupArchitectureStrip from "./NodeGroupArchitectureStrip.vue";
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
 import ListQueryBar from "@/components/common/ListQueryBar.vue";
@@ -767,6 +768,13 @@ const deleteImpact = computed(() => {
     <EmptyState v-if="!canRead" :icon="FolderTree" :title="$t('fleet.groups.title')" :description="$t('fleet.groups.needRead')" />
 
     <template v-else>
+      <NodeGroupArchitectureStrip
+        v-if="sortedGroups.length > 0"
+        :groups="query.rows.value"
+        :nodes="nodes"
+        @select="(gid) => sheet.open(gid)"
+      />
+
       <!-- Two columns on a phone fit the screen, so the table drops its 640 px
            scroll floor there instead of scrolling a pinned name. -->
       <ListQueryBar

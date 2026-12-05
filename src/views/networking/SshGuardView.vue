@@ -1363,6 +1363,51 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
     >
       {{ $t('networking.sshGuard.coverage.nodesNotRead', { n: states.length }) }}
     </p>
+
+    <!-- 4-State Security Posture Summary Matrix -->
+    <div v-if="states.length" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <button
+        type="button"
+        class="rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-emerald-500/50"
+        @click="coverageFilter = 'confirmed'; postureFilter = 'all'"
+      >
+        <div class="text-xs text-muted-foreground">{{ $t("networking.sshGuard.matrix.confirmed") }}</div>
+        <div class="mt-1 font-mono text-xl font-semibold tabular text-emerald-400">{{ counts.confirmed }}</div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">{{ $t("networking.sshGuard.matrix.confirmedSub") }}</div>
+      </button>
+
+      <button
+        type="button"
+        :class="cn('rounded-lg border p-3.5 text-left transition-colors', counts.reverting > 0 ? 'border-amber-500/50 bg-amber-500/10' : 'border-border bg-card hover:border-primary/40')"
+        @click="coverageFilter = 'reverting'; postureFilter = 'all'"
+      >
+        <div class="text-xs text-muted-foreground">{{ $t("networking.sshGuard.matrix.reverting") }}</div>
+        <div class="mt-1 font-mono text-xl font-semibold tabular text-warning-text">{{ counts.reverting }}</div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">{{ $t("networking.sshGuard.matrix.revertingSub") }}</div>
+      </button>
+
+      <button
+        type="button"
+        class="rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-sky-500/50"
+        @click="postureFilter = 'secured'; coverageFilter = 'all'"
+      >
+        <div class="text-xs text-muted-foreground">{{ $t("networking.sshGuard.matrix.keyOnly") }}</div>
+        <div class="mt-1 font-mono text-xl font-semibold tabular text-sky-400">{{ postureChipCounts.secured }}</div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">{{ $t("networking.sshGuard.matrix.keyOnlySub") }}</div>
+      </button>
+
+      <button
+        type="button"
+        :class="cn('rounded-lg border p-3.5 text-left transition-colors', (postureChipCounts.password_open + postureChipCounts.partial) > 0 ? 'border-destructive/45 bg-destructive/5' : 'border-border bg-card')"
+        @click="postureFilter = 'password_open'; coverageFilter = 'all'"
+      >
+        <div class="text-xs text-muted-foreground">{{ $t("networking.sshGuard.matrix.exposed") }}</div>
+        <div class="mt-1 font-mono text-xl font-semibold tabular text-destructive">
+          {{ postureChipCounts.password_open + postureChipCounts.partial }}
+        </div>
+        <div class="mt-0.5 text-[11px] text-muted-foreground">{{ $t("networking.sshGuard.matrix.exposedSub") }}</div>
+      </button>
+    </div>
     <!-- Coverage chips: the filter and the count are the same control, so
          they can never disagree. -->
     <!-- Two chip groups in one strip. Posture first: it is the triage entry

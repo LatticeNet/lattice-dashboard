@@ -63,13 +63,16 @@ export function renewalSetupIncomplete(machine: MachineView): boolean {
 
 export function billingCategory(machine: MachineView): BillingCategory {
   if (!machine.id) return "unprofiled";
+  if (machine.billing_mode === "free") return "free";
+  if (machine.billing_mode === "one_time") return "onetime";
   if (renewalSetupIncomplete(machine)) return "renewalIncomplete";
   const price = machinePrice(machine);
   if (price > 0) return machine.renewal_cycle ? "recurring" : "onetime";
-  // Price 0/unset: a machine that is being billed (has a renewal cycle or a
-  // tracked renewal date) but has no price entered is "needs pricing"; a machine
-  // with no billing signal at all is genuinely free.
-  return hasRenewalIntent(machine) ? "unpriced" : "free";
+  // Price 0/unset without explicit `billing_mode === "free"` is anomalous
+  // ("unpriced"): either it has renewal intent without a price, or a profile
+  // shell was created with neither price nor free confirmation.
+  if (hasRenewalIntent(machine)) return "unpriced";
+  return machine.billing_mode === "" && !machine.vendor && !machine.purchased_at ? "unpriced" : "free";
 }
 
 /** Monthly-equivalent cost in cents for a recurring machine; 0 otherwise. */

@@ -28,9 +28,19 @@ import { useI18n } from "vue-i18n";
 import { useElementSize, useNow } from "@vueuse/core";
 import { RouterLink } from "vue-router";
 import { toast } from "@/lib/toast";
-import { RotateCw, Waypoints } from "lucide-vue-next";
+import { Cloud, FolderTree, Globe, Map as MapIcon, RotateCw, Shield, Waypoints } from "lucide-vue-next";
 
-import { api, unwrap, type IncidentListResponse, type MonitorWindow, type Node, type NodeGeoResolveResult } from "@/lib/api";
+import {
+  api,
+  unwrap,
+  type GroupView,
+  type IncidentListResponse,
+  type LineChainView,
+  type MonitorWindow,
+  type Node,
+  type NodeGeoResolveResult,
+  type WorkloadUnit,
+} from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useProof } from "@/composables/useProof";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
@@ -56,24 +66,162 @@ import StatusDot from "@/components/common/StatusDot.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import DataState from "@/components/common/DataState.vue";
 import FleetMap, { type FleetMapSpread } from "@/components/fleet/FleetMap.vue";
+import FleetGlobe, { type GlobeArc } from "@/components/fleet/FleetGlobe.vue";
 import type { FactState, FleetMapFacts, LatencyFact } from "@/components/fleet/fleetMapTypes";
 import NodeSheet from "@/components/fleet/NodeSheet.vue";
 import { Button } from "@/components/ui/button";
+import { splitNamePrefix } from "@/lib/fleet";
 
 const auth = useAuthStore();
 const { t, locale } = useI18n();
 const canAdminNodes = computed(() => auth.can("node:admin"));
 const canReadMonitors = computed(() => auth.can("monitor:read"));
+const canReadGroups = computed(() => auth.can("group:read"));
+const canReadProxy = computed(() => auth.can("proxy:read"));
+const canReadWorkloads = computed(() => auth.can("workload:read") || auth.can("node:read"));
 
 const nodesQuery = useAsyncData<Node[]>((signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")), {
   pollInterval: 10_000,
 });
-const nodes = computed(() => nodesQuery.data.value ?? []);
+const groupsQuery = useAsyncData<GroupView[]>(
+  (signal) => (canReadGroups.value ? api.groups.list({ signal }).then((r) => r.groups) : Promise.resolve([])),
+  { immediate: canReadGroups.value, pollInterval: 30_000 },
+);
+const lineChainsQuery = useAsyncData<LineChainView[]>(
+  (signal) => (canReadProxy.value ? api.proxy.lineChains({ signal }).then((r) => r.chains ?? []) : Promise.resolve([])),
+  { immediate: canReadProxy.value, pollInterval: 30_000 },
+);
+const workloadsQuery = useAsyncData<WorkloadUnit[]>(
+  (signal) => (canReadWorkloads.value ? api.cloud.workloads.list({ signal }).then((r) => unwrap(r, "workloads")) : Promise.resolve([])),
+  { immediate: canReadWorkloads.value, pollInterval: 30_000 },
+);
+
+const allNodes = computed(() => nodesQuery.data.value ?? []);
 const proof = useProof(nodesQuery);
 
 const owned = useOwnedRoute();
 const sheet = bindRouteOpen(owned);
+const mapMode = bindQueryParam<"2d" | "3d">(owned, "mode", {
+  parse: (raw) => (raw === "3d" ? "3d" : "2d"),
+  format: (v) => (v === "3d" ? "3d" : undefined),
+});
+const ownerFilter = bindQueryParam<string>(owned, "owner", {
+  parse: (raw) => (typeof raw === "string" ? raw : ""),
+  format: (v) => (v ? v : undefined),
+});
+const groupFilter = bindQueryParam<string>(owned, "group", {
+  parse: (raw) => (typeof raw === "string" ? raw : ""),
+  format: (v) => (v ? v : undefined),
+});
+const vpnLayerOn = ref(true);
+const groupsLayerOn = ref(true);
+const workloadsLayerOn = ref(true);
 const arcsOn = bindQueryParam<boolean>(owned, "layer", { parse: (raw) => raw === "latency", format: (on) => (on ? "latency" : undefined) });
+
+const availableOwners = computed(() => {
+  const s = new Set<string>();
+  for (const n of allNodes.value) {
+    const p = splitNamePrefix(n).prefix;
+    if (p) s.add(p);
+  }
+  return [...s].sort();
+});
+
+const nodes = computed(() =>
+  allNodes.value.filter((n) => {
+    if (ownerFilter.value && splitNamePrefix(n).prefix !== ownerFilter.value) return false;
+    if (groupFilter.value && !(n.group_ids ?? []).includes(groupFilter.value)) return false;
+    return true;
+  }),
+);
+
+const workloadCountsByNode = computed(() => {
+  const m = new Map<string, number>();
+  for (const w of workloadsQuery.data.value ?? []) {
+    if (w.placement?.node_id) {
+      m.set(w.placement.node_id, (m.get(w.placement.node_id) ?? 0) + 1);
+    }
+  }
+  return m;
+});
+
+const COLOR_HEX: Record<string, string> = {
+  emerald: "#10b981",
+  sky: "#38bdf8",
+  amber: "#f59e0b",
+  violet: "#a78bfa",
+  rose: "#fb7185",
+  cyan: "#22d3ee",
+  indigo: "#818cf8",
+  teal: "#2dd4bf",
+};
+
+const groupColorsByNode = computed(() => {
+  const m = new Map<string, string>();
+  for (const g of groupsQuery.data.value ?? []) {
+    const hex = COLOR_HEX[g.color ?? ""] ?? "#38bdf8";
+    for (const id of g.resolved_members) {
+      if (!m.has(id)) m.set(id, hex);
+    }
+  }
+  return m;
+});
+
+const globeArcs = computed<GlobeArc[]>(() => {
+  const out: GlobeArc[] = [];
+  const byId = new Map(allNodes.value.map((n) => [n.id, n]));
+  const visibleIds = new Set(nodes.value.map((n) => n.id));
+
+  if (vpnLayerOn.value) {
+    const seen = new Set<string>();
+    for (const ch of lineChainsQuery.data.value ?? []) {
+      const fromId = (ch as unknown as { relay_node_id?: string; source_node_id?: string }).relay_node_id || (ch as unknown as { node_id?: string }).node_id;
+      const toId = (ch as unknown as { exit_node_id?: string; target_node_id?: string }).exit_node_id;
+      if (!fromId || !toId || (!visibleIds.has(fromId) && !visibleIds.has(toId))) continue;
+      const key = `${fromId}->${toId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const a = byId.get(fromId);
+      const b = byId.get(toId);
+      if (typeof a?.geo?.lat === "number" && typeof a?.geo?.lon === "number" && typeof b?.geo?.lat === "number" && typeof b?.geo?.lon === "number") {
+        out.push({
+          id: `vpn:${key}`,
+          fromLat: a.geo.lat,
+          fromLon: a.geo.lon,
+          toLat: b.geo.lat,
+          toLon: b.geo.lon,
+          kind: "vpn",
+          color: "#38bdf8",
+        });
+      }
+    }
+  }
+
+  if (arcsOn.value && latency.value) {
+    const src = byId.get(latency.value.sourceId);
+    if (typeof src?.geo?.lat === "number" && typeof src?.geo?.lon === "number") {
+      for (const [targetId, fact] of latency.value.readings) {
+        if (!visibleIds.has(targetId)) continue;
+        const dst = byId.get(targetId);
+        if (typeof dst?.geo?.lat !== "number" || typeof dst?.geo?.lon !== "number") continue;
+        const ms = fact.p50Ms ?? 0;
+        const isFailing = fact.kind === "failing";
+        const color = isFailing ? "#ef4444" : ms <= 50 ? "#10b981" : ms <= 150 ? "#38bdf8" : "#f59e0b";
+        out.push({
+          id: `lat:${src.id}->${dst.id}`,
+          fromLat: src.geo.lat,
+          fromLon: src.geo.lon,
+          toLat: dst.geo.lat,
+          toLon: dst.geo.lon,
+          kind: "latency",
+          color,
+          dashed: isFailing,
+        });
+      }
+    }
+  }
+  return out;
+});
 
 function located(node: Node): boolean {
   return typeof node.geo?.lat === "number" && typeof node.geo?.lon === "number";
@@ -423,9 +571,111 @@ const STATUS_TEXT: Record<string, string> = {
       :description="$t('fleet.map.emptyDescription')"
     />
     <template v-else-if="nodesQuery.data.value !== undefined">
+      <!-- Multi-Perspective Projection & Layer Filter Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <!-- 2D Flat / 3D Globe Switch -->
+          <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5" role="group" :aria-label="$t('fleet.map.mode.label')">
+            <button
+              type="button"
+              :class="cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors', mapMode === '2d' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')"
+              :aria-pressed="mapMode === '2d'"
+              @click="mapMode = '2d'"
+            >
+              <MapIcon class="size-3.5" aria-hidden="true" />
+              {{ $t("fleet.map.mode.flat2d") }}
+            </button>
+            <button
+              type="button"
+              :class="cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors', mapMode === '3d' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')"
+              :aria-pressed="mapMode === '3d'"
+              @click="mapMode = '3d'"
+            >
+              <Globe class="size-3.5" aria-hidden="true" />
+              {{ $t("fleet.map.mode.globe3d") }}
+            </button>
+          </div>
+
+          <!-- Owner Slice -->
+          <select
+            v-if="availableOwners.length > 1"
+            v-model="ownerFilter"
+            class="h-7 rounded-md border border-border bg-background px-2 text-xs"
+            :aria-label="$t('fleet.nodes.table.colOwner')"
+          >
+            <option value="">{{ $t("fleet.map.filters.allOwners") }}</option>
+            <option v-for="ow in availableOwners" :key="ow" :value="ow">[{{ ow }}]</option>
+          </select>
+
+          <!-- Group Slice -->
+          <select
+            v-if="(groupsQuery.data.value?.length ?? 0) > 0"
+            v-model="groupFilter"
+            class="h-7 rounded-md border border-border bg-background px-2 text-xs"
+            :aria-label="$t('fleet.nodes.table.colGroups')"
+          >
+            <option value="">{{ $t("fleet.map.filters.allGroups") }}</option>
+            <option v-for="g in groupsQuery.data.value ?? []" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+        </div>
+
+        <!-- Overlay Layer Toggles -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', vpnLayerOn ? 'border-sky-500/40 bg-sky-500/10 text-foreground' : 'border-border text-muted-foreground')"
+            :aria-pressed="vpnLayerOn"
+            @click="vpnLayerOn = !vpnLayerOn"
+          >
+            <Shield class="size-3 text-sky-400" aria-hidden="true" />
+            {{ $t("fleet.map.overlays.vpnRoutes") }}
+          </button>
+          <button
+            type="button"
+            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', arcsOn ? 'border-emerald-500/40 bg-emerald-500/10 text-foreground' : 'border-border text-muted-foreground')"
+            :aria-pressed="arcsOn"
+            :disabled="!canReadMonitors"
+            @click="arcsOn = !arcsOn"
+          >
+            <Waypoints class="size-3 text-emerald-400" aria-hidden="true" />
+            {{ $t("fleet.map.overlays.monitors") }}
+          </button>
+          <button
+            type="button"
+            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', groupsLayerOn ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-border text-muted-foreground')"
+            :aria-pressed="groupsLayerOn"
+            @click="groupsLayerOn = !groupsLayerOn"
+          >
+            <FolderTree class="size-3 text-primary" aria-hidden="true" />
+            {{ $t("fleet.map.overlays.groups") }}
+          </button>
+          <button
+            type="button"
+            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', workloadsLayerOn ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-border text-muted-foreground')"
+            :aria-pressed="workloadsLayerOn"
+            @click="workloadsLayerOn = !workloadsLayerOn"
+          >
+            <Cloud class="size-3 text-sky-400" aria-hidden="true" />
+            {{ $t("fleet.map.overlays.workloads") }}
+          </button>
+        </div>
+      </div>
+
       <div class="min-w-0 space-y-2">
         <div ref="mapWrap" class="relative">
+          <FleetGlobe
+            v-if="mapMode === '3d'"
+            :nodes="nodes"
+            :arcs="globeArcs"
+            :workload-counts="workloadCountsByNode"
+            :group-colors-by-node="groupColorsByNode"
+            :active-ids="activeIds"
+            :show-groups="groupsLayerOn"
+            :show-workloads="workloadsLayerOn"
+            @select="onSelect"
+          />
           <FleetMap
+            v-else
             ref="map"
             :nodes="nodes"
             :active-ids="activeIds"

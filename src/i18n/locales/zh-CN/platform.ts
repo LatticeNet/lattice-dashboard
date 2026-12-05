@@ -9,6 +9,16 @@ export default {
       searchNames: "搜索名称…",
       searchNodes: "搜索节点…",
     },
+    bootstrap: {
+      title: "平台自举与自治总览",
+      kernel: "控制面内核与前端热切",
+      agentFleet: "全舰队 Agent 升级进度",
+      plugins: "签名微内核插件",
+      pluginsDesc: "沙箱 UI 域 + 隔离运行时",
+      alerting: "告警网关与外部哨兵",
+      witnessActive: "Witness 死人开关已就绪",
+      alertingSub: "Bark / Webhook / Witness 租约",
+    },
     cloud: {
       title: "云服务",
       description: "构建在个人主权算力底座之上的声明式工作负载、仅绑内网的托管数据库与统一边缘入口路由。",
@@ -16,8 +26,10 @@ export default {
       tabsLabel: "云服务分层",
       tabs: {
         workloads: "工作负载",
+        discover: "存量服务收编",
         databases: "托管数据库",
         routes: "边缘路由",
+        sdk: "LWP v1 协议与 SDK",
       },
       metrics: {
         computePool: "算力池",
@@ -42,11 +54,34 @@ export default {
         actions: "操作",
       },
       workloads: {
-        namePlaceholder: "服务名称（如 Vaultwarden）",
+        namePlaceholder: "服务名称（如 Lichenfolio Worker）",
         imagePlaceholder: "容器镜像（如 ghcr.io/...）",
+        kindLabel: "工作负载形态",
+        targetPlaceholder: "制品 URL、systemd 服务单元名或 OCI 镜像",
+        kinds: {
+          native_worker: "原生 Worker（内置 Inspect SDK）",
+          native_pages: "原生 Pages / 边缘站点",
+          systemd: "Systemd 守护服务单元",
+          docker_compose: "OCI / Quadlet 容器",
+          custom_driver: "自定义 LWP v1 驱动服务",
+        },
         autoPlace: "自动调度至健康节点",
         deploy: "部署服务",
         empty: "暂未编排声明式工作负载。",
+      },
+      discover: {
+        bannerTitle: "在线存量服务零中断无损收编",
+        bannerDesc: "以下为 graph.db 已在各节点实测发现的应用服务。点击收编仅建立声明式关联与节点双向归属，绝不重启或打断线上流量。",
+        empty: "暂无待收编的存量服务。",
+        adopted: "已收编",
+        adoptBtn: "一键收编",
+        adoptedToast: "已无损收编 {name}",
+      },
+      sdk: {
+        nativeTitle: "官方原生 Worker / Pages SDK（lattice-sdk/workload）",
+        nativeDesc: "一行代码包装内部 Go/Node 服务，自动挂载仅限本机回环访问的 GET /__lattice/v1/inspect 遥测、全链路追踪与上游探活。",
+        protocolTitle: "开放分布式工作负载协议（LWP v1）与 UI 插件 SDK",
+        protocolDesc: "第三方或跨节点分布式服务通过本地 Unix Socket / wg0 私网网格接入，并可通过 ui_driver 挂载专属沙箱管理面板。",
       },
       databases: {
         namePlaceholder: "数据库名称",
