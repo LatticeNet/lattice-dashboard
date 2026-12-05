@@ -421,7 +421,8 @@ export default {
   nav: {
     sections: {
       overview: "Overview",
-      fleet: "Fleet",
+      fleet: "Substrate",
+      cloud: "Cloud Services",
       vpn: "VPN",
       operations: "Operations",
       networking: "Networking",
@@ -498,6 +499,11 @@ export default {
       pinned: "Pinned",
       pin: "Pin destination",
       unpin: "Unpin destination",
+      perspectives: {
+        substrate: "L1 · Substrate",
+        services: "L2 · Cloud & Network",
+        governance: "L3 · Governance",
+      },
       extensionsLoading: "Loading active extensions…",
       pluginPages: "{n} page | {n} pages",
       pluginMark: "Plugin page from {name}",
@@ -516,6 +522,14 @@ export default {
       breadcrumb: "Breadcrumb",
       resetView: "Reset view",
       viewRestored: "This page opened on the view you left it in. Reset view shows its default view.",
+    },
+    pulse: {
+      label: "Sovereign fleet pulse",
+      substrateHint: "{online} of {total} nodes reporting · {cores} vCPU · {mem} total RAM",
+      bandwidthHint: "Live aggregate throughput: upload {tx}, download {rx}",
+      spendLabel: "Normalized monthly spend",
+      approvalsWaiting: "{n} pending approval | {n} pending approvals",
+      pendingShort: "pending",
     },
     command: {
       open: "Open command palette",
@@ -701,6 +715,12 @@ export default {
       due7: "Due in 7 days",
       overdue: "{n} overdue",
       lastGood: "last good {age} ago",
+    },
+    perspectives: {
+      substrateTag: "L1 · Compute Substrate",
+      substrateTitle: "Fleet machines, capacity & topology",
+      servicesTag: "L2 · Cloud Services",
+      servicesTitle: "Declarative workloads, databases & edge routes",
     },
     due: {
       title: "Due in 7 days",

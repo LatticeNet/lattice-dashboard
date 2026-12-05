@@ -78,6 +78,9 @@ export default {
       title: "插件",
       description: "本 server 启动时加载的插件包、各自持有的能力，以及所处的生命周期阶段",
       verifyManifest: "校验清单",
+      hotReload: "热重载运行时",
+      hotReloaded: "插件目录已刷新（已重启 {count} 个活跃运行池）",
+      consoleReleaseTitle: "平台自举版本",
       registeredEmptyTitle: "没有加载任何插件",
       registeredEmptyDescription:
         "本 server 启动时没有在插件目录里找到可用的插件包。把插件包放进该目录再重启 server。控制台自己不负责安装。",

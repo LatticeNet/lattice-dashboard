@@ -18,7 +18,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "@/lib/toast";
-import { Power, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-vue-next";
+import { Blocks, Power, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-vue-next";
 import { api, type PluginLifecycleStatus, type PluginVerifyResponse } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { usePluginContributions } from "@/composables/usePluginContributions";
@@ -63,6 +63,27 @@ const auth = useAuthStore();
 const canAudit = computed(() => auth.can("audit:read"));
 const canAdmin = computed(() => auth.can("plugin:admin"));
 const canVerify = computed(() => auth.can("plugin:verify"));
+const canReadNodes = computed(() => auth.can("node:read"));
+
+const consoleReleaseQuery = useAsyncData(
+  (signal) => api.sovereign.consoleRelease({ signal }),
+  { immediate: canReadNodes.value, pollInterval: canReadNodes.value ? 60_000 : 0 },
+);
+
+const hotReloading = ref(false);
+async function triggerHotReload() {
+  if (!canAdmin.value) return;
+  hotReloading.value = true;
+  try {
+    const res = await api.sovereign.reloadPlugins();
+    toast.success(t("platform.plugins.hotReloaded", { count: res.restarted ?? 0 }));
+    refreshAll();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+  } finally {
+    hotReloading.value = false;
+  }
+}
 
 const registeredQuery = useAsyncData((signal) => api.plugins.list({ signal }), {
   pollInterval: 15000,
@@ -93,6 +114,7 @@ const tableError = computed(() => (anyRead.value ? null : (reads.value.find((que
 function refreshAll(): void {
   if (canAudit.value) void registeredQuery.refresh();
   if (canAdmin.value) void lifecycleQuery.refresh();
+  if (canReadNodes.value) void consoleReleaseQuery.refresh();
   void contributionsQuery.refresh();
   void refreshPluginContributions();
 }
@@ -328,6 +350,10 @@ async function runVerify() {
         <ProofLine v-bind="proof" :segments="proofSegments" @retry="refreshAll" />
       </template>
       <template #actions>
+        <Button v-if="canAdmin" variant="outline" size="sm" :disabled="hotReloading" @click="triggerHotReload">
+          <RotateCcw aria-hidden="true" :class="cn('size-4', hotReloading && 'animate-spin')" />
+          {{ $t('platform.plugins.hotReload') }}
+        </Button>
         <Button variant="outline" size="sm" :disabled="proof.state === 'refreshing'" @click="refreshAll">
           <RefreshCw aria-hidden="true" :class="cn('size-4', proof.state === 'refreshing' && 'animate-spin')" />
           {{ $t('common.actions.refresh') }}
@@ -338,6 +364,32 @@ async function runVerify() {
         </Button>
       </template>
     </PageHeader>
+
+    <div
+      v-if="consoleReleaseQuery.data.value"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-xs"
+      data-testid="console-release-banner"
+    >
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span class="flex items-center gap-1.5 font-medium text-foreground">
+          <Blocks class="size-3.5 text-primary" aria-hidden="true" />
+          {{ $t("platform.plugins.consoleReleaseTitle") }}
+        </span>
+        <span class="font-mono text-muted-foreground">
+          server {{ consoleReleaseQuery.data.value.server_version || "-" }}
+          ({{ shortId(consoleReleaseQuery.data.value.server_commit, 8) }})
+        </span>
+        <span class="font-mono text-muted-foreground">
+          console {{ shortId(consoleReleaseQuery.data.value.dashboard_ref, 10) }}
+        </span>
+        <Badge v-if="consoleReleaseQuery.data.value.live_release?.release_id" variant="success" class="font-mono">
+          hot-swap: {{ consoleReleaseQuery.data.value.live_release.release_id }}
+        </Badge>
+      </div>
+      <span v-if="consoleReleaseQuery.data.value.dashboard_built" class="font-mono text-muted-foreground tabular">
+        {{ formatDateTime(consoleReleaseQuery.data.value.dashboard_built) }}
+      </span>
+    </div>
 
     <AttentionList :items="attention" />
 

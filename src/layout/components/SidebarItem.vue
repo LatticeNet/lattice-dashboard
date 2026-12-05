@@ -47,10 +47,11 @@ const pluginMark = computed(() =>
 const exact = computed(() => props.item.path === "/");
 
 const base =
-  "group/item relative flex h-9 items-center gap-3 rounded-md px-3 text-sm outline-none transition-colors focus-visible:ring-ring/50 focus-visible:ring-[3px]";
+  "group/item relative flex h-8.5 items-center gap-2.5 rounded-md px-3 text-[13px] outline-none transition-colors focus-visible:ring-ring/50 focus-visible:ring-[3px]";
 const idle =
-  "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground";
-const active = "bg-sidebar-accent font-medium text-sidebar-accent-foreground";
+  "text-sidebar-foreground/78 hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground";
+const active =
+  "bg-sidebar-accent/90 font-medium text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:left-0 before:w-[2.5px] before:rounded-r-full before:bg-sidebar-primary";
 </script>
 
 <template>

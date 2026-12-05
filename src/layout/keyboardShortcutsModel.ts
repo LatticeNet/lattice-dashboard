@@ -31,6 +31,9 @@ export function keyTargetOf(el: Element | null): KeyTarget {
 export const GO_KEYS: Readonly<Record<string, string>> = {
   h: "overview",
   n: "nodes",
+  c: "platform-cloud-services",
+  g: "graph",
+  p: "platform-publishing",
   a: "approvals",
   t: "tasks",
   u: "upcoming",

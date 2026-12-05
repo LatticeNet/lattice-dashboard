@@ -81,6 +81,9 @@ export default {
       description:
         "Plugin bundles this server loaded at startup, the capabilities each one holds, and where it sits in its lifecycle",
       verifyManifest: "Verify manifest",
+      hotReload: "Hot-reload runtimes",
+      hotReloaded: "Plugin catalog refreshed ({count} active runtime pool restarted)",
+      consoleReleaseTitle: "Self-hosting release",
       registeredEmptyTitle: "No plugins loaded",
       registeredEmptyDescription:
         "This server found no usable bundle in its plugin directory when it started. Put a bundle there and restart the server. Nothing in this console installs one.",

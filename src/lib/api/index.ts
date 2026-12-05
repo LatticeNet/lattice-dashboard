@@ -1257,6 +1257,16 @@ export const api = {
     },
     correlation: (id: string, opts?: RequestOptions) =>
       http.get<CorrelationTimelineResponse>(`/api/correlations/${encodeURIComponent(id)}`, undefined, opts),
+    consoleRelease: (opts?: RequestOptions) =>
+      http.get<{
+        server_version?: string;
+        server_commit?: string;
+        dashboard_ref?: string;
+        dashboard_built?: string;
+        live_release?: { release_id?: string; swapped_at?: string };
+      }>("/api/system/console-release", undefined, opts),
+    reloadPlugins: () =>
+      http.post<{ ok: boolean; active_plugins?: string[]; restarted?: number }>("/api/plugins/reload", {}),
   },
 
   health: () => http.get<{ status: string }>("/api/health"),

@@ -414,12 +414,13 @@ export default {
   nav: {
     sections: {
       overview: "概览",
-      fleet: "机群",
+      fleet: "算力基座",
+      cloud: "云服务",
       vpn: "VPN",
-      operations: "运维",
-      networking: "网络",
+      operations: "运维与证据",
+      networking: "网络与边缘",
       proxy: "代理",
-      platform: "平台",
+      platform: "平台自举",
       settings: "设置",
     },
     items: {
@@ -491,6 +492,11 @@ export default {
       pinned: "已固定",
       pin: "固定此入口",
       unpin: "取消固定此入口",
+      perspectives: {
+        substrate: "L1 · 算力基座",
+        services: "L2 · 云与网络服务",
+        governance: "L3 · 治理与自举",
+      },
       extensionsLoading: "正在加载已激活扩展…",
       pluginPages: "{n} 个页面",
       pluginMark: "来自插件 {name} 的页面",
@@ -509,6 +515,14 @@ export default {
       breadcrumb: "面包屑导航",
       resetView: "重置视图",
       viewRestored: "此页打开的是你上次离开时的视图，重置视图会显示默认视图。",
+    },
+    pulse: {
+      label: "全局资源与状态脉搏",
+      substrateHint: "{online}/{total} 节点上报中 · 共 {cores} 核 · {mem} 内存",
+      bandwidthHint: "实时全网总吞吐：上行 {tx}，下行 {rx}",
+      spendLabel: "多币种折算月度成本",
+      approvalsWaiting: "{n} 项待审批",
+      pendingShort: "待批",
     },
     command: {
       open: "打开命令面板",
@@ -689,6 +703,12 @@ export default {
       due7: "7 天内到期",
       overdue: "{n} 项已过期",
       lastGood: "最后一次成功读取在 {age} 前",
+    },
+    perspectives: {
+      substrateTag: "L1 · 一阶算力基座",
+      substrateTitle: "全球机器资产、容量水位与实时吞吐",
+      servicesTag: "L2 · 二阶云服务",
+      servicesTitle: "声明式工作负载、内网数据库与统一边缘路由",
     },
     due: {
       title: "7 天内到期",

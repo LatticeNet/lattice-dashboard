@@ -100,6 +100,20 @@ export const NAV: NavSection[] = [
     ],
   },
   {
+    id: "cloud",
+    title: "Cloud Services",
+    icon: Cloud,
+    items: [
+      { name: "platform-cloud-services", title: "Cloud Services", path: "/platform/cloud", icon: Cloud, scopes: ["workload:read", "workload:admin", "node:read"] },
+      // One page owns what URL content is visible at and who may read it, for
+      // every origin, shares included: proxy:admin is what the server requires
+      // on /api/subscription-shares.
+      { name: "platform-publishing", title: "Publishing", path: "/platform/publishing", icon: Globe, scopes: ["kv:read", "static:read", "proxy:admin"] },
+      // KV and Static are one kind-parameterised store on the server.
+      { name: "platform-store", title: "Store", path: "/platform/store", icon: Database, scopes: ["kv:read", "kv:write", "static:read", "static:write"] },
+    ],
+  },
+  {
     id: "operations",
     title: "Operations",
     icon: ClipboardList,
@@ -114,6 +128,7 @@ export const NAV: NavSection[] = [
       { name: "tasks", title: "Tasks", path: "/tasks", icon: ClipboardList, scopes: ["task:read"] },
       { name: "terminal", title: "Terminal", path: "/terminal", icon: SquareTerminal, scopes: ["terminal:open"] },
       { name: "audit", title: "Audit", path: "/audit", icon: ScrollText, scopes: ["audit:read"] },
+      { name: "platform-evidence", title: "Evidence", path: "/platform/evidence", icon: Waypoints, scopes: ["log:read", "log:admin"] },
     ],
   },
   {
@@ -134,9 +149,6 @@ export const NAV: NavSection[] = [
       // Shrinking SSH exposure is a two-approval flow, so the page needs the
       // plan scope as well as the capability's own.
       { name: "network-ssh-guard", title: "SSH Guard", path: "/network/ssh-guard", icon: ShieldCheck, scopes: ["sshguard:admin"] },
-      // Subscription Shares is not an entry: a share is a Publishing record,
-      // managed on that page's share lens (DESIGN-PROGRAM-2026-09 §9,
-      // Decision A).
     ],
   },
   {
@@ -144,41 +156,10 @@ export const NAV: NavSection[] = [
     title: "Platform",
     icon: Blocks,
     items: [
-      { name: "platform-cloud-services", title: "Cloud Services", path: "/platform/cloud", icon: Cloud, scopes: ["workload:read", "workload:admin", "node:read"] },
       { name: "platform-plugins", title: "Plugins", path: "/platform/plugins", icon: Blocks, scopes: ["audit:read", "plugin:admin", "plugin:verify"] },
-      // One page owns what URL content is visible at and who may read it, for
-      // every origin, shares included: proxy:admin is what the server requires
-      // on /api/subscription-shares. Each origin still enforces its own admin
-      // scope, so this entry lists all of them rather than inventing a
-      // publishing scope.
-      { name: "platform-publishing", title: "Publishing", path: "/platform/publishing", icon: Globe, scopes: ["kv:read", "static:read", "proxy:admin"] },
-      // KV and Static are one kind-parameterised store on the server: one
-      // bucket record, one binding, one access-token type, one handler set
-      // under /api/storage. The console split was cosmetic, so one entry owns
-      // both with the kind in the URL, the way Evidence owns two lenses. Each
-      // kind still enforces its own scope, so this lists all four rather than
-      // inventing a storage scope. The old paths redirect with their query.
-      { name: "platform-store", title: "Store", path: "/platform/store", icon: Database, scopes: ["kv:read", "kv:write", "static:read", "static:write"] },
-      // Logs and the connection trace are one evidence surface at two levels
-      // of structure: the raw sing-box line tail per source, and the
-      // connection records assembled from the same store. One entry, two
-      // lenses; the old paths redirect with their query intact.
-      { name: "platform-evidence", title: "Evidence", path: "/platform/evidence", icon: Waypoints, scopes: ["log:read", "log:admin"] },
-      { name: "platform-notifications", title: "Notifications", path: "/platform/notifications", icon: Bell, scopes: ["notify:admin"] },
-      // Inbound webhooks are a source of notification events, not a second
-      // delivery path, so they sit next to Notifications and share its scope:
-      // an operator who can already route any event to any channel does not
-      // need a second grant to author a source for one.
-      { name: "platform-webhooks", title: "Webhooks", path: "/platform/webhooks", icon: Webhook, scopes: ["notify:admin"] },
-      // The route and the view have existed since agent rollouts shipped; the
-      // nav entry did not, and NAV is what builds the route table, so the whole
-      // surface was unreachable in a running console.
       { name: "platform-agent-updates", title: "Agent Updates", path: "/platform/agent-updates", icon: CircleArrowUp, scopes: ["node:admin"] },
-      // The control plane's own health and history (metrics.db): its host,
-      // its process, its data files, how its plugins and routes perform.
-      // The server answers only a full administrator ("*", no node
-      // restriction), so the entry asks for "*" too; a node's history is on
-      // the node's page for anyone who may read the node.
+      { name: "platform-notifications", title: "Notifications", path: "/platform/notifications", icon: Bell, scopes: ["notify:admin"] },
+      { name: "platform-webhooks", title: "Webhooks", path: "/platform/webhooks", icon: Webhook, scopes: ["notify:admin"] },
       { name: "platform-system", title: "System", path: "/platform/system", icon: Gauge, scopes: ["*"] },
     ],
   },
@@ -211,13 +192,14 @@ export const PLUGIN_HOST_SECTIONS: NavSection[] = [
   { id: "vpn", title: "VPN", icon: Radar, items: [] },
 ];
 
-/** The order sections appear in once plugin pages are placed: VPN after Fleet. */
+/** The order sections appear in once plugin pages are placed: Substrate (Fleet) -> Cloud -> VPN -> Networking -> Governance (Operations, Platform, Settings). */
 export const CONSOLE_SECTION_ORDER: readonly string[] = [
   "overview",
   "fleet",
+  "cloud",
   "vpn",
-  "operations",
   "networking",
+  "operations",
   "platform",
   "settings",
 ];
