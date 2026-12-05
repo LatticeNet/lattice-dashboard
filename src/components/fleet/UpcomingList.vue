@@ -2,7 +2,7 @@
 import { type Component } from "vue";
 import { RouterLink } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { BellOff, CalendarCheck2, CalendarClock, Link2, LockKeyhole, RefreshCw, Server, UserRound } from "lucide-vue-next";
+import { BellOff, CalendarCheck2, CalendarClock, Globe, Link2, LockKeyhole, RefreshCw, Server, UserRound } from "lucide-vue-next";
 import type { ExpiringItem } from "@/lib/api";
 import { formatBytes, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,7 @@ const { t } = useI18n();
 
 const KIND_ICON: Record<string, Component> = {
   machine_renewal: Server,
+  declared_expiry: Globe,
   vpn_user: UserRound,
   share: Link2,
   tls_certificate: LockKeyhole,

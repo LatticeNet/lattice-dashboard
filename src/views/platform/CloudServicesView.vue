@@ -18,7 +18,7 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useLayer } from "@/composables/useLayer";
 import { useProof } from "@/composables/useProof";
 import { useAuthStore } from "@/stores/auth";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatMoney } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -90,9 +90,13 @@ const ribbonMetrics = computed<Metric[]>(() => {
   const c = overview.data.value?.compute;
   const s = overview.data.value?.services;
   const spendMap = spend.data.value?.monthly_cents_by_currency ?? {};
-  const spendParts = Object.entries(spendMap)
+  const spendEntries = Object.entries(spendMap)
     .filter(([, cents]) => cents > 0)
-    .map(([cur, cents]) => `${cur} ${(cents / 100).toFixed(2)}`);
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([cur, cents]) => formatMoney(cents, cur));
+  const primarySpend = spendEntries[0] ?? t("common.misc.none");
+  const secondarySpend =
+    spendEntries.length > 1 ? spendEntries.slice(1).join(" · ") : t("platform.cloud.metrics.monthlySpendSub");
 
   return [
     {
@@ -117,8 +121,8 @@ const ribbonMetrics = computed<Metric[]>(() => {
     {
       key: "spend",
       label: t("platform.cloud.metrics.monthlySpend"),
-      value: spendParts.length > 0 ? spendParts.join(" + ") : t("common.misc.none"),
-      hint: t("platform.cloud.metrics.monthlySpendSub"),
+      value: primarySpend,
+      hint: secondarySpend,
       to: canReadSpend.value ? "/inventory" : undefined,
     },
   ];

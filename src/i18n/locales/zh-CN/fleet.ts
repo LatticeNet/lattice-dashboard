@@ -1277,7 +1277,7 @@ export default {
     },
     upcoming: {
       title: "即将到期",
-      description: "所有带到期日的对象：机器续费、VPN 用户、订阅分享和 TLS 证书。",
+      description: "所有带到期日的对象：机器续费、域名与凭据、VPN 用户、订阅分享和 TLS 证书。",
       panelTitle: "即将到期",
       tile: {
         label: "到期：全部类型，不含自动续费",
@@ -1308,6 +1308,7 @@ export default {
       reminderOff: "提醒已关闭",
       kinds: {
         machine_renewal: "机器续费",
+        declared_expiry: "域名与凭据",
         vpn_user: "VPN 用户",
         share: "订阅分享",
         tls_certificate: "TLS 证书",
@@ -1317,18 +1318,20 @@ export default {
         label: "类型",
         all: "全部",
         machine_renewal: "机器",
+        declared_expiry: "域名与凭据",
         vpn_user: "VPN 用户",
         share: "订阅分享",
         tls_certificate: "TLS 证书",
       },
       empty: {
         title: "未来 {days} 天内没有到期项",
-        description: "机器续费、VPN 用户、订阅分享和 TLS 证书只要有到期日，进入时间范围后就会列在这里。",
+        description: "机器续费、域名与凭据、VPN 用户、订阅分享和 TLS 证书只要有到期日，进入时间范围后就会列在这里。",
         filteredTitle: "所选类型在未来 {days} 天内没有到期项",
         showAll: "显示全部类型",
       },
       kindsInSentence: {
         machine_renewal: "机器续费",
+        declared_expiry: "域名与凭据",
         vpn_user: "VPN 用户",
         share: "订阅分享",
         tls_certificate: "TLS 证书",
