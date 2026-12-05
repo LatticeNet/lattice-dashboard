@@ -31,6 +31,7 @@ import { officialPageTitleKey } from "@/layout/navigationModel";
 import ThemeToggle from "./ThemeToggle.vue";
 import AppearanceMenu from "./AppearanceMenu.vue";
 import RecentErrors from "./RecentErrors.vue";
+import SovereignPulseStrip from "./SovereignPulseStrip.vue";
 
 const props = defineProps<{ mobileOpen: boolean }>();
 
@@ -244,7 +245,9 @@ function openSecurity() {
       <span class="sr-only sm:not-sr-only">{{ $t('shell.header.resetView') }}</span>
     </Button>
 
-    <div class="ml-auto flex items-center gap-1">
+    <div class="ml-auto flex items-center gap-1.5">
+      <SovereignPulseStrip />
+
       <!-- Command palette trigger -->
       <Button
         variant="outline"

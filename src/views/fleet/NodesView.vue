@@ -103,6 +103,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
 import NodeSheet from "@/components/fleet/NodeSheet.vue";
 import EnrollSheet from "@/components/fleet/EnrollSheet.vue";
+import SubstrateCapacityStrip from "@/components/fleet/SubstrateCapacityStrip.vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -767,6 +768,8 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
     </PageHeader>
 
     <AttentionList :items="attention" />
+
+    <SubstrateCapacityStrip :nodes="filtered ? shown : nodes" :filtered="filtered" />
 
     <section :aria-label="$t('fleet.nodes.list.title')" class="space-y-3">
       <!-- The toolbar: what the list shows. Every control is in the address. -->

@@ -43,8 +43,8 @@ export function flipQuery(now: number): { action: string; at_from: string; limit
  */
 export const FAILED_TASKS_QUERY = { status: "failed", range: "24h" } as const;
 
-/** Recent activity shows changes: node flips and observe events stay out (design 23, 4.1). */
-export const CHANGES_QUERY = { exclude_action: "node.online,node.offline", exclude_decision: "observe" } as const;
+/** Recent activity shows operator/plan changes: node flips, periodic reality pushes and observe events stay out (design 23, 4.1). */
+export const CHANGES_QUERY = { exclude_action: "node.online,node.offline,netguard.reality,agent.hello", exclude_decision: "observe" } as const;
 
 /** Whether an audit row is a change by CHANGES_QUERY's rule, matched as the server matches it (action prefixes). */
 export function isChange(event: Pick<AuditEvent, "action" | "decision">): boolean {

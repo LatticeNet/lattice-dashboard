@@ -270,6 +270,17 @@ watch(
   { immediate: true },
 );
 
+const PERSPECTIVE_DIVIDERS: Readonly<Record<string, string>> = {
+  fleet: "shell.sidebar.perspectives.substrate",
+  cloud: "shell.sidebar.perspectives.services",
+  operations: "shell.sidebar.perspectives.governance",
+};
+
+function perspectiveHeadingFor(sectionId: string): string | undefined {
+  const key = PERSPECTIVE_DIVIDERS[sectionId];
+  return key ? t(key) : undefined;
+}
+
 function isConsoleSectionOpen(id: string): boolean {
   return !collapsedConsoleSectionIds.value.has(id);
 }
@@ -652,62 +663,70 @@ function onNavKeydown(event: KeyboardEvent) {
               @click="closeMobile"
             />
 
-            <div v-for="section in consoleAccordionSections" :key="section.id" class="space-y-1">
-              <button
-                type="button"
-                class="group/section flex h-9 w-full items-center gap-2 rounded-md px-3 text-left outline-none transition-colors hover:bg-sidebar-accent/35 focus-visible:ring-2 focus-visible:ring-ring/50 md:h-7"
-                :aria-expanded="isConsoleSectionOpen(section.id)"
-                :aria-controls="`console-section-${section.id}`"
-                @click="toggleConsoleSection(section)"
-              >
-                <component
-                  :is="section.icon"
-                  class="size-3.5 shrink-0 text-muted-foreground/70"
-                  aria-hidden="true"
-                />
-                <span class="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  {{ $t('nav.sections.' + section.id) }}
-                </span>
-                <!-- A shut section that stays quiet while something inside it
-                     is failing is how the collapse becomes a place things go to
-                     be forgotten. -->
-                <span
-                  v-if="!isConsoleSectionOpen(section.id) && sectionSignal(signals, section.items.map((i) => i.name))"
-                  :class="cn(
-                    'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
-                    sectionSignal(signals, section.items.map((i) => i.name))?.tone === 'attention'
-                      ? 'bg-destructive/15 text-destructive'
-                      : 'bg-warning/15 text-warning',
-                  )"
-                  :title="sectionSignal(signals, section.items.map((i) => i.name))?.label"
-                >
-                  {{ formatBadge(sectionSignal(signals, section.items.map((i) => i.name))!.count) }}
-                </span>
-                <ChevronDown
-                  :class="cn('size-3.5 shrink-0 text-muted-foreground/50 transition-transform duration-200 motion-reduce:transition-none', !isConsoleSectionOpen(section.id) && '-rotate-90')"
-                  aria-hidden="true"
-                />
-              </button>
+            <template v-for="section in consoleAccordionSections" :key="section.id">
               <div
-                :id="`console-section-${section.id}`"
-                class="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
-                :class="isConsoleSectionOpen(section.id) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+                v-if="perspectiveHeadingFor(section.id)"
+                class="flex items-center gap-2 px-3 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-primary/80"
+                role="presentation"
               >
-                <div class="space-y-1 overflow-hidden">
-                  <SidebarItem
-                    v-for="item in section.items"
-                    :key="item.name"
-                    :item="item"
-                    :collapsed="false"
-                    :signal="signals[item.name]"
-                    :pinned="shortcuts.isPinned(item.name)"
-                    pinnable
-                    @toggle-pin="shortcuts.togglePin"
-                    @click="closeMobile"
+                <span class="shrink-0">{{ perspectiveHeadingFor(section.id) }}</span>
+                <span class="h-px flex-1 bg-sidebar-border/80" />
+              </div>
+
+              <div class="space-y-1">
+                <button
+                  type="button"
+                  class="group/section flex h-9 w-full items-center gap-2 rounded-md px-3 text-left outline-none transition-colors hover:bg-sidebar-accent/35 focus-visible:ring-2 focus-visible:ring-ring/50 md:h-7"
+                  :aria-expanded="isConsoleSectionOpen(section.id)"
+                  :aria-controls="`console-section-${section.id}`"
+                  @click="toggleConsoleSection(section)"
+                >
+                  <component
+                    :is="section.icon"
+                    class="size-3.5 shrink-0 text-muted-foreground/70"
+                    aria-hidden="true"
                   />
+                  <span class="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {{ $t('nav.sections.' + section.id) }}
+                  </span>
+                  <span
+                    v-if="!isConsoleSectionOpen(section.id) && sectionSignal(signals, section.items.map((i) => i.name))"
+                    :class="cn(
+                      'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
+                      sectionSignal(signals, section.items.map((i) => i.name))?.tone === 'attention'
+                        ? 'bg-destructive/15 text-destructive'
+                        : 'bg-warning/15 text-warning',
+                    )"
+                    :title="sectionSignal(signals, section.items.map((i) => i.name))?.label"
+                  >
+                    {{ formatBadge(sectionSignal(signals, section.items.map((i) => i.name))!.count) }}
+                  </span>
+                  <ChevronDown
+                    :class="cn('size-3.5 shrink-0 text-muted-foreground/50 transition-transform duration-200 motion-reduce:transition-none', !isConsoleSectionOpen(section.id) && '-rotate-90')"
+                    aria-hidden="true"
+                  />
+                </button>
+                <div
+                  :id="`console-section-${section.id}`"
+                  class="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
+                  :class="isConsoleSectionOpen(section.id) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+                >
+                  <div class="space-y-0.5 overflow-hidden">
+                    <SidebarItem
+                      v-for="item in section.items"
+                      :key="item.name"
+                      :item="item"
+                      :collapsed="false"
+                      :signal="signals[item.name]"
+                      :pinned="shortcuts.isPinned(item.name)"
+                      pinnable
+                      @toggle-pin="shortcuts.togglePin"
+                      @click="closeMobile"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            </template>
           </template>
         </nav>
       </TabsContent>

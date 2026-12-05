@@ -19,11 +19,11 @@ test("flips are counted per node and only nodes past the threshold are flapping"
   assert.equal(flaps[0]!.lastAt, Date.parse(hoursAgo(1)));
 });
 
-test("the flip read asks for one action over the last day, and changes drop flips and observe", () => {
+test("the flip read asks for one action over the last day, and changes drop flips, reality telemetry and observe", () => {
   const q = flipQuery(NOW);
   assert.equal(q.action, "node.offline");
   assert.equal(q.at_from, "2026-09-29T12:00:00.000Z");
-  assert.equal(CHANGES_QUERY.exclude_action, "node.online,node.offline");
+  assert.equal(CHANGES_QUERY.exclude_action, "node.online,node.offline,netguard.reality,agent.hello");
   assert.equal(CHANGES_QUERY.exclude_decision, "observe");
 });
 
@@ -34,6 +34,7 @@ test("a server that ignores the exclusions has its flips and observe rows droppe
     { id: "c", action: "auth.login", decision: "observe" },
     { id: "d", action: "node.online", decision: "allow" },
     { id: "e", action: "node.update", decision: "allow" },
+    { id: "f", action: "netguard.reality.report", decision: "allow" },
   ];
   const old = changesOnly(rows);
   assert.deepEqual(old.events.map((e) => e.id), ["a", "e"]);

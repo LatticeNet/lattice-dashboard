@@ -108,6 +108,8 @@ import NodeNetworkCard from "./NodeNetworkCard.vue";
 import NodeNatPortCard from "./NodeNatPortCard.vue";
 import NodePathsCard from "./NodePathsCard.vue";
 import NodeHistoryCard from "./NodeHistoryCard.vue";
+import NodeDeployedServicesCard from "./NodeDeployedServicesCard.vue";
+import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -359,28 +361,45 @@ const node = computed<Node | undefined>(() =>
 useObjectTitle(() => node.value?.name || node.value?.id);
 
 /* ----------------------------------------------------------------- */
-/* Layers (design 23, 4.2): Overview leads with state, Activity is    */
-/* what happened here, Settings holds what changes rarely.            */
+/* Layers (v3 360 workbench):                                        */
+/*  - overview : hardware, live pressure, history & agent loop        */
+/*  - network  : reachability & NAT, security/firewall, paths, DDNS   */
+/*  - services : workloads, databases & routes affiliated here        */
+/*  - activity : task queue & audit timeline                          */
+/*  - settings : identity, IP discovery, launch, updates & danger     */
 /* ----------------------------------------------------------------- */
-const NODE_LAYERS = ["overview", "activity", "settings"] as const;
+const NODE_LAYERS = ["overview", "network", "services", "activity", "settings"] as const;
 type NodeLayer = (typeof NODE_LAYERS)[number];
 const layer = useLayer<NodeLayer>(() => NODE_LAYERS, () => "overview");
 const layerTabs = computed<LayerTab<NodeLayer>[]>(() => [
   { value: "overview", label: t("fleet.nodes.detail.layers.overview") },
+  { value: "network", label: t("fleet.nodes.detail.layers.network") },
+  { value: "services", label: t("fleet.nodes.detail.layers.services") },
   { value: "activity", label: t("fleet.nodes.detail.layers.activity") },
   { value: "settings", label: t("fleet.nodes.detail.layers.settings") },
 ]);
 
-// A link to one section (the Map's "Set location" lands on
-// ?view=settings#node-geo, the node sheet's "Open the node's network" on
-// #node-network) scrolls to it once the section has rendered; the router's
-// own scroll only goes to the top, and the main pane is the scroller. Once
-// per hash, so a later save does not pull the page back.
+const HASH_LAYER: Readonly<Record<string, NodeLayer>> = {
+  "#node-network": "network",
+  "#node-nat-reachability": "network",
+  "#node-beacon": "network",
+  "#node-services": "services",
+  "#node-geo": "settings",
+  "#node-identity": "settings",
+  "#node-updates": "settings",
+  "#node-danger": "settings",
+};
+
 const scrolledToHash = ref("");
 watch(
   () => [layer.value, route.hash, !!node.value] as const,
   async ([current, hash, ready]) => {
     if (!current || !hash || !ready || scrolledToHash.value === hash) return;
+    const wantedLayer = HASH_LAYER[hash];
+    if (wantedLayer && current !== wantedLayer) {
+      layer.value = wantedLayer;
+      return;
+    }
     await nextTick();
     const target = document.getElementById(decodeURIComponent(hash.slice(1)));
     if (!target) return;
@@ -1497,6 +1516,70 @@ const ipDirty = computed(() => {
   );
 });
 
+const headerActions = computed<RowMenuItem[]>(() => {
+  const n = node.value;
+  if (!n) return [];
+  return [
+    {
+      key: "network",
+      label: t("fleet.nodes.detail.actionsMenu.network"),
+      icon: Globe,
+      run: () => {
+        layer.value = "network";
+      },
+    },
+    {
+      key: "services",
+      label: t("fleet.nodes.detail.actionsMenu.services"),
+      icon: Server,
+      run: () => {
+        layer.value = "services";
+      },
+    },
+    {
+      key: "sshguard",
+      label: t("fleet.nodes.detail.viewSshGuard"),
+      icon: ShieldCheck,
+      to: { name: "network-ssh-guard", query: { node_id: n.id } },
+    },
+    {
+      key: "planUpdate",
+      label: t("fleet.nodes.detail.actionsMenu.planUpdate"),
+      icon: RefreshCw,
+      hidden: !canPlanUpdates.value,
+      disabled: planningUpdate.value,
+      run: () => void planUpdate(false),
+    },
+    {
+      key: "rotate",
+      label: t("fleet.nodes.detail.rotateToken"),
+      icon: KeyRound,
+      hidden: !canAdminNodes.value,
+      disabled: pending.value,
+      run: () => {
+        rotateOpen.value = true;
+      },
+    },
+    {
+      key: "toggleDisable",
+      label: n.disabled ? t("common.actions.enable") : t("common.actions.disable"),
+      icon: Power,
+      hidden: !canAdminNodes.value,
+      disabled: pending.value,
+      run: () => requestDisable(!n.disabled),
+    },
+    {
+      key: "delete",
+      label: t("fleet.nodes.detail.deleteNode"),
+      icon: Trash2,
+      danger: true,
+      hidden: !canAdminNodes.value,
+      disabled: pending.value || deletePending.value,
+      run: () => openDeleteDialog(),
+    },
+  ];
+});
+
 // Diagnostics: a draft and a Save like every other section, instead of
 // checkboxes that wrote to the node on every click.
 const debugEnabledDraft = ref(false);
@@ -1548,6 +1631,8 @@ async function saveDebug(): Promise<void> {
         <SquareTerminal class="size-4 opacity-60" aria-hidden="true" />
         <span class="max-sm:sr-only">{{ terminalOffText }}</span>
       </span>
+      <span v-else class="ms-auto" />
+      <RowMenu v-if="headerActions.length" :name="node.name || node.id" :items="headerActions" />
     </div>
 
     <div class="space-y-5 p-4 sm:p-6">
@@ -1800,62 +1885,10 @@ async function saveDebug(): Promise<void> {
 
             <!-- Is the agent doing its work, or only beating (node-agent 0.3.10+). -->
             <AgentLoopPanel :health="node.loop_health" :now="loopNow.getTime()" />
+          </div>
 
-            <!-- What applies to it on the network (design 32 D4). -->
-            <NodeNetworkCard :node="node" />
-
-            <!-- v3 Sovereign Substrate: NAT Reachability & Port Forwarding Table -->
-            <NodeNatPortCard :node="node" :can-admin="canAdminNodes" @updated="nodesQuery.refresh()" />
-
-            <!-- Addresses: what the agent reported. Discovery is in Settings. -->
-            <Card>
-              <CardHeader>
-                <CardTitle class="flex items-center gap-2">
-                  <Globe class="size-4 text-muted-foreground" aria-hidden="true" />
-                  {{ $t('fleet.nodes.detail.addresses') }}
-                </CardTitle>
-                <CardDescription>{{ $t('fleet.nodes.detail.addressesDesc') }}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
-                    <div class="min-w-0">
-                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.publicIp') }}</p>
-                      <p class="mt-1 truncate font-mono text-sm" :title="node.public_ip || $t('common.misc.none')">{{ node.public_ip || $t('common.misc.none') }}</p>
-                    </div>
-                    <CopyButton v-if="node.public_ip" :value="node.public_ip" />
-                  </div>
-                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
-                    <div class="min-w-0">
-                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.publicIpv6') }}</p>
-                      <p class="mt-1 truncate font-mono text-sm" :title="node.public_ipv6 || $t('common.misc.none')">{{ node.public_ipv6 || $t('common.misc.none') }}</p>
-                    </div>
-                    <CopyButton v-if="node.public_ipv6" :value="node.public_ipv6" />
-                  </div>
-                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
-                    <div class="min-w-0">
-                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.internalIp') }}</p>
-                      <p class="mt-1 truncate font-mono text-sm" :title="displayInternalAddress(node.internal_ip, node.public_ip)">{{ displayInternalAddress(node.internal_ip, node.public_ip) }}</p>
-                    </div>
-                    <CopyButton
-                      v-if="copyableInternalAddress(node.internal_ip, node.public_ip)"
-                      :value="copyableInternalAddress(node.internal_ip, node.public_ip)"
-                    />
-                  </div>
-                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
-                    <div class="min-w-0">
-                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.internalIpv6') }}</p>
-                      <p class="mt-1 truncate font-mono text-sm" :title="displayInternalAddress(node.internal_ipv6, node.public_ipv6)">{{ displayInternalAddress(node.internal_ipv6, node.public_ipv6) }}</p>
-                    </div>
-                    <CopyButton
-                      v-if="copyableInternalAddress(node.internal_ipv6, node.public_ipv6)"
-                      :value="copyableInternalAddress(node.internal_ipv6, node.public_ipv6)"
-                    />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
+          <!-- Right rail on Overview: Host facts, Addresses & Groups -->
+          <div class="min-w-0 space-y-6">
             <!-- Host facts -->
             <Card>
               <CardHeader>
@@ -1911,6 +1944,10 @@ async function saveDebug(): Promise<void> {
                     <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factVirtualization') }}</dt>
                     <dd class="mt-0.5 text-sm">{{ node.host_facts.virtualization || $t('fleet.nodes.detail.notReported') }}</dd>
                   </div>
+                  <div v-if="node.host_facts.init_system">
+                    <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factInitSystem') }}</dt>
+                    <dd class="mt-0.5 font-mono text-sm">{{ node.host_facts.init_system }}</dd>
+                  </div>
                   <div>
                     <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factBootTime') }}</dt>
                     <dd class="mt-0.5 text-sm">{{ node.host_facts.boot_time ? formatDateTime(node.host_facts.boot_time) : $t('fleet.nodes.detail.notReported') }}</dd>
@@ -1919,44 +1956,53 @@ async function saveDebug(): Promise<void> {
                 <p v-else class="text-sm text-muted-foreground">{{ $t('fleet.nodes.detail.noHostFacts') }}</p>
               </CardContent>
             </Card>
-          </div>
 
-          <!-- What runs on it. -->
-          <div class="min-w-0 space-y-6">
-            <!-- Which paths reach it and which it reaches (design 29 D7), and its beacon (D3). -->
-            <NodePathsCard :node="node" :nodes="nodesQuery.data.value ?? []" />
-            <NodeBeaconCard :key="node.id" :node="node" />
-
-            <!-- DDNS bindings -->
+            <!-- Addresses: what the agent reported. Discovery is in Settings. -->
             <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <Globe class="size-4 text-muted-foreground" aria-hidden="true" />
-                  {{ $t('fleet.nodes.detail.ddns') }}
+                  {{ $t('fleet.nodes.detail.addresses') }}
                 </CardTitle>
-                <CardDescription>{{ $t('fleet.nodes.detail.ddnsDesc') }}</CardDescription>
+                <CardDescription>{{ $t('fleet.nodes.detail.addressesDesc') }}</CardDescription>
               </CardHeader>
-              <CardContent class="space-y-3">
-                <div
-                  v-for="d in nodeDdns"
-                  :key="d.id"
-                  class="rounded-md border border-border p-3"
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="truncate text-sm font-medium" :title="d.name">{{ d.name }}</span>
-                    <Badge variant="secondary">{{ d.provider }}</Badge>
+              <CardContent>
+                <div class="grid grid-cols-1 gap-3">
+                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
+                    <div class="min-w-0">
+                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.publicIp') }}</p>
+                      <p class="mt-1 truncate font-mono text-sm" :title="node.public_ip || $t('common.misc.none')">{{ node.public_ip || $t('common.misc.none') }}</p>
+                    </div>
+                    <CopyButton v-if="node.public_ip" :value="node.public_ip" />
                   </div>
-                  <p
-                    class="mt-1 truncate font-mono text-xs text-muted-foreground"
-                    :title="d.domains.join(', ') || $t('common.misc.none')"
-                  >
-                    {{ d.domains.join(', ') || $t('common.misc.none') }}
-                  </p>
-                  <p v-if="d.last_run_at" class="mt-1 text-xs text-muted-foreground">
-                    {{ $t('fleet.nodes.detail.ddnsLastRun', { time: formatRelativeTime(d.last_run_at) }) }}
-                  </p>
+                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
+                    <div class="min-w-0">
+                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.publicIpv6') }}</p>
+                      <p class="mt-1 truncate font-mono text-sm" :title="node.public_ipv6 || $t('common.misc.none')">{{ node.public_ipv6 || $t('common.misc.none') }}</p>
+                    </div>
+                    <CopyButton v-if="node.public_ipv6" :value="node.public_ipv6" />
+                  </div>
+                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
+                    <div class="min-w-0">
+                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.internalIp') }}</p>
+                      <p class="mt-1 truncate font-mono text-sm" :title="displayInternalAddress(node.internal_ip, node.public_ip)">{{ displayInternalAddress(node.internal_ip, node.public_ip) }}</p>
+                    </div>
+                    <CopyButton
+                      v-if="copyableInternalAddress(node.internal_ip, node.public_ip)"
+                      :value="copyableInternalAddress(node.internal_ip, node.public_ip)"
+                    />
+                  </div>
+                  <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
+                    <div class="min-w-0">
+                      <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.internalIpv6') }}</p>
+                      <p class="mt-1 truncate font-mono text-sm" :title="displayInternalAddress(node.internal_ipv6, node.public_ipv6)">{{ displayInternalAddress(node.internal_ipv6, node.public_ipv6) }}</p>
+                    </div>
+                    <CopyButton
+                      v-if="copyableInternalAddress(node.internal_ipv6, node.public_ipv6)"
+                      :value="copyableInternalAddress(node.internal_ipv6, node.public_ipv6)"
+                    />
+                  </div>
                 </div>
-                <p v-if="nodeDdns.length === 0" class="text-sm text-muted-foreground">{{ $t('fleet.nodes.detail.noDdns') }}</p>
               </CardContent>
             </Card>
 
@@ -2000,6 +2046,58 @@ async function saveDebug(): Promise<void> {
               </CardContent>
             </Card>
           </div>
+        </div>
+      </template>
+
+      <!-- ───────────── Network & NAT: posture, port mappings, paths, beacon, DDNS ───────────── -->
+      <template v-else-if="layer === 'network'">
+        <div class="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+          <div class="min-w-0 space-y-6 lg:col-span-2">
+            <NodeNatPortCard :node="node" :can-admin="canAdminNodes" @updated="nodesQuery.refresh()" />
+            <NodeNetworkCard :node="node" />
+          </div>
+          <div class="min-w-0 space-y-6">
+            <NodePathsCard :node="node" :nodes="nodesQuery.data.value ?? []" />
+            <NodeBeaconCard :key="node.id" :node="node" />
+            <Card>
+              <CardHeader>
+                <CardTitle class="flex items-center gap-2">
+                  <Globe class="size-4 text-muted-foreground" aria-hidden="true" />
+                  {{ $t('fleet.nodes.detail.ddns') }}
+                </CardTitle>
+                <CardDescription>{{ $t('fleet.nodes.detail.ddnsDesc') }}</CardDescription>
+              </CardHeader>
+              <CardContent class="space-y-3">
+                <div
+                  v-for="d in nodeDdns"
+                  :key="d.id"
+                  class="rounded-md border border-border p-3"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="truncate text-sm font-medium" :title="d.name">{{ d.name }}</span>
+                    <Badge variant="secondary">{{ d.provider }}</Badge>
+                  </div>
+                  <p
+                    class="mt-1 truncate font-mono text-xs text-muted-foreground"
+                    :title="d.domains.join(', ') || $t('common.misc.none')"
+                  >
+                    {{ d.domains.join(', ') || $t('common.misc.none') }}
+                  </p>
+                  <p v-if="d.last_run_at" class="mt-1 text-xs text-muted-foreground">
+                    {{ $t('fleet.nodes.detail.ddnsLastRun', { time: formatRelativeTime(d.last_run_at) }) }}
+                  </p>
+                </div>
+                <p v-if="nodeDdns.length === 0" class="text-sm text-muted-foreground">{{ $t('fleet.nodes.detail.noDdns') }}</p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </template>
+
+      <!-- ───────────── Services: declarative L2 workloads, DBs & routes on this node ───────────── -->
+      <template v-else-if="layer === 'services'">
+        <div class="max-w-4xl space-y-6">
+          <NodeDeployedServicesCard :node="node" />
         </div>
       </template>
 
