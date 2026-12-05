@@ -3586,6 +3586,7 @@ export default {
       groupByNode: "By host node",
       flatTable: "Flat table",
       relationMix: "Relations by type",
+      relationMixSample: "counted in the first {loaded} of {total}; pick one to read all of it",
       edgeCount: "{n} relations",
       showMore: "Show {n} more",
       showFewer: "Show fewer",

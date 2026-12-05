@@ -3543,6 +3543,7 @@ export default {
       groupByNode: "按承载节点归因",
       flatTable: "平铺列表",
       relationMix: "按关系类型",
+      relationMixSample: "统计自前 {loaded} 条（共 {total} 条），选中某类可读取该类全部",
       edgeCount: "{n} 条关系",
       showMore: "再显示 {n} 条",
       showFewer: "收起",
