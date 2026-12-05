@@ -641,6 +641,7 @@ const STATUS_TEXT: Record<string, string> = {
             :aria-label="$t('fleet.nodes.table.colGroups')"
           >
             <option value="">{{ $t("fleet.map.filters.allGroups") }}</option>
+            <option v-if="groupFilter && !(groupsQuery.data.value ?? []).some((g) => g.id === groupFilter)" :value="groupFilter">{{ groupFilter }}</option>
             <option v-for="g in groupsQuery.data.value ?? []" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
 
@@ -698,18 +699,22 @@ const STATUS_TEXT: Record<string, string> = {
         </div>
       </div>
 
-      <EmptyState
-        v-if="nodes.length === 0"
-        :title="$t('fleet.map.emptyTitle')"
-        :description="$t('fleet.map.emptyDescription')"
-      >
-        <Button v-if="hasActiveMapFilters" variant="outline" size="sm" type="button" @click="clearMapFilters">
-          {{ $t("common.actions.clear") }}
-        </Button>
-      </EmptyState>
-
-      <div v-else class="min-w-0 space-y-2">
+      <!-- A filter that matches nothing keeps the map in place and says why it is empty. -->
+      <div class="min-w-0 space-y-2">
         <div ref="mapWrap" class="relative">
+          <div
+            v-if="nodes.length === 0 && hasActiveMapFilters"
+            class="pointer-events-none absolute inset-x-0 top-14 z-10 flex justify-center px-4"
+            data-testid="map-filter-empty"
+          >
+            <div class="pointer-events-auto flex max-w-md flex-col items-center gap-2 rounded-lg border border-white/15 bg-black/75 px-4 py-3 text-center text-sm text-white shadow-lg" role="status">
+              <strong class="font-medium">{{ $t("fleet.map.filters.noMatchTitle") }}</strong>
+              <span class="text-xs text-white/75">{{ $t("fleet.map.filters.noMatchBody", { n: allNodes.length }) }}</span>
+              <Button variant="outline" size="sm" type="button" @click="clearMapFilters">
+                {{ $t("fleet.map.filters.showAll", { n: allNodes.length }) }}
+              </Button>
+            </div>
+          </div>
           <FleetGlobe
             v-if="mapMode === '3d'"
             :nodes="nodes"

@@ -882,6 +882,9 @@ export default {
       filters: {
         allOwners: "All owners",
         allGroups: "All groups",
+        noMatchTitle: "No node matches these filters",
+        noMatchBody: "The owner and group filters hide all {n} nodes. Clear them to see the whole fleet again.",
+        showAll: "Show all {n} nodes",
       },
       overlays: {
         vpnRoutes: "VPN routes",
@@ -3582,6 +3585,10 @@ export default {
       allRelations: "All relations",
       groupByNode: "By host node",
       flatTable: "Flat table",
+      relationMix: "Relations by type",
+      edgeCount: "{n} relations",
+      showMore: "Show {n} more",
+      showFewer: "Show fewer",
       globalEntities: "Fleet-wide / shared entities",
       emptyEntities: "No entities match the current filter.",
       emptyEdges: "No relations recorded yet.",

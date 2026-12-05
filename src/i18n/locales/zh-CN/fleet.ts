@@ -870,6 +870,9 @@ export default {
       filters: {
         allOwners: "全部归属",
         allGroups: "全部分组",
+        noMatchTitle: "没有节点符合当前筛选",
+        noMatchBody: "归属与分组筛选隐藏了全部 {n} 个节点，清除筛选即可重新看到整个机群。",
+        showAll: "显示全部 {n} 个节点",
       },
       overlays: {
         vpnRoutes: "VPN 跳接路由",
@@ -3539,6 +3542,10 @@ export default {
       allRelations: "全部关系",
       groupByNode: "按承载节点归因",
       flatTable: "平铺列表",
+      relationMix: "按关系类型",
+      edgeCount: "{n} 条关系",
+      showMore: "再显示 {n} 条",
+      showFewer: "收起",
       globalEntities: "全局与共享实体",
       emptyEntities: "没有匹配当前筛选条件的实体。",
       emptyEdges: "尚未记录任何关系边。",
