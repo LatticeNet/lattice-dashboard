@@ -478,15 +478,15 @@ function changeLabel(action: string): string | null {
           to="/nodes"
           class="surface-interactive flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-0.5">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
               <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
-                <Server class="size-3.5" aria-hidden="true" />
+                <Server class="size-3.5 shrink-0" aria-hidden="true" />
                 {{ $t("overview.perspectives.substrateTag") }}
               </p>
               <h2 class="text-base font-semibold text-foreground">{{ $t("overview.perspectives.substrateTitle") }}</h2>
             </div>
-            <span class="rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-muted-foreground">
+            <span class="shrink-0 whitespace-nowrap rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-muted-foreground">
               {{ counts.online }}/{{ counts.total }} {{ $t("common.nodeStatus.online") }}
             </span>
           </div>
@@ -513,10 +513,10 @@ function changeLabel(action: string): string | null {
           to="/platform/cloud"
           class="surface-interactive flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-0.5">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
               <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
-                <Cloud class="size-3.5" aria-hidden="true" />
+                <Cloud class="size-3.5 shrink-0" aria-hidden="true" />
                 {{ $t("overview.perspectives.servicesTag") }}
               </p>
               <h2 class="text-base font-semibold text-foreground">{{ $t("overview.perspectives.servicesTitle") }}</h2>
