@@ -1290,8 +1290,16 @@ export const api = {
         dashboard_built?: string;
         live_release?: { release_id?: string; swapped_at?: string };
       }>("/api/system/console-release", undefined, opts),
+    // Rescans the plugin directory, serves bundles that changed there without a
+    // restart, and restarts the active runtimes.
     reloadPlugins: () =>
-      http.post<{ ok: boolean; active_plugins?: string[]; restarted?: number }>("/api/plugins/reload", {}),
+      http.post<{
+        ok: boolean;
+        active_plugins?: string[];
+        restarted?: number;
+        changes?: { id: string; from?: string; to: string; outcome: "added" | "upgraded" | "kept"; reason?: string }[];
+        rejected?: { bundle: string; reason: string }[];
+      }>("/api/plugins/reload", {}),
   },
 
   health: () => http.get<{ status: string }>("/api/health"),

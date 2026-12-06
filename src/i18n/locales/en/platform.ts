@@ -114,10 +114,13 @@ export default {
     plugins: {
       title: "Plugins",
       description:
-        "Plugin bundles this server loaded at startup, the capabilities each one holds, and where it sits in its lifecycle",
+        "Plugin bundles this server has loaded, at startup or by a rescan, the capabilities each one holds, and where it sits in its lifecycle",
       verifyManifest: "Verify manifest",
-      hotReload: "Hot-reload runtimes",
-      hotReloaded: "Plugin catalog refreshed ({count} active runtime pool restarted)",
+      hotReload: "Rescan plugins",
+      hotReloaded: "Rescanned: nothing changed on disk; {count} active runtimes restarted",
+      hotReloadChanged: "Rescanned: {changes} now served; {count} active runtimes restarted",
+      hotReloadKept: "{id} {to} was not loaded, {from} keeps running: {reason}",
+      hotReloadRejected: "1 bundle failed verification and was skipped | {n} bundles failed verification and were skipped",
       consoleReleaseTitle: "Self-hosting release",
       consoleReleaseServer: "server {version} ({commit})",
       consoleReleaseBundle: "image console {ref}",

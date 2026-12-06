@@ -77,7 +77,21 @@ async function triggerHotReload() {
   hotReloading.value = true;
   try {
     const res = await api.sovereign.reloadPlugins();
-    toast.success(t("platform.plugins.hotReloaded", { count: res.restarted ?? 0 }));
+    const count = res.restarted ?? 0;
+    const loaded = (res.changes ?? []).filter((c) => c.outcome !== "kept");
+    if (loaded.length) {
+      const changes = loaded.map((c) => (c.from ? `${c.id} ${c.from} → ${c.to}` : `${c.id} ${c.to}`)).join(", ");
+      toast.success(t("platform.plugins.hotReloadChanged", { changes, count }));
+    } else {
+      toast.success(t("platform.plugins.hotReloaded", { count }));
+    }
+    // An upgrade that could not arm, and a bundle that failed verification,
+    // leave the running version in place; each says so on its own line.
+    for (const c of (res.changes ?? []).filter((c) => c.outcome === "kept")) {
+      toast.error(t("platform.plugins.hotReloadKept", { id: c.id, to: c.to, from: c.from ?? "", reason: c.reason ?? "" }));
+    }
+    const rejected = res.rejected?.length ?? 0;
+    if (rejected) toast.error(t("platform.plugins.hotReloadRejected", { n: rejected }, rejected));
     refreshAll();
   } catch (error) {
     toast.error(error instanceof Error ? error.message : String(error));
