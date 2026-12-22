@@ -1,0 +1,111 @@
+/**
+ * An in-memory stand-in for `@/lib/api` for the service list (design 35,
+ * slice S1), wired in by vite.harness.config.ts through a resolve alias so
+ * the production config and bundle never see it.
+ *
+ *   LATTICE_HARNESS=services LATTICE_HARNESS_PORT=5475 pnpm exec vite --config vite.harness.config.ts
+ *   open http://127.0.0.1:5475/dev/services.html                     (Cloud Services, the "All services" layer)
+ *   open http://127.0.0.1:5475/dev/services-node.html?id=node_024    (app-2's page: 2 of 3 replicas, a failed container)
+ *   open http://127.0.0.1:5475/dev/services-node.html?id=node_013    (edge-13, which never reported)
+ *
+ * It stands on the fleet fake (dev/fleetFakeApi.ts), so the node page has
+ * everything else it reads; nodes are renamed to the generic names of
+ * dev/servicesFixture.ts. Switches, all in the query string:
+ *
+ *   ?services=prod|empty|never|many|healthy   the shape of the data (servicesFixture.ts)
+ *   ?fail=services          the read answers 502
+ *   ?fail=services:later    the first read lands, every later one fails (last good rows, with a retry)
+ *   ?deny=services          the server refuses the read (403)
+ *   ?role=reader            no workload:admin: nothing can be registered
+ *   ?role=noread            no node:read: the list is not read at all
+ *   ?confined=6             a session that reads the first 6 machines only
+ *   ?slow=4000              every services read takes that long
+ *   ?theme=light|dark  ?lang=en|zh-CN        (dev/servicesSetup.js)
+ */
+import { ApiError } from "@/lib/api/client";
+import type { CloudOverviewResponse, ManagedDatabase, Principal, PublishedRoute, SpendSummaryResponse, WorkloadUnit } from "@/lib/api/index";
+
+import { api as fleetApi } from "./fleetFakeApi";
+import { MACHINES, markRegistered, serviceReport } from "./servicesFixture";
+
+export * from "@/lib/api/index";
+
+const PARAMS = new URLSearchParams(window.location.search);
+const FAIL = PARAMS.get("fail") ?? "";
+const DENY = PARAMS.get("deny") === "services";
+const ROLE = PARAMS.get("role") ?? "";
+const CONFINED = Number(PARAMS.get("confined")) || 0;
+const SLOW = Number(PARAMS.get("slow")) || 90;
+
+const allowlist = CONFINED > 0 ? MACHINES.slice(0, CONFINED).map((machine) => machine.id) : [];
+const names = new Map(MACHINES.map((machine) => [machine.id, machine.name]));
+
+function delay<T>(value: T, ms = 90): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms));
+}
+
+let reads = 0;
+const workloads: WorkloadUnit[] = [];
+
+async function me(): Promise<Principal> {
+  const base = await fleetApi.auth.me();
+  const scopes = [...base.scopes, "workload:read", ...(ROLE === "reader" ? [] : ["workload:admin"])].filter((scope) => ROLE !== "noread" || !scope.startsWith("node:"));
+  return { ...base, scopes, server_allowlist: allowlist };
+}
+
+export const api = {
+  ...fleetApi,
+  auth: { ...fleetApi.auth, me },
+  nodes: {
+    ...fleetApi.nodes,
+    list: async () => {
+      const answer = await fleetApi.nodes.list();
+      const nodes = Array.isArray(answer) ? answer : answer.nodes;
+      return { nodes: nodes.map((node) => ({ ...node, name: names.get(node.id) ?? node.name, display_name: undefined })) };
+    },
+  },
+  services: {
+    list: async (query: { node_id?: string; system?: 1 } = {}) => {
+      reads += 1;
+      await delay(undefined, SLOW);
+      if (DENY) throw new ApiError(403, "capability_denied", "forbidden");
+      if (FAIL === "services" || (FAIL === "services:later" && reads > 1)) throw new ApiError(502, "bad_gateway", "services read failed: upstream timed out after 10s");
+      if (query.node_id && !names.has(query.node_id)) throw new ApiError(404, "not_found", "node not found");
+      return serviceReport(query, (nodeId) => allowlist.length === 0 || allowlist.includes(nodeId));
+    },
+  },
+  cloud: {
+    overview: () =>
+      delay<CloudOverviewResponse>({
+        compute: { total_nodes: MACHINES.length, online_nodes: MACHINES.length - 3, nat_nodes: 6, total_cpu_cores: 148, total_mem_bytes: 247 * 1024 ** 3, total_disk_bytes: 4200 * 1024 ** 3 },
+        services: { workloads: workloads.length, databases: 0, published_routes: 0, wg_networks: 1, wg_external_peers: 0 },
+      }),
+    adopt: async (body: { node_id: string; service_unit_name: string; kind?: string }) => {
+      await delay(undefined, 260);
+      const saved = {
+        id: `wl_${Date.now().toString(36)}`,
+        name: `${body.service_unit_name} (${names.get(body.node_id) ?? body.node_id})`,
+        slug: body.service_unit_name.replace(/\.service$/, "").replace(/[^a-z0-9-]+/gi, "-").toLowerCase(),
+        kind: body.kind ?? "systemd",
+        origin: "adopted",
+        service_unit_name: body.service_unit_name,
+        placement: { mode: "pinned", node_id: body.node_id },
+        enabled: true,
+        version: 1,
+      } as WorkloadUnit;
+      workloads.push(saved);
+      markRegistered(body.node_id, body.service_unit_name);
+      return saved;
+    },
+    workloads: {
+      list: () => delay(workloads.map((workload) => ({ ...workload }))),
+      upsert: () => Promise.reject(new ApiError(501, "not_implemented", "the services harness does not create workloads")),
+      remove: () => Promise.reject(new ApiError(501, "not_implemented", "the services harness does not delete workloads")),
+    },
+    databases: { list: () => delay<ManagedDatabase[]>([]) },
+    routes: { list: () => delay<PublishedRoute[]>([]) },
+  },
+  sovereign: {
+    spendSummary: () => delay<SpendSummaryResponse>({ monthly_cents_by_currency: { USD: 21400, CNY: 68000 }, annual_cents_by_currency: {}, annual_by_vendor: {} }),
+  },
+};
