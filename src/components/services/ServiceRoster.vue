@@ -596,14 +596,14 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 
       <template #cell-runs="{ row }">
         <p :class="cn('whitespace-nowrap', isUnmanaged(row) && 'text-muted-foreground')">{{ view(row).runs }}</p>
-        <p v-if="view(row).runsDetail" :class="cn('max-w-56 truncate text-xs text-muted-foreground', (row.supervisor === 'compose' || row.supervisor === 'container') && 'font-mono')" :title="view(row).runsDetail">
+        <p v-if="view(row).runsDetail" :class="cn('max-w-40 truncate text-xs text-muted-foreground', (row.supervisor === 'compose' || row.supervisor === 'container') && 'font-mono')" :title="view(row).runsDetail">
           {{ view(row).runsDetail }}
         </p>
       </template>
 
       <template #cell-ports="{ row }">
         <div v-if="view(row).ports.shown.length" class="space-y-0.5">
-          <p v-for="group in view(row).ports.shown" :key="group.reach" class="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap" :data-reach="group.reach">
+          <p v-for="group in view(row).ports.shown" :key="group.reach" class="flex flex-wrap items-center gap-x-1.5" :data-reach="group.reach">
             <component :is="REACH_ICON[group.reach]" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="font-mono text-xs tabular text-foreground">{{ group.ports.join(", ") }}</span>
             <span class="text-xs text-muted-foreground">{{ t(`fleet.services.ports.reach.${group.reach}`) }}</span>
@@ -625,8 +625,8 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </template>
 
       <template #cell-state="{ row }">
-        <p :class="cn('whitespace-nowrap', view(row).state.ink)">{{ view(row).state.primary }}</p>
-        <p v-if="view(row).state.secondary" class="whitespace-nowrap text-xs text-muted-foreground">{{ view(row).state.secondary }}</p>
+        <p :class="view(row).state.ink">{{ view(row).state.primary }}</p>
+        <p v-if="view(row).state.secondary" class="text-xs text-muted-foreground">{{ view(row).state.secondary }}</p>
       </template>
 
       <template #cell-actions="{ row }">
