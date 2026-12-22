@@ -25,8 +25,8 @@ export default {
       openSubstrate: "算力底座",
       tabsLabel: "云服务分层",
       tabs: {
+        services: "全部服务",
         workloads: "工作负载",
-        discover: "存量服务收编",
         databases: "托管数据库",
         routes: "边缘路由",
         sdk: "LWP v1 协议与 SDK",
@@ -68,14 +68,6 @@ export default {
         autoPlace: "自动调度至健康节点",
         deploy: "部署服务",
         empty: "暂未编排声明式工作负载。",
-      },
-      discover: {
-        bannerTitle: "在线存量服务零中断无损收编",
-        bannerDesc: "以下为 graph.db 已在各节点实测发现的应用服务。点击收编仅建立声明式关联与节点双向归属，绝不重启或打断线上流量。",
-        empty: "暂无待收编的存量服务。",
-        adopted: "已收编",
-        adoptBtn: "一键收编",
-        adoptedToast: "已无损收编 {name}",
       },
       sdk: {
         nativeTitle: "官方原生 Worker / Pages SDK（lattice-sdk/workload）",

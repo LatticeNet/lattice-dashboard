@@ -2,13 +2,12 @@
 import { computed, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
-import { CheckCircle2, Cloud, Code2, Cpu, Database, Download, Globe, Layers, Plus, Server, Trash2 } from "lucide-vue-next";
+import { Cloud, Code2, Cpu, Database, Globe, Layers, Plus, Server, Trash2 } from "lucide-vue-next";
 
 import {
   api,
   unwrap,
   type CloudOverviewResponse,
-  type DiscoveredWorkloadCandidate,
   type ManagedDatabase,
   type Node,
   type PublishedRoute,
@@ -27,6 +26,8 @@ import ProofLine from "@/components/common/ProofLine.vue";
 import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
 import MetricStrip, { type Metric } from "@/components/common/MetricStrip.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import ServiceRoster from "@/components/services/ServiceRoster.vue";
+import { useServiceReport } from "@/components/services/useServiceReport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -42,12 +43,17 @@ const canReadOverview = computed(() => canReadNodes.value && !isConfined.value);
 const canReadSpend = computed(() => auth.can("inventory:read") && !isConfined.value);
 const canWrite = computed(() => auth.can("workload:admin") && !isConfined.value);
 
-const CLOUD_LAYERS = ["workloads", "discover", "databases", "routes", "sdk"] as const;
+// "services" replaced the "discover" layer and is the default, so an old
+// ?view=discover link, naming a layer that no longer exists, lands on it.
+const CLOUD_LAYERS = ["services", "workloads", "databases", "routes", "sdk"] as const;
 type CloudLayer = (typeof CLOUD_LAYERS)[number];
 const layer = useLayer<CloudLayer>(
   () => CLOUD_LAYERS,
-  () => "workloads",
+  () => "services",
 );
+
+// Read here, not in the list, because the layer row prints its totals whichever layer is open.
+const services = useServiceReport();
 
 const overview = useAsyncData<CloudOverviewResponse>(
   (signal) => api.cloud.overview({ signal }),
@@ -56,10 +62,6 @@ const overview = useAsyncData<CloudOverviewResponse>(
 const workloads = useAsyncData<WorkloadUnit[]>(
   (signal) => api.cloud.workloads.list({ signal }).then((r) => unwrap(r, "workloads")),
   { pollInterval: 15_000 },
-);
-const discovered = useAsyncData<DiscoveredWorkloadCandidate[]>(
-  (signal) => api.cloud.discover({ signal }),
-  { immediate: canReadOverview.value, pollInterval: canReadOverview.value ? 30_000 : 0 },
 );
 const databases = useAsyncData<ManagedDatabase[]>(
   (signal) => api.cloud.databases.list({ signal }).then((r) => unwrap(r, "databases")),
@@ -80,27 +82,27 @@ const spend = useAsyncData<SpendSummaryResponse>(
 
 const proof = useProof(() => [
   ...(canReadOverview.value ? [overview] : []),
+  ...(canReadNodes.value ? [services.report] : []),
   workloads,
   databases,
   routes,
 ]);
 
-const unadoptedCount = computed(
-  () => (discovered.data.value ?? []).filter((c) => !c.already_adopted).length,
-);
-
-const tabs = computed<LayerTab<CloudLayer>[]>(() => [
-  { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
-  {
-    value: "discover",
-    label: t("platform.cloud.tabs.discover"),
-    count: unadoptedCount.value,
-    tone: unadoptedCount.value > 0 ? "warning" : "default",
-  },
-  { value: "databases", label: t("platform.cloud.tabs.databases"), count: databases.data.value?.length ?? 0 },
-  { value: "routes", label: t("platform.cloud.tabs.routes"), count: routes.data.value?.length ?? 0 },
-  { value: "sdk", label: t("platform.cloud.tabs.sdk") },
-]);
+const tabs = computed<LayerTab<CloudLayer>[]>(() => {
+  const totals = services.report.data.value?.totals;
+  return [
+    {
+      value: "services",
+      label: t("platform.cloud.tabs.services"),
+      count: totals?.services,
+      tone: totals?.failed ? "destructive" : totals?.flapping ? "warning" : "default",
+    },
+    { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
+    { value: "databases", label: t("platform.cloud.tabs.databases"), count: databases.data.value?.length ?? 0 },
+    { value: "routes", label: t("platform.cloud.tabs.routes"), count: routes.data.value?.length ?? 0 },
+    { value: "sdk", label: t("platform.cloud.tabs.sdk") },
+  ];
+});
 
 const ribbonMetrics = computed<Metric[]>(() => {
   const c = overview.data.value?.compute;
@@ -163,7 +165,6 @@ function formatRoutePath(prefix: string | undefined): string {
 }
 
 const creating = ref(false);
-const adoptingKey = ref<string | null>(null);
 const workloadForm = reactive({
   name: "",
   kind: "native_worker",
@@ -219,28 +220,15 @@ async function confirmDelete() {
 
 async function refreshAll() {
   const tasks: Promise<unknown>[] = [workloads.refresh(), databases.refresh(), routes.refresh()];
-  if (canReadOverview.value) tasks.push(overview.refresh(), discovered.refresh());
+  if (canReadOverview.value) tasks.push(overview.refresh());
+  if (canReadNodes.value) tasks.push(services.report.refresh());
   await Promise.all(tasks);
 }
 
-async function adoptCandidate(cand: DiscoveredWorkloadCandidate) {
-  if (!canWrite.value) return;
-  adoptingKey.value = cand.entity_id;
-  try {
-    await api.cloud.adopt({
-      node_id: cand.node_id,
-      service_unit_name: cand.service_name,
-      kind: cand.suggested_kind,
-      listen_port: cand.listen_port || undefined,
-    });
-    toast.success(t("platform.cloud.discover.adoptedToast", { name: cand.service_name }));
-    await Promise.all([workloads.refresh(), discovered.refresh()]);
-    if (canReadOverview.value) await overview.refresh();
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : String(err));
-  } finally {
-    adoptingKey.value = null;
-  }
+/** A service was registered from the list: the record is a workload, so the workloads and their count are stale. */
+async function onServiceRegistered() {
+  await workloads.refresh();
+  if (canReadOverview.value) await overview.refresh();
 }
 
 async function submitWorkload() {
@@ -351,7 +339,9 @@ async function submitRoute() {
 
     <LayerTabs v-model="layer" :tabs="tabs" :label="$t('platform.cloud.tabsLabel')" />
 
-    <section v-if="layer === 'workloads'" class="space-y-4">
+    <ServiceRoster v-if="layer === 'services'" :source="services" @registered="onServiceRegistered" />
+
+    <section v-else-if="layer === 'workloads'" class="space-y-4">
       <form
         v-if="canWrite"
         class="grid gap-3 rounded-md border border-border bg-card p-4 sm:grid-cols-6"
@@ -459,60 +449,6 @@ async function submitRoute() {
                   @click="promptDelete('workloads', w.id, w.name, false)"
                 >
                   <Trash2 class="size-3.5" aria-hidden="true" />
-                </Button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Non-disruptive Live Fleet Service Adoption -->
-    <section v-else-if="layer === 'discover'" class="space-y-4">
-      <div class="rounded-lg border border-primary/25 bg-primary/5 p-3.5 text-xs text-muted-foreground">
-        <p class="font-medium text-foreground">{{ $t("platform.cloud.discover.bannerTitle") }}</p>
-        <p class="mt-0.5">{{ $t("platform.cloud.discover.bannerDesc") }}</p>
-      </div>
-
-      <div class="overflow-x-auto rounded-md border border-border bg-card">
-        <table class="w-full text-left text-xs">
-          <thead class="border-b border-border bg-muted/40 text-muted-foreground">
-            <tr>
-              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.substrateNode") }}</th>
-              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.service") }}</th>
-              <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.workloads.kindLabel") }}</th>
-              <th class="px-3 py-2.5 font-medium text-right">{{ $t("platform.cloud.columns.actions") }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-if="(discovered.data.value?.length ?? 0) === 0">
-              <td colspan="4" class="px-3 py-8 text-center text-muted-foreground">
-                {{ $t("platform.cloud.discover.empty") }}
-              </td>
-            </tr>
-            <tr v-for="cand in discovered.data.value ?? []" :key="cand.entity_id" class="hover:bg-muted/30">
-              <td class="px-3 py-2.5">
-                <RouterLink :to="`/nodes/${encodeURIComponent(cand.node_id)}`" class="font-medium text-primary hover:underline">
-                  {{ cand.node_name }}
-                </RouterLink>
-              </td>
-              <td class="px-3 py-2.5 font-mono text-foreground">{{ cand.service_name }}</td>
-              <td class="px-3 py-2.5 font-mono text-muted-foreground">{{ cand.suggested_kind }}</td>
-              <td class="px-3 py-2.5 text-right">
-                <span v-if="cand.already_adopted" class="inline-flex items-center gap-1 text-emerald-400">
-                  <CheckCircle2 class="size-3.5" aria-hidden="true" />
-                  {{ $t("platform.cloud.discover.adopted") }}
-                </span>
-                <Button
-                  v-else-if="canWrite"
-                  size="sm"
-                  variant="outline"
-                  class="h-7 text-xs"
-                  :disabled="adoptingKey === cand.entity_id"
-                  @click="adoptCandidate(cand)"
-                >
-                  <Download class="size-3" aria-hidden="true" />
-                  {{ $t("platform.cloud.discover.adoptBtn") }}
                 </Button>
               </td>
             </tr>

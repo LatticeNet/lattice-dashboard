@@ -9,11 +9,11 @@ import type {
   CorrelationTimelineResponse,
   DeclaredExpiryItem,
   DiscoveredDNSCandidate,
-  DiscoveredWorkloadCandidate,
   ManagedDatabase,
   NodeEnvironmentAssessment,
   NodeReachabilitySpec,
   PublishedRoute,
+  ServiceReport,
   SpendSummaryResponse,
   WorkloadUnit,
 } from "./sovereignTypes";
@@ -1200,11 +1200,15 @@ export const api = {
     ) => http.get<{ costs: GraphCostLine[] }>("/api/graph/costs", params, opts),
   },
 
+  services: {
+    /** Without `system`, operating-system parts are left out and only counted. */
+    list: (params?: { node_id?: string; system?: 1 }, opts?: RequestOptions) =>
+      http.get<ServiceReport>("/api/services", params, opts),
+  },
+
   cloud: {
     overview: (opts?: RequestOptions) =>
       http.get<CloudOverviewResponse>("/api/cloud/overview", undefined, opts),
-    discover: (opts?: RequestOptions) =>
-      http.get<DiscoveredWorkloadCandidate[]>("/api/cloud/discover", undefined, opts),
     adopt: (body: {
       node_id: string;
       service_unit_name: string;
