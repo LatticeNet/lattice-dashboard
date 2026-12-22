@@ -27,8 +27,8 @@ export default {
       openSubstrate: "Compute substrate",
       tabsLabel: "Cloud service layers",
       tabs: {
+        services: "All services",
         workloads: "Workloads",
-        discover: "Adopt live services",
         databases: "Managed databases",
         routes: "Edge routes",
         sdk: "LWP v1 & SDK",
@@ -70,14 +70,6 @@ export default {
         autoPlace: "Auto-place on healthy node",
         deploy: "Deploy",
         empty: "No declarative workloads scheduled yet.",
-      },
-      discover: {
-        bannerTitle: "Non-disruptive live fleet service adoption",
-        bannerDesc: "Services already observed running on your nodes in graph.db. Adopting registers them into Cloud Services and links them to their host node with zero restart or traffic interruption.",
-        empty: "No unadopted application services discovered.",
-        adopted: "Adopted",
-        adoptBtn: "Adopt live",
-        adoptedToast: "Adopted {name} into Cloud Services",
       },
       sdk: {
         nativeTitle: "Native Worker & Pages SDK (lattice-sdk/workload)",

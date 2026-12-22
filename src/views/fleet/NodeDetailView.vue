@@ -109,6 +109,7 @@ import NodeNatPortCard from "./NodeNatPortCard.vue";
 import NodePathsCard from "./NodePathsCard.vue";
 import NodeHistoryCard from "./NodeHistoryCard.vue";
 import NodeDeployedServicesCard from "./NodeDeployedServicesCard.vue";
+import ServiceRoster from "@/components/services/ServiceRoster.vue";
 import NodePostureCard from "./NodePostureCard.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import { Button } from "@/components/ui/button";
@@ -365,7 +366,7 @@ useObjectTitle(() => node.value?.name || node.value?.id);
 /* Layers (v3 360 workbench):                                        */
 /*  - overview : hardware, live pressure, history & agent loop        */
 /*  - network  : reachability & NAT, security/firewall, paths, DDNS   */
-/*  - services : workloads, databases & routes affiliated here        */
+/*  - services : what runs here, then the records declared for it     */
 /*  - activity : task queue & audit timeline                          */
 /*  - settings : identity, IP discovery, launch, updates & danger     */
 /* ----------------------------------------------------------------- */
@@ -379,6 +380,9 @@ const layerTabs = computed<LayerTab<NodeLayer>[]>(() => [
   { value: "activity", label: t("fleet.nodes.detail.layers.activity") },
   { value: "settings", label: t("fleet.nodes.detail.layers.settings") },
 ]);
+
+/** Bumped when a service is registered, so the declared records under the list are read again. */
+const declaredVersion = ref(0);
 
 const HASH_LAYER: Readonly<Record<string, NodeLayer>> = {
   "#node-network": "network",
@@ -2098,10 +2102,12 @@ async function saveDebug(): Promise<void> {
         </div>
       </template>
 
-      <!-- ───────────── Services: declarative L2 workloads, DBs & routes on this node ───────────── -->
+      <!-- ───────────── Services: what the node reports running, then the records declared for it ───────────── -->
       <template v-else-if="layer === 'services'">
-        <div class="max-w-4xl space-y-6">
-          <NodeDeployedServicesCard :node="node" />
+        <div id="node-services" class="scroll-mt-20 space-y-6">
+          <ServiceRoster :node-id="node.id" @registered="declaredVersion += 1" />
+          <!-- Keyed, so registering a service above reads the records again at once. -->
+          <NodeDeployedServicesCard :key="declaredVersion" :node="node" class="max-w-4xl" />
         </div>
       </template>
 

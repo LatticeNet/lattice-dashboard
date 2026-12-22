@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /**
- * NodeDeployedServicesCard: reverse affinity view on `/nodes/:id`.
- * Lists declarative Cloud Services (WorkloadUnits, ManagedDatabases, and
- * PublishedRoutes targeting those workloads or this node) scheduled onto or
- * affiliated with this compute substrate node, linking each straight back to
- * its L2 Cloud Services tab.
+ * NodeDeployedServicesCard: the records declared for this node, on
+ * `/nodes/:id` under the list of what the node reports running. Workloads,
+ * managed databases and published routes placed on this node, each linking
+ * back to its Cloud Services layer.
+ *
+ * With nothing declared the card is not rendered at all: the list above is
+ * the answer to "what runs here", and an empty card under it only pushes
+ * the page down.
  */
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -87,7 +90,7 @@ const totalCount = computed(
 </script>
 
 <template>
-  <Card v-if="canReadCloud" id="node-services" class="scroll-mt-20" data-testid="node-deployed-services">
+  <Card v-if="canReadCloud && totalCount > 0" class="scroll-mt-20" data-testid="node-deployed-services">
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
         <Cloud class="size-4 text-muted-foreground" aria-hidden="true" />
@@ -98,77 +101,65 @@ const totalCount = computed(
     </CardHeader>
 
     <CardContent class="space-y-4 text-sm">
-      <div v-if="totalCount === 0" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-border px-3.5 py-3 text-xs text-muted-foreground">
-        <span>{{ t("fleet.nodes.detail.services.empty") }}</span>
-        <RouterLink
-          to="/platform/cloud"
-          class="font-medium text-primary underline-offset-4 hover:underline"
-        >
-          {{ t("fleet.nodes.detail.services.openCloud") }}
-        </RouterLink>
+      <div v-if="nodeWorkloads.length" class="space-y-2">
+        <h4 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Cpu class="size-3.5" aria-hidden="true" />
+          {{ t("platform.cloud.tabs.workloads") }}
+        </h4>
+        <ul class="divide-y divide-border rounded-md border border-border">
+          <li v-for="w in nodeWorkloads" :key="w.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+            <div class="min-w-0">
+              <RouterLink
+                :to="{ path: '/platform/cloud', query: { view: 'workloads' } }"
+                class="font-medium text-foreground hover:underline"
+              >
+                {{ w.name }}
+              </RouterLink>
+              <p class="truncate font-mono text-[11px] text-muted-foreground">{{ w.image || w.artifact_url }}</p>
+            </div>
+            <Badge variant="outline" class="font-mono">{{ w.listen_port ? `wg0:${w.listen_port}` : w.kind }}</Badge>
+          </li>
+        </ul>
       </div>
 
-      <template v-else>
-        <div v-if="nodeWorkloads.length" class="space-y-2">
-          <h4 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Cpu class="size-3.5" aria-hidden="true" />
-            {{ t("platform.cloud.tabs.workloads") }}
-          </h4>
-          <ul class="divide-y divide-border rounded-md border border-border">
-            <li v-for="w in nodeWorkloads" :key="w.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-              <div class="min-w-0">
-                <RouterLink
-                  :to="{ path: '/platform/cloud', query: { view: 'workloads' } }"
-                  class="font-medium text-foreground hover:underline"
-                >
-                  {{ w.name }}
-                </RouterLink>
-                <p class="truncate font-mono text-[11px] text-muted-foreground">{{ w.image || w.artifact_url }}</p>
-              </div>
-              <Badge variant="outline" class="font-mono">{{ w.listen_port ? `wg0:${w.listen_port}` : w.kind }}</Badge>
-            </li>
-          </ul>
-        </div>
-
-        <div v-if="nodeDatabases.length" class="space-y-2">
-          <h4 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Database class="size-3.5" aria-hidden="true" />
-            {{ t("platform.cloud.tabs.databases") }}
-          </h4>
-          <ul class="divide-y divide-border rounded-md border border-border">
-            <li v-for="db in nodeDatabases" :key="db.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-              <div class="min-w-0">
-                <RouterLink
-                  :to="{ path: '/platform/cloud', query: { view: 'databases' } }"
-                  class="font-medium text-foreground hover:underline"
-                >
-                  {{ db.name }}
-                </RouterLink>
-                <p class="truncate font-mono text-[11px] text-muted-foreground">r2://{{ db.backup_bucket }}/{{ db.backup_prefix }}</p>
-              </div>
-              <Badge variant="outline" class="font-mono">{{ db.engine }}</Badge>
-            </li>
-          </ul>
-        </div>
-
-        <div v-if="nodeRoutes.length" class="space-y-2">
-          <h4 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Globe class="size-3.5" aria-hidden="true" />
-            {{ t("platform.cloud.tabs.routes") }}
-          </h4>
-          <ul class="divide-y divide-border rounded-md border border-border">
-            <li v-for="rt in nodeRoutes" :key="rt.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+      <div v-if="nodeDatabases.length" class="space-y-2">
+        <h4 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Database class="size-3.5" aria-hidden="true" />
+          {{ t("platform.cloud.tabs.databases") }}
+        </h4>
+        <ul class="divide-y divide-border rounded-md border border-border">
+          <li v-for="db in nodeDatabases" :key="db.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+            <div class="min-w-0">
               <RouterLink
-                :to="{ path: '/platform/cloud', query: { view: 'routes' } }"
-                class="min-w-0 truncate font-mono font-medium text-primary hover:underline"
+                :to="{ path: '/platform/cloud', query: { view: 'databases' } }"
+                class="font-medium text-foreground hover:underline"
               >
-                https://{{ rt.hostname }}{{ rt.path_prefix || "/" }}
+                {{ db.name }}
               </RouterLink>
-              <Badge variant="outline" class="font-mono">{{ rt.ingress_mode }}</Badge>
-            </li>
-          </ul>
-        </div>
-      </template>
+              <p class="truncate font-mono text-[11px] text-muted-foreground">r2://{{ db.backup_bucket }}/{{ db.backup_prefix }}</p>
+            </div>
+            <Badge variant="outline" class="font-mono">{{ db.engine }}</Badge>
+          </li>
+        </ul>
+      </div>
+
+      <div v-if="nodeRoutes.length" class="space-y-2">
+        <h4 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Globe class="size-3.5" aria-hidden="true" />
+          {{ t("platform.cloud.tabs.routes") }}
+        </h4>
+        <ul class="divide-y divide-border rounded-md border border-border">
+          <li v-for="rt in nodeRoutes" :key="rt.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+            <RouterLink
+              :to="{ path: '/platform/cloud', query: { view: 'routes' } }"
+              class="min-w-0 truncate font-mono font-medium text-primary hover:underline"
+            >
+              https://{{ rt.hostname }}{{ rt.path_prefix || "/" }}
+            </RouterLink>
+            <Badge variant="outline" class="font-mono">{{ rt.ingress_mode }}</Badge>
+          </li>
+        </ul>
+      </div>
     </CardContent>
   </Card>
 </template>

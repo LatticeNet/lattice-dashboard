@@ -109,16 +109,88 @@ export interface WorkloadInspectReport {
   inspected_at?: string;
 }
 
-export interface DiscoveredWorkloadCandidate {
-  entity_id: string;
+export type ServiceHealth = "running" | "failed" | "flapping" | "stopped" | "unknown";
+
+/** One service on one node, as GET /api/services reports it (design 35, slice S1). */
+export interface FleetService {
+  id: string;
   node_id: string;
   node_name: string;
-  service_name: string;
-  suggested_kind: string;
-  state?: string;
-  listen_port?: number;
-  already_adopted: boolean;
-  adopted_id?: string;
+  /** The supervisor's own name for it: the unit, the container or the process. */
+  name: string;
+  /** What the server's catalogue calls it; the name when the catalogue does not know it. */
+  title: string;
+  kind: string;
+  category: string;
+  /** Operating-system plumbing; left out unless the request asks for it. */
+  system: boolean;
+  supervisor: "systemd" | "systemd-user" | "compose" | "container" | "process" | (string & {});
+  unit?: string;
+  origin?: string;
+  exe?: string;
+  image?: string;
+  compose_project?: string;
+  /**
+   * The name POST /api/cloud/adopt binds a record by, unique on its node: a
+   * user unit and a loose process carry their uid in front
+   * ("1000/sync.service", "0/croc"). Sent back unchanged, never shown.
+   * Without it a row cannot be registered.
+   */
+  local_name?: string;
+  health: ServiceHealth;
+  active?: string;
+  sub?: string;
+  result?: string;
+  /** Rounded to two digits by the agent. */
+  restarts?: number;
+  since?: string;
+  /** Processes of a loose process, or running containers of a service. */
+  count?: number;
+  /** Containers that exist; omitted when there is one. */
+  replicas?: number;
+  exit_code?: number;
+  enabled?: string;
+  /** "tcp/127.0.0.1:7001", "tcp/0.0.0.0:20000-20999", "tcp/[::]:22". */
+  ports: string[];
+  udp_high?: string[];
+  /** The port lists were cut by the agent. */
+  truncated?: boolean;
+  exposure: "public" | "private" | "local" | "none" | "unknown";
+  ownership: "observed" | "declared";
+  workload_id?: string;
+  observed_at: string;
+  expires_at?: string;
+  links: Array<{ rel: string; to: string }>;
+}
+
+/** How far one source of one node can be trusted right now. */
+export interface ServiceCoverage {
+  node_id: string;
+  node_name: string;
+  source: "units" | "containers";
+  /** "partial" is a fresh source whose list was cut short. */
+  status: "fresh" | "partial" | "stale" | "never";
+  observed_at?: string;
+  services: number;
+}
+
+/** Counts over the visible nodes. System parts are counted in `system` and nowhere else. */
+export interface ServiceTotals {
+  services: number;
+  running: number;
+  failed: number;
+  flapping: number;
+  stopped: number;
+  unknown: number;
+  /** Running outside any unit or container. */
+  loose: number;
+  system: number;
+}
+
+export interface ServiceReport {
+  services: FleetService[];
+  coverage: ServiceCoverage[];
+  totals: ServiceTotals;
 }
 
 export interface DiscoveredDNSCandidate {
