@@ -603,7 +603,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 
       <template #cell-ports="{ row }">
         <div v-if="view(row).ports.shown.length" class="space-y-0.5">
-          <p v-for="group in view(row).ports.shown" :key="group.reach" class="flex items-center gap-1.5 whitespace-nowrap" :data-reach="group.reach">
+          <p v-for="group in view(row).ports.shown" :key="group.reach" class="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap" :data-reach="group.reach">
             <component :is="REACH_ICON[group.reach]" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="font-mono text-xs tabular text-foreground">{{ group.ports.join(", ") }}</span>
             <span class="text-xs text-muted-foreground">{{ t(`fleet.services.ports.reach.${group.reach}`) }}</span>
