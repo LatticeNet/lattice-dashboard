@@ -80,12 +80,12 @@ test("categories with something broken come first, then the fullest", () => {
 
 test("a mark counts its machines together and says how many of them report", () => {
   const machines = servicesByMachine(report);
-  assert.deepEqual(servicesOf(["edge", "quiet", "old"], machines), { total: 9, failed: 2, machines: 3, reporting: 1, cut: 0, complete: false });
-  assert.deepEqual(servicesOf(["old"], machines), { total: 0, failed: 0, machines: 1, reporting: 0, cut: 0, complete: false }, "never reported is not zero services");
+  assert.deepEqual(servicesOf(["edge", "quiet", "old"], machines), { total: 9, failed: 2, machines: 3, reporting: 1, cut: 0, withheld: 0, complete: false });
+  assert.deepEqual(servicesOf(["old"], machines), { total: 0, failed: 0, machines: 1, reporting: 0, cut: 0, withheld: 0, complete: false }, "never reported is not zero services");
   assert.equal(servicesOf(["edge"], machines)!.complete, true);
   assert.equal(servicesOf(["not in the report"], machines), undefined);
   const cut = servicesByMachine({ services: [], coverage: [covered("a", "partial")] });
-  assert.deepEqual(servicesOf(["a"], cut), { total: 0, failed: 0, machines: 1, reporting: 1, cut: 1, complete: false });
+  assert.deepEqual(servicesOf(["a"], cut), { total: 0, failed: 0, machines: 1, reporting: 1, cut: 1, withheld: 0, complete: false });
 });
 
 test("the panel's totals follow the filters", () => {

@@ -16,6 +16,7 @@ import { api, type Node, type NodeEnvironmentAssessment } from "@/lib/api";
 import { formatBytes, formatRelativeTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { withholds } from "@/lib/nodeLevel";
 import MetricBar from "@/components/common/MetricBar.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,8 @@ const selectedInterval = ref<number>(
 );
 
 const assessment = computed<NodeEnvironmentAssessment | null>(
-  () => localAssessment.value ?? props.node.assessment ?? null,
+  // Judged from facts the machine withholds, a grade would call it healthy or broken without knowing.
+  () => (withholds(props.node, "host_facts") ? null : (localAssessment.value ?? props.node.assessment ?? null)),
 );
 
 const disks = computed(() => {

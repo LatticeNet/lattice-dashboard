@@ -54,6 +54,7 @@ import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue"
 import { useProof } from "@/composables/useProof";
 import DataState from "@/components/common/DataState.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
+import WithheldMark from "@/components/common/WithheldMark.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import SshGuardRetireDialog from "@/components/networking/SshGuardRetireDialog.vue";
 import ShellText from "@/components/common/ShellText.vue";
@@ -1792,6 +1793,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                 <span v-else-if="!canReadReality" class="text-muted-foreground" :title="$t('networking.sshGuard.table.noAccessTitle')">
                   {{ $t('networking.sshGuard.table.noAccess') }}
                 </span>
+                <WithheldMark v-else-if="evidence.get(state.nodeId)?.status === 'withheld'" />
                 <span v-else-if="evidence.get(state.nodeId)?.status === 'unknown'" class="text-muted-foreground" :title="$t('networking.sshGuard.table.noSnapshotTitle')">
                   {{ $t('networking.sshGuard.table.noSnapshot') }}
                 </span>
@@ -1823,6 +1825,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                 <span v-else-if="!canReadReality" class="text-muted-foreground" :title="$t('networking.sshGuard.table.noAccessTitle')">
                   {{ $t('networking.sshGuard.table.noAccess') }}
                 </span>
+                <WithheldMark v-else-if="evidence.get(state.nodeId)?.status === 'withheld'" />
                 <span v-else-if="evidence.get(state.nodeId)?.status === 'unknown'" class="text-muted-foreground" :title="$t('networking.sshGuard.table.noSnapshotTitle')">
                   {{ $t('networking.sshGuard.table.noSnapshot') }}
                 </span>
@@ -1873,6 +1876,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                     :title="$t('networking.sshGuard.table.staleTitle')"
                   >{{ $t('networking.sshGuard.table.stale') }}</span>
                 </template>
+                <WithheldMark v-else-if="evidence.get(state.nodeId)?.status === 'withheld'" />
                 <span v-else class="text-muted-foreground">{{ canReadReality ? $t('networking.sshGuard.table.noSnapshot') : $t('networking.sshGuard.table.noAccess') }}</span>
               </td>
 

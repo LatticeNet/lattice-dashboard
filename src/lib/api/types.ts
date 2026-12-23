@@ -1186,9 +1186,9 @@ export interface GuardNodeReality {
 export interface GuardRealitySummary {
   node_id: string;
   node_name?: string;
-  /** unknown (never reported) | fresh | stale */
-  snapshot_status: "unknown" | "fresh" | "stale" | string;
-  /** unknown | in_sync | drift */
+  /** unknown (never reported) | fresh | stale | withheld (the node does not report it by its own setting) */
+  snapshot_status: "unknown" | "fresh" | "stale" | "withheld" | string;
+  /** unknown | in_sync | drift | withheld */
   drift_state: string;
   managed: boolean;
   has_binding: boolean;

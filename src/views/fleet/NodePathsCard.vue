@@ -18,6 +18,7 @@ import { api, unwrap, type MonitorView, type MonitorWindow, type Node } from "@/
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useAuthStore } from "@/stores/auth";
 
+import { withholds, type LevelFields } from "@/lib/nodeLevel";
 import DataState from "@/components/common/DataState.vue";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -28,7 +29,7 @@ import type { PathItem } from "./pathsModel";
 import { usePathsCopy } from "./pathsCopy";
 import { usePathsData } from "./usePathsData";
 
-const props = defineProps<{ node: Pick<Node, "id" | "name">; nodes?: Node[] }>();
+const props = defineProps<{ node: Pick<Node, "id" | "name"> & LevelFields; nodes?: Node[] }>();
 
 const { t } = useI18n();
 const auth = useAuthStore();
@@ -76,6 +77,7 @@ const STEP = "text-xs font-medium text-muted-foreground";
       <CardDescription>{{ $t('fleet.monitoring.nodePaths.description', { window: windowLong(data.window.value) }) }}</CardDescription>
     </CardHeader>
     <CardContent class="space-y-4 text-sm">
+      <p v-if="withholds(node, 'monitors')" class="text-muted-foreground" data-withheld>{{ $t('orders.withheld.paths') }}</p>
       <DataState
         :loading="data.pathsQuery.loading.value"
         :error="data.pathsQuery.error.value ?? null"

@@ -173,6 +173,7 @@ const servicesNote = computed<string | undefined>(() => {
     case "ready":
     case "stale":
       if (!services.value) return t("fleet.map.card.servicesSilent");
+      if (services.value.coverage.withheld.length) return t("orders.withheld.services");
       // An empty list says "none" only when it is known to be whole; else the coverage line says why it is empty.
       return services.value.total === 0 && services.value.coverage.complete ? t("fleet.map.card.servicesNone") : undefined;
     default:
@@ -348,13 +349,14 @@ const rows = computed(() =>
         <p class="mt-0.5 text-muted-foreground">
           {{ operatorSet ? $t('fleet.map.card.operatorSet') : $t('fleet.map.card.approximate') }}<template v-if="down"> · <span class="text-destructive">{{ $t('fleet.map.cluster.down', { n: down }) }}</span></template>
         </p>
-        <p v-if="mode === 'pile' && pileServices" class="mt-0.5 text-muted-foreground">
+        <p v-if="mode === 'pile' && pileServices?.machines" class="mt-0.5 text-muted-foreground">
           {{ $t('fleet.map.card.pileServices', { n: pileServices.total }, pileServices.total) }}<template v-if="pileServices.failed"> · <span class="text-destructive">{{ $t('fleet.map.card.failed', { n: pileServices.failed }) }}</span></template>
         </p>
         <template v-if="mode === 'pile' && pileServices">
           <p v-if="!pileServices.complete" class="mt-0.5 text-warning-text">
             {{ $t('fleet.services.coverage.reporting', { reporting: pileServices.reporting, machines: pileServices.machines }) }}
           </p>
+          <p v-if="pileServices.withheld" class="mt-0.5 text-muted-foreground" data-withheld>{{ $t('orders.withheld.servicesFleet', { n: pileServices.withheld }, pileServices.withheld) }}</p>
           <p v-if="pileServices.cut" class="mt-0.5 text-warning-text">{{ $t('fleet.services.coverage.cut', { n: pileServices.cut }, pileServices.cut) }}</p>
           <p v-if="lastGood('services')" class="mt-0.5 text-warning-text">{{ $t('fleet.map.reads.of', { what: $t('fleet.map.card.services'), age: lastGood('services') }) }}</p>
         </template>

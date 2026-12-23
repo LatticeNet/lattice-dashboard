@@ -23,7 +23,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 import { DEFAULT_SYSTEM_RANGE, SYSTEM_RANGES, metricsBlock, spanParts } from "@/views/platform/systemModel";
 
-const props = defineProps<{ nodeId: string }>();
+const props = defineProps<{ nodeId: string; /** The machine withholds its load: what was kept before stays, and nothing new comes. */ withheld?: boolean }>();
 
 const { t } = useI18n();
 const range = ref<MetricsRange>(DEFAULT_SYSTEM_RANGE);
@@ -57,7 +57,7 @@ interface Panel {
   hint?: string;
 }
 
-const panels = computed<Panel[]>(() => [
+const everyPanel = computed<Panel[]>(() => [
   { key: "cpu", title: t("platform.system.nodeHistory.cpu"), unit: "percent", lines: [{ series: byName.value.get("cpu"), label: t("platform.system.nodeHistory.cpu") }] },
   { key: "mem", title: t("platform.system.nodeHistory.mem"), unit: "percent", lines: [{ series: byName.value.get("mem"), label: t("platform.system.nodeHistory.mem") }] },
   { key: "disk", title: t("platform.system.nodeHistory.disk"), unit: "percent", lines: [{ series: byName.value.get("disk"), label: t("platform.system.nodeHistory.disk") }] },
@@ -80,6 +80,9 @@ const panels = computed<Panel[]>(() => [
     hint: t("platform.system.nodeHistory.beatGapHint"),
   },
 ]);
+
+/** A machine that withholds its load keeps only the panels that hold something. */
+const panels = computed(() => (props.withheld ? everyPanel.value.filter((panel) => panel.lines.some((line) => line.series?.t.length)) : everyPanel.value));
 
 const stepLabel = computed(() => {
   if (!data.value) return "";
@@ -113,6 +116,7 @@ const stepLabel = computed(() => {
       <CardDescription>{{ $t('platform.system.nodeHistory.description') }}</CardDescription>
     </CardHeader>
     <CardContent>
+      <p v-if="withheld" class="mb-3 text-sm text-muted-foreground" data-withheld>{{ $t('orders.withheld.metrics') }}</p>
       <p v-if="disabled" class="text-sm text-muted-foreground">{{ $t(block === 'unavailable' ? 'platform.system.nodeHistory.unavailable' : 'platform.system.nodeHistory.disabled') }}</p>
       <DataState
         v-else

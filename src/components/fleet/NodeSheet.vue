@@ -56,6 +56,8 @@ import { proofReason } from "@/components/common/proofModel";
 import ObjectSheet from "@/components/common/ObjectSheet.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
+import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
+import { levelMark, unaccepted, withholds } from "@/lib/nodeLevel";
 import MachineLinkStepUpDialog from "@/components/fleet/MachineLinkStepUpDialog.vue";
 import NodeNetworkSummary from "@/components/fleet/NodeNetworkSummary.vue";
 import { Button } from "@/components/ui/button";
@@ -201,6 +203,8 @@ const VPN_CORE = "latticenet.vpn-core";
 const hasLines = computed(() => !!plugins.findPlugin(VPN_CORE));
 const linesTo = computed(() => ({ path: `/plugins/${VPN_CORE}/lines`, query: { view: "lines", q: node.value?.name ?? "" } }));
 
+/** What it says about itself, in a sentence under its state. */
+const mark = computed(() => levelMark(node.value));
 const orderBlock = useOrderBlock();
 const canTerminal = computed(() => auth.can("terminal:open") && !!node.value && isReporting(node.value) && !orderBlock.blockOf(node.value, "terminal"));
 const terminalReason = computed(() => {
@@ -242,11 +246,17 @@ const STATUS_TONE: Record<string, string> = {
           <StatusDot :status="statusInfo.health" />
           <span :class="['font-medium', STATUS_TONE[statusInfo.tone]]">{{ $t(statusInfo.labelKey) }}</span>
           <span v-if="sinceText && status !== 'online'" class="text-muted-foreground">{{ $t('fleet.nodes.sheet.for', { age: sinceText }) }}</span>
+          <NodeLevelLabel :node="node" />
           <span v-if="lastSeen" class="ms-auto font-mono text-xs text-muted-foreground" :title="lastSeen">
             {{ $t('fleet.nodes.sheet.lastReport', { when: formatRelativeTime(lastSeen) }) }}
           </span>
         </p>
         <p v-if="reason" class="text-muted-foreground">{{ reason }}</p>
+        <p v-if="node.agent_frozen" class="text-warning-text">{{ $t('orders.level.frozen.sentence') }}</p>
+        <p v-if="mark" class="text-muted-foreground" data-testid="node-sheet-level">{{ $t(`orders.level.${mark}.sentence`) }}</p>
+        <p v-if="unaccepted(node)" class="text-warning-text">
+          <RouterLink :to="{ name: 'node-detail', params: { id: node.id } }" class="underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{{ $t('orders.level.lessTitle') }}</RouterLink>
+        </p>
         <p v-if="unpaid && renewal?.kind === 'passed'" class="text-warning-text" data-testid="node-sheet-unpaid">
           {{ $t('fleet.nodes.sheet.likelyUnpaid', { date: renewal.date }) }}
         </p>
@@ -261,7 +271,7 @@ const STATUS_TONE: Record<string, string> = {
             {{ node.host_facts?.cpu_model || [node.host_facts?.platform || node.host_facts?.os, node.host_facts?.arch].filter(Boolean).join(" · ") || node.id }}
           </span>
           <span
-            v-if="node.assessment"
+            v-if="node.assessment && !withholds(node, 'host_facts')"
             class="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary tabular"
           >
             {{ node.assessment.grade }} · {{ node.assessment.score }}/100
@@ -289,7 +299,7 @@ const STATUS_TONE: Record<string, string> = {
       </div>
 
       <!-- What applies to it on the network (design 32 D4), below the lead. -->
-      <NodeNetworkSummary :node-id="node.id" />
+      <NodeNetworkSummary :node-id="node.id" :reality-withheld="withholds(node, 'guard_reality')" />
 
       <dl class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2.5">
         <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.sheet.tasks') }}</dt>

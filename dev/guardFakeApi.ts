@@ -27,8 +27,9 @@
  */
 import { toast } from "@/lib/toast";
 import { api as real } from "@/lib/api/index";
-import type { ApprovalView, Node, Principal, ServiceReport, TerminalSession } from "@/lib/api/index";
+import type { ApprovalView, Node, PathsResponse, Principal, ServiceReport, TerminalSession } from "@/lib/api/index";
 
+import { state } from "./fixtureState";
 import { api as frame } from "./frameFakeApi";
 import { api as services } from "./servicesFakeApi";
 import { FLAGS, ME, OLD_SERVER, ORDER_STEP_UP, TOTP_ENABLED, answer, fleetStopped, withLevel, withholds, type Workers } from "./guardServer";
@@ -51,6 +52,19 @@ function withKnock(approval: ApprovalView): ApprovalView {
   if (approval?.plugin !== "sshguard" || !approval.plan) return approval;
   const ports = OLD_SERVER ? "41011,42022,43033,44044" : "*****,*****,*****,*****";
   return { ...approval, plan: `${approval.plan}\n\n[openSSH]\n    sequence = ${ports}\n    seq_timeout = 15` };
+}
+
+// SSH Guard reads its snapshots past `api` (dev/fakeGuardReality.ts): one that is withheld has a status and no reading.
+for (const summary of state.summaries) {
+  if (!withholds(summary.node_id, "guard_reality")) continue;
+  Object.assign(summary, { snapshot_status: "withheld", drift_state: "withheld", collected_at: undefined, stale_after: undefined });
+  state.details.delete(summary.node_id);
+}
+
+/** A path from a machine that runs no checks measured nothing and says why. */
+async function listPaths(...args: unknown[]): Promise<PathsResponse> {
+  const got = (await base.monitors!.paths!(...args)) as PathsResponse;
+  return { ...got, paths: got.paths.map((path) => (withholds(path.source, "monitors") ? { ...path, state: "unknown", reason: "source_withheld", p50_ms: null, loss_pct: null } : path)) };
 }
 
 const workers: Workers = {
@@ -117,6 +131,7 @@ const overlay: Record<string, Namespace> = {
     acceptLevel: real.nodes.acceptLevel,
   },
   groups: { list: services.groups.list },
+  monitors: { paths: listPaths },
   cloud: services.cloud,
   sovereign: services.sovereign,
   services: {

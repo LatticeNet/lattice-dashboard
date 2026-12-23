@@ -95,6 +95,9 @@ import AttentionList, { type AttentionItem } from "@/components/common/Attention
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
+import WithheldMark from "@/components/common/WithheldMark.vue";
+import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
+import { withholds } from "@/lib/nodeLevel";
 import NodeCard from "@/components/common/NodeCard.vue";
 import FilterPanel from "@/components/common/FilterPanel.vue";
 import ListQueryBar from "@/components/common/ListQueryBar.vue";
@@ -545,6 +548,8 @@ interface MetricCell {
  */
 function metricCell(node: Node, value: number | undefined): MetricCell {
   switch (metricCellKind(node, value)) {
+    case "withheld":
+      return withheldCell();
     case "blank":
       return { text: "", stale: false };
     case "none":
@@ -553,6 +558,11 @@ function metricCell(node: Node, value: number | undefined): MetricCell {
       return { text: `${value}%`, stale: false };
   }
   return staleCell(node, `${value}%`);
+}
+
+/** Muted like a stale reading, and never an age: there is nothing to be old. */
+function withheldCell(): MetricCell {
+  return { text: t("orders.withheld.word"), title: t("orders.withheld.metrics"), stale: true };
 }
 
 function staleCell(node: Node, text: string): MetricCell {
@@ -570,6 +580,7 @@ function staleCell(node: Node, text: string): MetricCell {
  * received. The counter since boot rides in the title (design 32 R5).
  */
 function rateCell(node: Node, direction: "rx" | "tx"): MetricCell {
+  if (withholds(node, "metrics")) return withheldCell();
   const reading = networkReading(node);
   if (!reading) return { text: NO_VALUE, stale: false };
   const text = formatBytesPerSec(reading[direction]);
@@ -1090,13 +1101,15 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
               v-if="statusWord(row)"
               :class="cn('shrink-0 text-xs max-sm:sr-only', STATUS_TEXT[describeNodeStatus(row).tone])"
             >{{ statusWord(row) }}</span>
+            <NodeLevelLabel :node="row" class="max-sm:sr-only" />
           </span>
         </template>
         <template #cell-owner="{ row }">
           <span class="text-xs text-muted-foreground">{{ nodeOwner(row) }}</span>
         </template>
         <template #cell-address="{ row }">
-          <span class="font-mono text-xs">{{ row.public_ip || '' }}</span>
+          <WithheldMark v-if="withholds(row, 'addresses')" class="text-xs" />
+          <span v-else class="font-mono text-xs">{{ row.public_ip || '' }}</span>
         </template>
         <template #cell-agent="{ row }">
           <!-- "0.3.10-alpha.7" broke at its hyphen and doubled the row. -->
@@ -1145,6 +1158,7 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
               :class="cn('ml-1 text-[10px]', (ratioPercent(row.metrics.memory_used, row.metrics.memory_total) ?? 0) >= 85 ? 'text-warning-text' : 'text-muted-foreground')"
             >{{ ratioPercent(row.metrics.memory_used, row.metrics.memory_total) ?? 0 }}%</span>
           </span>
+          <WithheldMark v-else-if="withholds(row, 'metrics')" class="text-xs" />
           <span v-else class="font-mono text-xs text-muted-foreground">{{ NO_VALUE }}</span>
         </template>
         <template #cell-swap="{ row }">
@@ -1158,6 +1172,7 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
             </template>
             <span v-else class="text-muted-foreground">{{ formatBytes(nodeSwapTotal(row)) }}</span>
           </span>
+          <WithheldMark v-else-if="withholds(row, 'metrics')" class="text-xs" />
           <span v-else class="font-mono text-xs text-muted-foreground/60">0</span>
         </template>
         <template #cell-disk="{ row }">
@@ -1176,6 +1191,7 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
                 class="ml-1 rounded border border-primary/30 bg-primary/10 px-1 py-px text-[10px] font-sans text-primary"
               >+{{ d.extraCount }}</span>
             </span>
+            <WithheldMark v-else-if="withholds(row, 'metrics')" class="text-xs" />
             <span v-else class="font-mono text-xs text-muted-foreground">{{ NO_VALUE }}</span>
           </template>
         </template>
@@ -1186,7 +1202,8 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
           <span class="block max-w-64 truncate text-xs text-muted-foreground" :title="(row.tags ?? []).join(', ')">{{ (row.tags ?? []).join(', ') }}</span>
         </template>
         <template #cell-hostname="{ row }">
-          <span class="font-mono text-xs">{{ row.host_facts?.hostname || '' }}</span>
+          <WithheldMark v-if="withholds(row, 'hostname') || withholds(row, 'host_facts')" class="text-xs" />
+          <span v-else class="font-mono text-xs">{{ row.host_facts?.hostname || '' }}</span>
         </template>
         <template #cell-role="{ row }">
           <span class="text-xs">{{ row.role || '' }}</span>

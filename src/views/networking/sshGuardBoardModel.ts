@@ -287,7 +287,8 @@ export function describeSshdNow(ports: number[] | undefined, legacyPort = 22): S
 
 export interface RealityEvidence {
   /** unknown (never reported) | fresh | stale, from the server, never derived here. */
-  status: "unknown" | "fresh" | "stale" | string;
+  /** "withheld": the machine does not report its firewall and ports by its own setting, and nothing older is shown for it. */
+  status: "unknown" | "fresh" | "stale" | "withheld" | string;
   /** When the agent collected the snapshot. Absent until it has reported. */
   collectedAt?: string;
   /** When the snapshot stopped counting as fresh, from the server. */
@@ -314,6 +315,7 @@ export function foldReality(
   details: ReadonlyMap<string, GuardNodeReality>,
 ): RealityEvidence {
   const summary = summaries.get(nodeId);
+  if (summary?.snapshot_status === "withheld") return { status: "withheld" };
   const detail = details.get(nodeId);
   const out: RealityEvidence = { status: summary?.snapshot_status ?? "unknown" };
   if (summary?.collected_at) out.collectedAt = summary.collected_at;

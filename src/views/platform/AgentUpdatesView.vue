@@ -49,6 +49,7 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useLayer } from "@/composables/useLayer";
 import { usePlanDigest } from "@/composables/usePlanDigest";
 import { useProof } from "@/composables/useProof";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useRouteOpen } from "@/composables/useRouteOpen";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
@@ -821,6 +822,10 @@ function policyText(policy: AgentUpdatePolicy): string {
   return policy.auto_plan ? t("platform.agentUpdates.autoPlan") : t("platform.agentUpdates.manual");
 }
 
+const orderBlock = useOrderBlock();
+/** Why a machine would not take an update it is sent, or "". */
+const refusedBy = (nodeId: string): string => orderBlock.refusedByMachine(nodes.value.find((node) => node.id === nodeId));
+
 function menuFor(row: FleetRow): RowMenuItem[] {
   if (!row.policy) {
     return [
@@ -837,7 +842,7 @@ function menuFor(row: FleetRow): RowMenuItem[] {
   }
   const policy = row.policy;
   return [
-    { key: "plan", label: t("platform.agentUpdates.plan"), icon: Play, hidden: !canPlan.value, disabled: planning.value === row.nodeId, run: () => void runPlan(row.nodeId, false) },
+    { key: "plan", label: t("platform.agentUpdates.plan"), icon: Play, hidden: !canPlan.value, disabled: planning.value === row.nodeId || !!refusedBy(row.nodeId), reason: refusedBy(row.nodeId) || undefined, run: () => void runPlan(row.nodeId, false) },
     { key: "edit", label: t("common.actions.edit"), icon: Pencil, hidden: !canAdmin.value, run: () => openEdit(policy) },
     { key: "delete", label: t("platform.agentUpdatesPage.deletePolicy"), icon: Trash2, danger: true, hidden: !canAdmin.value, run: () => (deleteTarget.value = policy) },
   ];
@@ -855,7 +860,11 @@ const sheetState = computed(() => {
 /* Plan behind nodes: one plan per behind node, after a confirm        */
 /* ------------------------------------------------------------------ */
 
-const bulk = computed(() => bulkPlan(fleetRows.value, latest.value));
+/** Machines that take no orders by their own setting are left out and named, not planned for. */
+const bulk = computed(() => {
+  const all = bulkPlan(fleetRows.value, latest.value);
+  return { ...all, plan: all.plan.filter((row) => !refusedBy(row.nodeId)), refused: all.plan.filter((row) => refusedBy(row.nodeId)) };
+});
 
 /**
  * Why the head button cannot plan, naming the read that failed. While any of
@@ -905,6 +914,7 @@ const bulkLines = computed(() =>
 const bulkSkipped = computed(() =>
   bulk.value.skipped.map((row) => t("platform.agentUpdatesPage.bulk.skipped", { node: rowName(row.nodeId), from: normalizeAgentVersion(row.version) })),
 );
+const bulkRefused = computed(() => bulk.value.refused.map((row) => ({ id: row.nodeId, name: rowName(row.nodeId), why: refusedBy(row.nodeId) })));
 
 /**
  * Files the plans one node at a time and reports each: a node already at its
@@ -1305,7 +1315,8 @@ const deleteImpact = computed(() => {
       </div>
       <template v-if="openRow" #actions>
         <template v-if="openRow.policy">
-          <Button v-if="canPlan" variant="outline" size="sm" type="button" :disabled="planning === openRow.nodeId" @click="runPlan(openRow.nodeId, false)">
+          <p v-if="canPlan && refusedBy(openRow.nodeId)" class="me-auto text-xs text-muted-foreground">{{ refusedBy(openRow.nodeId) }}</p>
+          <Button v-if="canPlan" variant="outline" size="sm" type="button" :disabled="planning === openRow.nodeId || !!refusedBy(openRow.nodeId)" @click="runPlan(openRow.nodeId, false)">
             <RefreshCw v-if="planning === openRow.nodeId" class="animate-spin" aria-hidden="true" />
             <Play v-else aria-hidden="true" />
             {{ $t('platform.agentUpdates.plan') }}
@@ -1348,6 +1359,9 @@ const deleteImpact = computed(() => {
             <li v-for="line in bulkSkipped" :key="line">{{ line }}</li>
           </ul>
         </div>
+        <ul v-if="bulkRefused.length" class="space-y-0.5 text-xs text-muted-foreground" data-testid="bulk-refused">
+          <li v-for="row in bulkRefused" :key="row.id"><span class="font-mono text-foreground">{{ row.name }}</span> · {{ row.why }}</li>
+        </ul>
       </div>
     </ConfirmDialog>
 

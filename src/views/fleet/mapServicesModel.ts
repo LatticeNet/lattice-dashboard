@@ -117,16 +117,22 @@ export interface ServiceCount {
   reporting: number;
   /** Machines that sent a list cut short. */
   cut: number;
+  /** Machines that do not report their services by their own setting; in no other count here. */
+  withheld: number;
   /** False when a machine is quiet or its list was cut short: there may be more, or less. */
   complete: boolean;
 }
 
 /** The services of a mark's machines together, for its spoken label, or undefined when the report knows none of them. */
 export function servicesOf(ids: readonly string[], byMachine: ReadonlyMap<string, MachineServices>): ServiceCount | undefined {
-  const sum: ServiceCount = { total: 0, failed: 0, machines: 0, reporting: 0, cut: 0, complete: true };
+  const sum: ServiceCount = { total: 0, failed: 0, machines: 0, reporting: 0, cut: 0, withheld: 0, complete: true };
   for (const id of ids) {
     const machine = byMachine.get(id);
     if (!machine) continue;
+    if (machine.coverage.withheld.length) {
+      sum.withheld += 1;
+      continue;
+    }
     sum.total += machine.total;
     sum.failed += machine.failed;
     sum.machines += 1;
@@ -134,7 +140,7 @@ export function servicesOf(ids: readonly string[], byMachine: ReadonlyMap<string
     sum.cut += machine.coverage.cut.length;
     sum.complete &&= machine.coverage.complete;
   }
-  return sum.machines > 0 ? sum : undefined;
+  return sum.machines + sum.withheld > 0 ? sum : undefined;
 }
 
 /** Fleet totals for the panel, over the machines the filters leave. */

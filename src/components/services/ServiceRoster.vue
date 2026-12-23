@@ -28,7 +28,7 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
-import { BookmarkPlus, CircleHelp, CircleX, Globe, LoaderCircle, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
+import { EyeOff, BookmarkPlus, CircleHelp, CircleX, Globe, LoaderCircle, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
 
 import { api, type FleetService, type GroupView, type Incident, type Node, type ServiceHealth } from "@/lib/api";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
@@ -566,6 +566,8 @@ async function confirmRegister(): Promise<void> {
 
 /** No machine in view has ever sent a list: an empty table then means "not told", not "nothing runs". */
 const neverReported = computed(() => coverage.value.machines > 0 && coverage.value.silent.length === coverage.value.machines);
+/** Every machine in view keeps its services to itself: the empty table says that, not "none". */
+const allWithheld = computed(() => coverage.value.machines === 0 && coverage.value.withheld.length > 0);
 const hiddenSystem = computed(() => (system.value === "hidden" ? (totals.value?.system ?? 0) : 0));
 const hasData = computed(() => report.data.value !== undefined);
 const noMatchText = computed(() => {
@@ -773,6 +775,12 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           :icon="Server"
           :title="fleet ? t('fleet.services.empty.neverFleetTitle') : t('fleet.services.empty.neverNodeTitle')"
           :description="t('fleet.services.empty.never', { version: SERVICE_AGENT_FLOOR })"
+        />
+        <EmptyState
+          v-else-if="allWithheld"
+          :icon="EyeOff"
+          :title="t('orders.withheld.servicesTitle')"
+          :description="fleet ? t('orders.withheld.servicesFleet', { n: coverage.withheld.length }, coverage.withheld.length) : t('orders.withheld.services')"
         />
         <EmptyState v-else :icon="Server" :title="t('fleet.services.empty.noneTitle')" :description="hiddenSystem ? t('fleet.services.empty.noneSystem', { n: formatCount(hiddenSystem) }) : t('fleet.services.empty.none')">
           <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="readSystem">

@@ -99,6 +99,10 @@ import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue"
 import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
 import SettingsSection from "@/components/fleet/SettingsSection.vue";
+import NodeLevelNotice from "@/components/fleet/NodeLevelNotice.vue";
+import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
+import WithheldMark from "@/components/common/WithheldMark.vue";
+import { withholds } from "@/lib/nodeLevel";
 import OrderStopPanel from "@/components/security/OrderStopPanel.vue";
 import AgentLoopPanel from "@/components/fleet/AgentLoopPanel.vue";
 import DataState from "@/components/common/DataState.vue";
@@ -584,6 +588,8 @@ const statusBadge = computed(() => ({
   label: t(statusInfo.value.labelKey),
 }));
 
+/** Why an update cannot be planned for it: the machine itself takes no orders. The stop switches are no reason, a plan waits for them. */
+const updateRefused = computed(() => orderBlock.refusedByMachine(node.value));
 /** Orders to the machine: whether something keeps them from it, and the switch of its own. */
 const orderBlock = useOrderBlock();
 const stops = useOrderStopsStore();
@@ -625,10 +631,12 @@ const statusReason = computed(() => {
 const metricSample = computed(() => metricFreshness(node.value ?? {}, hasMetricSample(node.value?.metrics)));
 const metricsAreLive = computed(() => metricSample.value === "live");
 const noSample = computed(() => metricSample.value === "none");
+const metricsWithheld = computed(() => withholds(node.value, "metrics"));
 const statusCardTitle = computed(() =>
-  metricsAreLive.value ? t("fleet.nodes.detail.liveStatus") : t("fleet.nodes.detail.lastKnownStatus"),
+  metricsAreLive.value || metricsWithheld.value ? t("fleet.nodes.detail.liveStatus") : t("fleet.nodes.detail.lastKnownStatus"),
 );
 const statusCardDesc = computed(() => {
+  if (metricsWithheld.value) return t("orders.withheld.metrics");
   if (metricsAreLive.value) return t("fleet.nodes.detail.liveStatusDesc");
   if (noSample.value) return t("fleet.nodes.detail.noStatusDesc");
   return t("fleet.nodes.detail.lastKnownStatusDesc", {
@@ -1629,6 +1637,7 @@ async function saveDebug(): Promise<void> {
     <div class="sticky top-0 z-20 flex min-w-0 items-center gap-2.5 border-b border-border bg-background px-4 py-2.5 sm:px-6">
       <StatusDot :status="statusInfo.health" />
       <h1 class="min-w-0 truncate text-lg font-semibold tracking-tight" :title="node.name || node.id">{{ node.name || node.id }}</h1>
+      <NodeLevelLabel :node="node" />
       <span :class="cn('shrink-0 text-sm', statusBadge.variant === 'destructive' ? 'text-destructive' : statusBadge.variant === 'warning' ? 'text-warning-text' : 'text-muted-foreground')">
         {{ statusBadge.label }}
       </span>
@@ -1691,6 +1700,7 @@ async function saveDebug(): Promise<void> {
             {{ $t('orders.stop.nodeNotice') }}
             <RouterLink :to="{ hash: '#node-orders' }" class="text-foreground underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{{ $t('orders.stop.bannerLink') }}</RouterLink>
           </p>
+          <NodeLevelNotice :key="node.id" :node="node" :can-admin="canAdminNodes" @changed="nodesQuery.refresh" />
           <p v-if="node.comment" class="flex items-start gap-2 rounded-md bg-muted/30 p-2.5 text-sm text-muted-foreground">
             <ScrollText class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span class="whitespace-pre-wrap">{{ node.comment }}</span>
@@ -1810,7 +1820,7 @@ async function saveDebug(): Promise<void> {
                 </CardTitle>
                 <CardDescription>{{ statusCardDesc }}</CardDescription>
               </CardHeader>
-              <CardContent class="space-y-5">
+              <CardContent v-if="!metricsWithheld" class="space-y-5">
                 <div class="space-y-2.5">
                   <MetricBar
                     :label="$t('fleet.nodes.metric.cpu')"
@@ -1913,7 +1923,7 @@ async function saveDebug(): Promise<void> {
             <NodePostureCard :node="node" :can-admin="canAdminNodes" @refreshed="nodesQuery.refresh" />
 
             <!-- Whether now is normal: what its beats carried over days and months. -->
-            <NodeHistoryCard :node-id="node.id" />
+            <NodeHistoryCard :node-id="node.id" :withheld="metricsWithheld" />
 
             <!-- Is the agent doing its work, or only beating (node-agent 0.3.10+). -->
             <AgentLoopPanel :health="node.loop_health" :now="loopNow.getTime()" />
@@ -1931,10 +1941,18 @@ async function saveDebug(): Promise<void> {
                 <CardDescription>{{ $t('fleet.nodes.detail.hostFactsDesc') }}</CardDescription>
               </CardHeader>
               <CardContent>
-                <dl v-if="node.host_facts" class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                <div v-if="withholds(node, 'host_facts')" class="space-y-3" data-withheld>
+                  <p class="text-sm text-muted-foreground">{{ $t('orders.withheld.hostFacts') }}</p>
+                  <dl v-if="node.host_facts?.os">
+                    <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factOs') }}</dt>
+                    <dd class="mt-0.5 text-sm">{{ node.host_facts.os }}</dd>
+                  </dl>
+                </div>
+                <dl v-else-if="node.host_facts" class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                   <div>
                     <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factHostname') }}</dt>
-                    <dd class="mt-0.5 truncate font-mono text-sm" :title="node.host_facts.hostname || $t('fleet.nodes.detail.notReported')">{{ node.host_facts.hostname || $t('fleet.nodes.detail.notReported') }}</dd>
+                    <dd v-if="withholds(node, 'hostname')" class="mt-0.5 text-sm"><WithheldMark /></dd>
+                    <dd v-else class="mt-0.5 truncate font-mono text-sm" :title="node.host_facts.hostname || $t('fleet.nodes.detail.notReported')">{{ node.host_facts.hostname || $t('fleet.nodes.detail.notReported') }}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factOs') }}</dt>
@@ -1999,7 +2017,8 @@ async function saveDebug(): Promise<void> {
                 <CardDescription>{{ $t('fleet.nodes.detail.addressesDesc') }}</CardDescription>
               </CardHeader>
               <CardContent>
-                <div class="grid grid-cols-1 gap-3">
+                <p v-if="withholds(node, 'addresses')" class="text-sm text-muted-foreground" data-withheld>{{ $t('orders.withheld.addresses') }}</p>
+                <div v-else class="grid grid-cols-1 gap-3">
                   <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
                     <div class="min-w-0">
                       <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.publicIp') }}</p>
@@ -2647,7 +2666,8 @@ async function saveDebug(): Promise<void> {
               <RefreshCw v-if="savingUpdatePolicy" class="size-3.5 animate-spin" aria-hidden="true" />
               {{ $t('common.actions.save') }}
             </Button>
-            <Button v-if="canPlanUpdates" variant="outline" size="sm" :disabled="planningUpdate" @click="planUpdate()">
+            <span v-if="canPlanUpdates && updateRefused" id="update-refused" class="text-xs text-muted-foreground">{{ updateRefused }}</span>
+            <Button v-if="canPlanUpdates" variant="outline" size="sm" :disabled="planningUpdate || !!updateRefused" :aria-describedby="updateRefused ? 'update-refused' : undefined" @click="planUpdate()">
               <RefreshCw :class="cn('size-4', planningUpdate && 'animate-spin')" aria-hidden="true" />
               {{ $t('fleet.nodes.detail.planUpdate') }}
             </Button>
