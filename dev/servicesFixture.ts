@@ -132,12 +132,12 @@ function servicesOf(machine: string): Draft[] {
       nezha(),
       known("sing-box.service", "sing-box", "sing-box", "proxy", { ports: ["tcp/0.0.0.0:443", "udp/0.0.0.0:443", "tcp/127.0.0.1:9090"], since: ago((3 + n) * DAY) }),
       ...(n % 2 === 1 ? [known("dnsproxy.service", "DNS proxy", "dnsproxy", "dns", { ports: ["udp/0.0.0.0:53", "tcp/0.0.0.0:53", "tcp/0.0.0.0:853", "tcp/127.0.0.1:6060"], since: ago(12 * DAY) })] : []),
-      ...(n % 3 === 0 ? [known("nginx.service", "nginx", "nginx", "web", { origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443", "tcp/[::]:80", "tcp/[::]:443"], since: ago(30 * DAY), workload_id: n === 6 ? "wl_new_front" : undefined })] : []),
+      ...(n % 3 === 0 ? [known("nginx.service", "nginx", "nginx", "web", { origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443", "tcp/[::]:80", "tcp/[::]:443"], since: ago(30 * DAY) })] : []),
       ...(n === 3
         ? [
             // A one-shot unit that failed: no process, and nothing restarts it.
             known("certbot-renew.service", "Certbot renewal", "certbot", "web", { origin: "package", health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY), enabled: "static", exe: "certbot" }),
-            { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: ["tcp/0.0.0.0:8000"], since: ago(96 * DAY), local_name: "0/python3" },
+            { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: ["tcp/0.0.0.0:8000", "udp/0.0.0.0:47123"], since: ago(96 * DAY), local_name: "0/python3" },
           ]
         : []),
       ...(n === 7 || n === 9 ? [known("knockd.service", "Port knocking", "knockd", "security", { health: "stopped", active: "inactive", sub: "dead", enabled: "disabled" })] : []),
@@ -175,7 +175,7 @@ function servicesOf(machine: string): Draft[] {
       ...base,
       nezha(),
       known("docker.service", "Docker", "docker", "containers", { origin: "package", since: ago(40 * DAY) }),
-      compose("shop", "web", n === 6 ? `sha256:${"4f".repeat(32)}` : "ghcr.io/example/shop-web:2026.12.3", { ports: ["tcp/0.0.0.0:8080"] }),
+      compose("shop", "web", n === 6 ? `sha256:${"4f".repeat(32)}` : "ghcr.io/example/shop-web:2026.12.3", { ports: n === 1 ? ["tcp/0.0.0.0:8080", "tcp/0.0.0.0:18090"] : ["tcp/0.0.0.0:8080"] }),
       compose("shop", "db", "postgres:16", { title: "PostgreSQL", kind: "postgres", category: "database", ports: ["tcp/127.0.0.1:5432"] }),
       ...(n === 2
         ? [
@@ -241,7 +241,7 @@ function servicesOf(machine: string): Draft[] {
       },
     ];
   }
-  if (machine === "build-2") return [...base, unit("gitea-runner.service", { since: ago(11 * DAY) })];
+  if (machine === "build-2") return [...base, unit("gitea-runner.service", { since: ago(2 * MINUTE) })];
   if (machine === "monitor-1") {
     return [
       ...base,

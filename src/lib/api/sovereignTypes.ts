@@ -154,13 +154,15 @@ export interface ServiceSnapshot {
 export interface ServiceProposal extends ServiceSnapshot {
   /** Fields that cannot be seen now, because the service does not run: they keep the value signed before. */
   carried_over?: (ServiceField | (string & {}))[];
-  /** The signature that is there now. */
-  replaces?: { state: "declared" | "retired"; version: number };
+  /** Listeners that only the latest report has. They are not stored: `listen` has what two reports in a row have, or what is carried over. */
+  seen_once?: string[];
+  /** The signature that is there now. Its revision never repeats for a service, also after the signature was removed. */
+  replaces?: { state: "declared" | "retired"; revision: number };
 }
 
 /**
- * Why a service cannot be compared or signed. Of these, `packaged_job` and
- * `not_found` only stand in the way of a signature. "withheld" is the
+ * Why a service cannot be compared or signed. Of these, `packaged_job`,
+ * `not_found` and `starting` only stand in the way of a signature. "withheld" is the
  * console's own (withWithheld): the server says it in the coverage.
  */
 export type ServiceReason =
@@ -172,6 +174,8 @@ export type ServiceReason =
   | "not_listed_now"
   | "no_units_listed"
   | "image_by_id"
+  | "session_ended"
+  | "starting"
   | "packaged_job"
   | "not_found"
   | "withheld";
@@ -209,13 +213,14 @@ export interface ServiceBaseline {
   left_out?: { id: string; reason: ServiceReason | (string & {}) }[];
 }
 
-/** An old workload record that has not become a signature yet. */
+/** An old workload record that no operator has decided on. Signing or retiring its service, or removing the signature, takes it off the list for good. */
 export interface PendingWorkload {
-  workload_id: string;
-  node_id: string;
+  record_id: string;
   name: string;
-  service_unit_name: string;
-  reason: string;
+  node_id: string;
+  /** Only when exactly one service matches. */
+  service_id?: string;
+  reason: "needs_signature" | "not_running" | "no_match" | (string & {});
 }
 
 /** One service on one node, as GET /api/services reports it (design 35, slice S1). */

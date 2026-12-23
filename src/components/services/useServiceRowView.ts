@@ -115,7 +115,7 @@ export function useServiceRowView(options: {
   /** The state in words: what an operator would say, with the number that matters. */
   function stateLines(row: FleetService): StateLines {
     if (row.balance_reason === "withheld") return { primary: t("orders.withheld.word"), secondary: "", ink: TONE_INK.muted, short: false };
-    if (row.balance_reason === "not_listed_now") return { primary: t("fleet.services.signing.line.idle"), secondary: "", ink: TONE_INK.muted, short: false };
+    if (row.balance_reason === "not_listed_now" || row.balance_reason === "session_ended") return { primary: t("fleet.services.signing.line.idle"), secondary: "", ink: TONE_INK.muted, short: false };
     const state = serviceState(row);
     const replicas = state.replicas ? t("fleet.services.state.replicas", { running: state.replicas.running, total: state.replicas.total }) : "";
     const why = failureWords(state);

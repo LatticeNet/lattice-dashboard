@@ -73,6 +73,7 @@ import {
 import ServiceBaselineDialog from "./ServiceBaselineDialog.vue";
 import ServiceBulkSignDialog from "./ServiceBulkSignDialog.vue";
 import ServiceCoverageLine from "./ServiceCoverageLine.vue";
+import ServiceOldRecords from "./ServiceOldRecords.vue";
 import ServiceReviewDialog from "./ServiceReviewDialog.vue";
 import ServiceSignedLine from "./ServiceSignedLine.vue";
 import ServiceStateCell from "./ServiceStateCell.vue";
@@ -618,6 +619,12 @@ function openBulk(): void {
   bulkRows.value = selectedIds().flatMap((id) => byId.get(id) ?? []);
   if (bulkRows.value.length) bulkOpen.value = true;
 }
+/** The services of the old records that can be signed, in the same dialog as a selection. */
+function openOldRecords(records: FleetService[]): void {
+  rememberOpener();
+  bulkRows.value = records.slice(0, MAX_SIGNED);
+  bulkOpen.value = true;
+}
 function keepFirst(): void {
   selected.value = new Set(selectedIds().slice(0, MAX_SIGNED));
 }
@@ -735,6 +742,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             {{ t("fleet.services.unmanaged", { n: formatCount(unmanaged) }) }}
           </p>
         </div>
+        <ServiceOldRecords v-if="signatures" :report="signatures" :may-sign="maySign" :fleet="fleet" @sign="openOldRecords" />
         <ServiceSignedLine
           v-if="signatures && ((showHead && everReported) || ownBaseline?.signed_at)"
           :totals="signatures.totals"

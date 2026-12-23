@@ -3,7 +3,8 @@
  * Every value a signature covers, nothing folded and nothing left out: a field
  * without a value says "none", and each port stands with the exact address it
  * is bound to. A value that a signature takes over from the last one, because
- * the service does not run, says so. `known` is for a service without a current
+ * the service does not run, says so, and so does a port that only one report
+ * had, which is not signed. `known` is for a service without a current
  * report: only some of its values are sent then, so the rest is not called
  * "none".
  */
@@ -28,6 +29,7 @@ const words = useSigningWords();
 
 const lines = computed(() => (props.snapshot.listen ? listenLines(props.snapshot.listen) : undefined));
 const fields = computed(() => VALUE_FIELDS.filter((field) => !props.known || props.snapshot[field]).map((field) => ({ field, text: words.value(field, props.snapshot[field] ?? "") })));
+const seenOnce = computed(() => listenLines(props.snapshot.seen_once ?? []));
 const isCarried = (field: string): boolean => !!props.snapshot.carried_over?.includes(field);
 const MONO: ReadonlySet<string> = new Set(["image", "exe"]);
 </script>
@@ -49,6 +51,9 @@ const MONO: ReadonlySet<string> = new Set(["image", "exe"]);
         </div>
         <span v-else>{{ t("fleet.services.signing.dialog.portsNone") }}</span>
         <p v-if="isCarried('listen')" class="text-xs text-muted-foreground" data-carried="listen">{{ t("fleet.services.signing.values.carried") }}</p>
+        <div v-if="seenOnce.length" class="mt-1 max-h-32 overflow-y-auto text-muted-foreground" data-seen-once>
+          <p v-for="line in seenOnce" :key="line.address" class="tabular [overflow-wrap:anywhere]">{{ words.listener(line) }}: {{ t("fleet.services.signing.values.seenOnce") }}</p>
+        </div>
       </dd>
     </template>
     <template v-for="entry in fields" :key="entry.field">

@@ -11,9 +11,6 @@ import { useAuthStore } from "@/stores/auth";
 import { VALUE_FIELDS, changesOf, firstListeners, knownReason, knownRefusal, portsMinus, serviceIdentity, type ListenLine, type ServiceChange } from "./serviceBalanceModel";
 import { knownSupervisor, type PortReach } from "./serviceRosterModel";
 
-/** Who signs what the server took over from the old workload records. */
-const TAKEN_OVER = "migration";
-
 export function useSigningWords() {
   const { t, te, locale } = useI18n();
   const auth = useAuthStore();
@@ -97,11 +94,18 @@ export function useSigningWords() {
     return kept.length ? t("fleet.services.signing.values.carriedFields", { fields: kept.map(field).join(t("fleet.services.listJoin")) }) : "";
   }
 
+  /** Ports that only the latest report has, which no signature stores yet. */
+  function seenOnce({ seen_once: ports = [] }: ServiceProposal, limit = 4): string {
+    const { lines, more } = firstListeners(ports, limit);
+    if (!lines.length) return "";
+    const at = lines.map(listener).join(t("fleet.services.listJoin"));
+    return t("fleet.services.signing.values.seenOnceLine", { at: more > 0 ? t("fleet.services.signing.values.morePorts", { text: at, n: formatCount(more) }, more) : at });
+  }
+
   /** Who signed or retired it, and when. */
   function signature(declaration: ServiceDeclaration): string {
     const { state, signed_by: who } = declaration;
     const date = day(declaration.signed_at);
-    if (state !== "retired" && who === TAKEN_OVER) return t("fleet.services.signing.by.signedRecord", { date });
     const verb = state === "retired" ? "retired" : "signed";
     return isMe(who) ? t(`fleet.services.signing.by.${verb}You`, { date }) : t(`fleet.services.signing.by.${verb}`, { who, date });
   }
@@ -112,6 +116,13 @@ export function useSigningWords() {
   function because(code: string): string {
     const known = knownReason(code);
     return known ? t(`fleet.services.signing.reason.${known}`) : code;
+  }
+
+  /** Why an old workload record waits, as the second half of a sentence. */
+  function recordReason(reason: string): string {
+    const known = `fleet.services.signing.records.pending.${reason}`;
+    if (te(known)) return t(known);
+    return reason === "gone" ? because("not_found") : because(reason);
   }
 
   /** Why nobody can say whether a signed service still runs as signed; undefined for one that was compared. */
@@ -150,7 +161,7 @@ export function useSigningWords() {
   /** The same with the machine, for a control in a list of several machines. */
   const nameOnMachine = (row: FleetService): string => t("fleet.services.nameWithUser", { name: serviceName(row), user: row.node_name || row.node_id });
 
-  return { because, carried, change, day, differences, failed, field, isMe, listener, nameOnMachine, notKnown, reason, refusal, serviceName, signature, value, values };
+  return { because, carried, change, day, differences, failed, field, isMe, listener, nameOnMachine, notKnown, reason, recordReason, refusal, seenOnce, serviceName, signature, value, values };
 }
 
 export type SigningWords = ReturnType<typeof useSigningWords>;

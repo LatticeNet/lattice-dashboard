@@ -31,6 +31,7 @@
  *
  *   ?server=old             a server from before signing: the old list, query and Home card, and no word about signatures
  *   ?signed=mix|none|all    every balance (default), nothing signed, or everything signed and as it was
+ *   ?records=none           without the old records above the list
  *   ?sign=conflict          the service changes just before it is signed: 409, new values in the dialog
  *   ?sign=moved             someone else retires it just before: 409, and signing takes that back
  *   ?sign=partial           select several and sign: some are refused, each by name

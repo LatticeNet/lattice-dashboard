@@ -37,6 +37,7 @@ const now = computed(() => props.newer ?? props.row.proposed);
 const signed = computed(() => (now.value ? signatureChanges(props.row, now.value) : []));
 const since = computed(() => (props.newer && props.row.proposed ? differencesOf(props.row.proposed, props.newer) : []));
 const moved = computed(() => !!props.newer && signatureMoved(props.row, props.newer));
+const seenOnce = computed(() => (now.value ? words.seenOnce(now.value) : ""));
 const carried = computed(() => (now.value ? words.carried(now.value) : ""));
 const changes = computed(() => words.differences(props.newer ? since.value : signed.value));
 </script>
@@ -54,6 +55,7 @@ const changes = computed(() => words.differences(props.newer ? since.value : sig
       <p v-if="changes" class="text-xs text-warning-text [overflow-wrap:anywhere]">{{ t("fleet.services.signing.line.drifted", { change: changes }) }}</p>
       <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ newer ? t("fleet.services.signing.bulk.newValues", { values: words.values(now) }) : words.values(now) }}</p>
       <p v-if="carried" class="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="service-sign-carried">{{ carried }}</p>
+      <p v-if="seenOnce" class="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="service-sign-seen-once">{{ seenOnce }}</p>
       <button
         type="button"
         class="inline-flex min-h-6 items-center gap-1 rounded-sm text-xs text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"

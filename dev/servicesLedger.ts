@@ -50,7 +50,7 @@ export function signAs(actor: string): void {
 
 const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
-type Signed = ServiceDeclaration & { snapshot: ServiceSnapshot };
+type Signed = ServiceDeclaration & { snapshot: ServiceSnapshot; revision: number };
 const ledger = new Map<string, Signed>();
 const baselines = new Map<string, { signed_by: string; signed_at: string }>();
 
@@ -67,6 +67,10 @@ function hashOf(value: unknown): string {
 export type SourceReason = (nodeId: string, source: ServiceCoverage["source"]) => "node_silent" | "source_silent" | "list_cut" | undefined;
 
 const up = (row: FleetService) => row.health === "running" && row.active !== "activating";
+/** Ports that only the latest report has: on app-1, and on edge-03. */
+const SEEN_ONCE = new Set(["tcp/0.0.0.0:18090", "udp/0.0.0.0:47123"]);
+/** Started a moment ago, without a port yet. */
+const isStarting = (row: FleetService) => row.name === "gitea-runner.service";
 const isJob = (row: FleetService) => row.name === "certbot-renew.service";
 const inContainers = (row: FleetService) => row.supervisor === "compose" || row.supervisor === "container";
 const observed = ({ supervisor, origin, enabled, exe, image, ports }: FleetService): ServiceSnapshot => ({ supervisor, origin, enabled, exe, image, listen: ports });
@@ -75,15 +79,18 @@ const observed = ({ supervisor, origin, enabled, exe, image, ports }: FleetServi
 function gapOf(row: FleetService): ServiceReason | undefined {
   // Only app-3 has a source that went quiet by itself.
   if (row.health === "unknown") return inContainers(row) && row.node_name !== "edge-12" ? "source_silent" : "node_silent";
-  return row.truncated ? "listen_cut" : undefined;
+  if (row.truncated) return "listen_cut";
+  return isStarting(row) ? "starting" : undefined;
 }
 
 /** What a signature would store: values that cannot be seen, because the service does not run, stay as they were signed. */
 function propose(row: FleetService): ServiceProposal {
   const next: ServiceProposal = observed(row);
+  const once = row.ports.filter((port) => SEEN_ONCE.has(port));
+  if (once.length) Object.assign(next, { listen: row.ports.filter((port) => !SEEN_ONCE.has(port)), seen_once: once });
   const prior = ledger.get(row.id);
   if (!prior) return next;
-  next.replaces = { state: prior.state, version: prior.version };
+  next.replaces = { state: prior.state, revision: prior.revision };
   const kept: ServiceProposal["carried_over"] = [];
   for (const field of ["exe", "image"] as const) {
     if (next[field] || !prior.snapshot[field]) continue;
@@ -99,6 +106,7 @@ function propose(row: FleetService): ServiceProposal {
 }
 const hashOn = (row: FleetService) => hashOf([row.id, propose(row)]);
 
+let revisions = 0;
 function put(id: string, snapshot: ServiceSnapshot, over: Partial<ServiceDeclaration> = {}): Signed {
   const { supervisor, origin, enabled, exe, image, listen } = structuredClone(snapshot);
   const signed: Signed = {
@@ -109,7 +117,9 @@ function put(id: string, snapshot: ServiceSnapshot, over: Partial<ServiceDeclara
     signed_at: new Date().toISOString(),
     ...over,
     snapshot: { supervisor, origin, enabled, exe, image, listen },
+    revision: (revisions += 1),
   };
+  if (seeded) decided.add(id);
   ledger.set(id, signed);
   return signed;
 }
@@ -144,6 +154,8 @@ const ABSENT: { id: string; row: Partial<FleetService> & { name: string }; days:
   { id: id(26, "compose/shop/cron"), row: { name: "cron", supervisor: "compose", compose_project: "shop", image: "ghcr.io/example/shop-cron:2026.11.9" }, days: 9 },
   { id: id(33, `systemd/${LONG}`), row: { name: LONG, unit: LONG, origin: "local", exe: "runner" }, days: 2 },
   { id: id(24, "systemd/apt-daily.service"), row: { name: "apt-daily.service", unit: "apt-daily.service", origin: "package", exe: "" }, days: 12, signed: { enabled: "static" } },
+  // Runs only while its user is logged in.
+  { id: id(24, "systemd-user/1000/sync.service"), row: { name: "sync.service", unit: "sync.service", supervisor: "systemd-user", local_name: "1000/sync.service", origin: "local", exe: "sync" }, days: 6, signed: { enabled: "enabled" } },
   // On the machine that withholds its services.
   ...["lattice-agent", "worker"].map((name) => ({ id: id(31, `systemd/${name}.service`), row: { name: `${name}.service`, unit: `${name}.service`, origin: "local", exe: name }, days: 25, signed: { enabled: "enabled" } })),
 ];
@@ -152,15 +164,17 @@ const IDLE = id(24, "systemd/apt-daily.service");
 let seeded = false;
 function seed(rows: readonly FleetService[]): void {
   if (seeded) return;
+  if (SIGNED !== "none") seedRows(rows);
   seeded = true;
-  if (SIGNED === "none") return;
+}
+function seedRows(rows: readonly FleetService[]): void {
   const as = (days: number, over: Partial<ServiceDeclaration> = {}) => ({ signed_at: ago(days), ...over });
   for (const row of rows) {
     if (SIGNED === "all") {
       if (!row.system && !gapOf(row) && !isJob(row)) put(row.id, observed(row), as(20));
     } else if (CHANGED[row.id]) put(row.id, { ...observed(row), ...CHANGED[row.id] }, as(30, { note: row.name === "proxy-pool.service" ? "Pool for the nightly checks.\nAsk before closing ports." : undefined }));
     else if (row.name === "lattice-agent.service" || row.id === id(1, "systemd/cron.service")) put(row.id, observed(row), as(60));
-    else if (row.workload_id?.startsWith("wl_pg_")) put(row.id, observed(row), as(3, { signed_by: "migration", name: "Main database" }));
+    else if (row.workload_id?.startsWith("wl_pg_")) put(row.id, observed(row), as(3, { name: "Main database" }));
     else if (row.id === id(20, "systemd/realm.service")) put(row.id, observed(row), as(8, { state: "retired", note: "Moved to relay-7." }));
     else if (row.id === id(3, "process/0/python3")) put(row.id, observed(row), as(400, { state: "retired", signed_by: "second-operator" }));
     // Its port list is cut now, so nothing can be said about the ports.
@@ -208,7 +222,7 @@ export function weigh(rows: readonly FleetService[], machines: readonly FixtureM
     const signed = ledger.get(key);
     const name = names.get(node);
     if (!signed || !name || signed.state === "retired") return [];
-    const reason = reasonOf(node, row.supervisor === "compose" ? "containers" : "units") ?? (key === IDLE ? "not_listed_now" : undefined);
+    const reason = reasonOf(node, row.supervisor === "compose" ? "containers" : "units") ?? (key === IDLE ? "not_listed_now" : row.supervisor === "systemd-user" ? "session_ended" : undefined);
     const local = key.slice(key.indexOf("/", key.indexOf("/") + 1) + 1);
     return [
       {
@@ -258,21 +272,21 @@ export function baselineOf(machine: FixtureMachine, rows: readonly FleetService[
 }
 
 const RECORDS: PendingWorkload[] = [
-  { workload_id: "wl_old_blog", node_id: "node_023", name: "Old blog", service_unit_name: "blog.service", reason: "no_match" },
-  { workload_id: "wl_image", node_id: "node_024", name: "Image without a unit", service_unit_name: "", reason: "names_no_service" },
-  { workload_id: "wl_quiet", node_id: "node_012", name: "Quiet proxy", service_unit_name: "sing-box.service", reason: "no_current_evidence" },
-  { workload_id: "wl_knock", node_id: "node_009", name: "Port knocking", service_unit_name: "knockd.service", reason: "not_running" },
-  { workload_id: "wl_new_front", node_id: "node_006", name: "Front page", service_unit_name: "nginx.service", reason: "needs_signature" },
+  { record_id: "wl_new_front", node_id: "node_006", name: "Front page", service_id: id(6, "systemd/nginx.service"), reason: "needs_signature" },
+  { record_id: "wl_wiki", node_id: "node_026", name: "Shop", service_id: id(26, "compose/shop/web"), reason: "needs_signature" },
+  { record_id: "wl_start", node_id: "node_033", name: "Runner", service_id: id(33, "systemd/gitea-runner.service"), reason: "needs_signature" },
+  { record_id: "wl_knock", node_id: "node_009", name: "Port knocking", service_id: id(9, "systemd/knockd.service"), reason: "not_running" },
+  { record_id: "wl_old_blog", node_id: "node_023", name: "Old blog", reason: "no_match" },
 ];
-export const pendingRecords = (nodes: ReadonlySet<string>): PendingWorkload[] => (SIGNED === "none" ? [] : RECORDS.filter((record) => nodes.has(record.node_id)));
-/** The old records of the workloads tab: the pending ones and the databases that were taken over. */
-export const oldRecords = (): { id: string; name: string; node: string; unit: string }[] =>
-  SIGNED === "none"
-    ? []
-    : [
-        ...RECORDS.map((record) => ({ id: record.workload_id, name: record.name, node: record.node_id, unit: record.service_unit_name })),
-        ...[1, 2].map((n) => ({ id: `wl_pg_${n}`, name: `Main database ${n}`, node: `node_${String(36 + n).padStart(3, "0")}`, unit: "postgresql@16-main.service" })),
-      ];
+/** An operator decided on its service: signed, retired or removed. Such a record never comes back. */
+const decided = new Set<string>();
+export const pendingRecords = (nodes: ReadonlySet<string>): PendingWorkload[] =>
+  SIGNED === "all" || PARAMS.get("records") === "none" ? [] : RECORDS.filter((record) => nodes.has(record.node_id) && !decided.has(record.service_id ?? ""));
+/** The old records of the workloads tab: the ones that wait and the databases that are signed. */
+export const oldRecords = (): { id: string; name: string; node: string; unit: string }[] => [
+  ...RECORDS.map((record) => ({ id: record.record_id, name: record.name, node: record.node_id, unit: record.service_id?.slice(record.service_id.lastIndexOf("/") + 1) ?? "blog.service" })),
+  ...(SIGNED === "none" ? [] : [1, 2]).map((n) => ({ id: `wl_pg_${n}`, name: `Main database ${n}`, node: `node_${String(36 + n).padStart(3, "0")}`, unit: "postgresql@16-main.service" })),
+];
 
 /* -------------------------------- writing -------------------------------- */
 
@@ -329,6 +343,7 @@ export function retire(key: string, note: string): { id: string; declaration: Se
 export function undeclare(key: string): { ok: boolean } {
   if (SIGN === "fail") throw new ApiError(502, "bad_gateway", "remove declaration: upstream timed out after 10s", "req-harness-3");
   signedOrThrow(key);
+  decided.add(key);
   ledger.delete(key);
   return { ok: true };
 }

@@ -15,6 +15,7 @@
  */
 import type {
   FleetService,
+  PendingWorkload,
   ServiceBaseline,
   ServiceDifference,
   ServiceField,
@@ -61,6 +62,7 @@ export function withWithheld(report: ServiceReport): ServiceReport {
         ? { ...row, balance: "unknown", balance_reason: "withheld", drift: undefined, signable: false, signable_reason: "withheld", proposed: undefined, observed_hash: undefined }
         : row,
     ),
+    pending: report.pending?.map((record) => (machines.has(record.node_id) ? { ...record, reason: "withheld" } : record)),
     baselines: report.baselines?.map((entry) => (machines.has(entry.node_id) ? { ...entry, hash: undefined, reason: "withheld" } : entry)),
   };
 }
@@ -75,6 +77,8 @@ export const REASONS = [
   "not_listed_now",
   "no_units_listed",
   "image_by_id",
+  "session_ended",
+  "starting",
   "packaged_job",
   "not_found",
   "withheld",
@@ -294,9 +298,9 @@ export function snapshotOf(service: FleetService): ServiceSnapshot {
 /** The compared fields besides the ports, in the order a dialog lists them. */
 export const VALUE_FIELDS = ["image", "exe", "enabled", "origin", "supervisor"] as const satisfies readonly ServiceField[];
 
-/** Whether the signature on the row was replaced or removed since the row was read. */
-export function signatureMoved({ declaration }: FleetService, next: ServiceProposal): boolean {
-  return next.replaces?.version !== declaration?.version || next.replaces?.state !== declaration?.state;
+/** Whether the signature on the row was replaced or removed since the row was read. The revision tells, also when one was removed and made anew. */
+export function signatureMoved({ proposed }: FleetService, next: ServiceProposal): boolean {
+  return next.replaces?.revision !== proposed?.replaces?.revision || next.replaces?.state !== proposed?.replaces?.state;
 }
 
 /** What storing `next` changes of what the row says was signed. Empty when that signature is no longer the one that is replaced. */
@@ -421,6 +425,37 @@ export function sortResults(rows: readonly FleetService[], results: readonly Ser
 }
 
 /* ------------------------------------------------------------------ */
+/* Old workload records                                                */
+/* ------------------------------------------------------------------ */
+
+export interface WaitingRecord {
+  record: PendingWorkload;
+  /** The server's word for a record, why its service cannot be signed, or "system_part": the list was read without it. */
+  reason: string;
+}
+
+/**
+ * The old records nobody decided on: the services that can be signed now, once
+ * each, and the records that have to wait, with the reason.
+ */
+export function oldRecords(report: Pick<ServiceReport, "services" | "pending">): { ready: FleetService[]; waiting: WaitingRecord[] } {
+  const rows = report.pending?.length ? new Map(report.services.map((row) => [row.id, row] as const)) : undefined;
+  const ready = new Set<FleetService>();
+  const waiting: WaitingRecord[] = [];
+  for (const record of report.pending ?? []) {
+    if (record.reason !== "needs_signature") {
+      waiting.push({ record, reason: record.reason });
+      continue;
+    }
+    const row = rows?.get(record.service_id ?? "");
+    const block = row && signBlock(row);
+    if (row && !block) ready.add(row);
+    else if (block !== "signed") waiting.push({ record, reason: block ?? "system_part" });
+  }
+  return { ready: [...ready], waiting };
+}
+
+/* ------------------------------------------------------------------ */
 /* Baseline                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -450,7 +485,8 @@ function isUp(service: FleetService): boolean {
   return service.health === "running" && service.active !== "activating";
 }
 
-const beyondMachine = (row: FleetService): ListenLine[] => listenLines(row.ports).filter((line) => line.reach !== "local");
+/** Of what gets signed, or, for a job, of what it reports. */
+const beyondMachine = (row: FleetService): ListenLine[] => listenLines(row.proposed?.listen ?? row.ports).filter((line) => line.reach !== "local");
 
 /** What the server takes into a baseline without signing it: where the system parts and the packaged jobs listen. */
 const isWatchedOnly = (row: FleetService): boolean => (row.system && !!row.signable) || row.signable_reason === "packaged_job";
@@ -487,7 +523,7 @@ function treatment(plan: BaselinePlan): Map<string, string> {
     const reason = leftOut.get(id);
     if (reason) out.set(id, `out ${reason}`);
     else if (isCovered(row)) out.set(id, `sign ${row.observed_hash}`);
-    else if (isWatchedOnly(row) && beyondMachine(row).length) out.set(id, `watch ${row.ports.join()}`);
+    else if (isWatchedOnly(row) && beyondMachine(row).length) out.set(id, `watch ${(row.proposed?.listen ?? row.ports).join()}`);
   }
   return out;
 }

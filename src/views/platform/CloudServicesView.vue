@@ -31,10 +31,12 @@ import ServiceRoster from "@/components/services/ServiceRoster.vue";
 import { signingOf } from "@/components/services/serviceBalanceModel";
 import { listedCount, serviceListParams } from "@/components/services/serviceRosterModel";
 import { useServiceReport } from "@/components/services/useServiceReport";
+import { useSigningWords } from "@/components/services/useSigningWords";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const { t, te } = useI18n();
+const { t } = useI18n();
+const words = useSigningWords();
 const auth = useAuthStore();
 
 const isConfined = computed(() => {
@@ -223,26 +225,20 @@ async function refreshAll() {
 }
 
 /**
- * What became of each old record: the service it was taken over as, or why it
- * has not been yet. Both come from the services report, so without that read
- * the column is left out.
+ * What became of each old record: the service that is signed, or why the
+ * record still waits for a decision. Both come from the services report, so
+ * without that read the column is left out.
  */
 const recordServices = computed(() => new Map((signatures.value?.services ?? []).flatMap((row) => (row.workload_id && row.declaration ? [[row.workload_id, row] as const] : []))));
-/** A record that waits for an operator leads to the service it names, which has its workload id already. */
-const recordToSign = computed(() => new Map((signatures.value?.services ?? []).flatMap((row) => (row.workload_id && !row.declaration ? [[row.workload_id, row] as const] : []))));
-const recordPending = computed(() => new Map((signatures.value?.pending ?? []).map((record) => [record.workload_id, record.reason] as const)));
-function pendingLabel(reason: string): string {
-  const key = `fleet.services.signing.records.pending.${reason}`;
-  return te(key) ? t(key) : reason;
-}
-/** How many records were not taken over, by reason, for the line under them. */
+const recordPending = computed(() => new Map((signatures.value?.pending ?? []).map((record) => [record.record_id, record] as const)));
+/** How many records wait, by reason, for the line under them. */
 const pendingLine = computed(() => {
   const counts = new Map<string, number>();
-  for (const record of signatures.value?.pending ?? []) counts.set(record.reason, (counts.get(record.reason) ?? 0) + 1);
-  const n = signatures.value?.pending?.length ?? 0;
+  for (const { reason } of recordPending.value.values()) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  const n = recordPending.value.size;
   if (!n) return "";
-  const reasons = [...counts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => t("fleet.services.signing.records.pendingCount", { reason: pendingLabel(reason), n: formatCount(count) }));
-  return t("fleet.services.signing.records.pendingLine", { n: formatCount(n), reasons: reasons.join(" ") }, n);
+  const reasons = [...counts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => t("fleet.services.nameWithUser", { name: words.recordReason(reason), user: formatCount(count) }));
+  return t("fleet.services.signing.records.waiting", { n: formatCount(n), reasons: reasons.join(t("fleet.services.listJoin")) }, n);
 });
 
 async function submitDatabase() {
@@ -390,13 +386,13 @@ async function submitRoute() {
                   {{ $t("fleet.services.signing.records.signed") }}
                 </RouterLink>
                 <RouterLink
-                  v-else-if="recordPending.get(w.id) === 'needs_signature' && recordToSign.get(w.id)"
-                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordToSign.get(w.id)!.id } }"
-                  class="text-foreground underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                  v-else-if="recordPending.get(w.id)?.service_id"
+                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordPending.get(w.id)!.service_id } }"
+                  class="inline-block text-foreground underline decoration-dotted underline-offset-2 first-letter:uppercase hover:decoration-solid"
                 >
-                  {{ pendingLabel("needs_signature") }}
+                  {{ words.recordReason(recordPending.get(w.id)!.reason) }}
                 </RouterLink>
-                <span v-else-if="recordPending.has(w.id)" class="text-muted-foreground">{{ pendingLabel(recordPending.get(w.id)!) }}</span>
+                <span v-else-if="recordPending.has(w.id)" class="inline-block text-muted-foreground first-letter:uppercase">{{ words.recordReason(recordPending.get(w.id)!.reason) }}</span>
                 <span v-else class="text-muted-foreground">{{ $t("common.misc.none") }}</span>
               </td>
             </tr>
