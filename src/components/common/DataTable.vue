@@ -14,6 +14,7 @@ import DataState from "./DataState.vue";
 import { nextRowIndex } from "@/layout/keyboardShortcutsModel";
 import { tableSearchVisible } from "./chassisModel";
 import { groupedEntries, groupRows, pageOfIndex, toggleGroup, type GroupedEntry, type RowGroup } from "./tableGroupModel";
+import { orderRows, selectAll, selectionCounts, selectionState } from "./tableRowsModel";
 import {
   readTableUrlState,
   tableStateParams,
@@ -341,6 +342,8 @@ defineSlots<
     /** Toolbar area to the right of the built-in search. */
     toolbar?: () => unknown;
     /** Sticky bulk-action bar, rendered only when selection > 0. */
+    /** Beside a group's own button, for what acts on the group. */
+    "group-actions"?: (props: { group: RowGroup<T> }) => unknown;
     "bulk-actions"?: (props: { selected: Set<string>; count: number; clear: () => void }) => unknown;
     /** Shown when there are zero rows at all (overrides DataState empty). */
     empty?: () => unknown;
@@ -619,31 +622,12 @@ watch(
   { immediate: true },
 );
 
-function compareValues(a: unknown, b: unknown, dir: 1 | -1): number {
-  // null, undefined and "" sort last in either direction, so only the
-  // comparison of two values is turned round. Multiplying the whole result by
-  // the direction put every empty row first in a descending sort, which is
-  // the newest-first order a time column is read in.
-  const aNil = a == null || a === "";
-  const bNil = b == null || b === "";
-  if (aNil && bNil) return 0;
-  if (aNil) return 1;
-  if (bNil) return -1;
-  if (typeof a === "number" && typeof b === "number") return (a - b) * dir;
-  const an = typeof a === "number" ? a : Number(a);
-  const bn = typeof b === "number" ? b : Number(b);
-  if (!Number.isNaN(an) && !Number.isNaN(bn)) return (an - bn) * dir;
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" }) * dir;
-}
-
 const sortedRows = computed(() => {
   if (props.externalSort || !sortKey.value || !sortDir.value) return filteredRows.value;
   const key = sortKey.value;
   const column = props.columns.find((c) => c.key === key);
   if (!column) return filteredRows.value;
-  const dir = sortDir.value === "asc" ? 1 : -1;
-  // copy before sorting to avoid mutating the source array
-  return [...filteredRows.value].sort((a, b) => compareValues(rawValue(a, column), rawValue(b, column), dir));
+  return orderRows(filteredRows.value, (row) => rawValue(row, column), sortDir.value);
 });
 
 /** The order the headers show: the page's when it orders the rows, the table's own otherwise. */
@@ -720,7 +704,11 @@ function revealRow(key: string): boolean {
   page.value = pageOfIndex(index, props.pageSize);
   return true;
 }
-defineExpose({ revealRow });
+/** Every row's key in display order, all pages, for an action on "the first" of them. */
+function orderedIds(): string[] {
+  return orderedRows.value.map((row) => props.rowKey(row));
+}
+defineExpose({ revealRow, orderedIds });
 
 /** The body: rows, with a group row before each group's first row on the page. */
 const bodyEntries = computed<GroupedEntry<T>[]>(() => {
@@ -843,25 +831,13 @@ if (props.stateKey) {
 const canSelect = (row: T): boolean => props.rowSelectable?.(row) ?? true;
 const filteredIds = computed(() => filteredRows.value.filter(canSelect).map((row) => props.rowKey(row)));
 const selectedCount = computed(() => selected.value.size);
+/** A filter hides selected rows without dropping them, so the bar counts the two apart. */
+const selectionShown = computed(() => selectionCounts(filteredRows.value.map((row) => props.rowKey(row)), selected.value));
 
-const headerCheckboxState = computed<boolean | "indeterminate">(() => {
-  const ids = filteredIds.value;
-  if (ids.length === 0) return false;
-  let count = 0;
-  for (const id of ids) if (selected.value.has(id)) count++;
-  if (count === 0) return false;
-  if (count === ids.length) return true;
-  return "indeterminate";
-});
+const headerCheckboxState = computed(() => selectionState(filteredIds.value, selected.value));
 
 function toggleAll(value: boolean | "indeterminate"): void {
-  const next = new Set(selected.value);
-  if (value === true) {
-    for (const id of filteredIds.value) next.add(id);
-  } else {
-    for (const id of filteredIds.value) next.delete(id);
-  }
-  selected.value = next;
+  selected.value = selectAll(filteredIds.value, selected.value, value === true);
 }
 
 function isRowSelected(row: T): boolean {
@@ -984,8 +960,9 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
       ref="bulkBar"
       class="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-sm"
     >
-      <span class="font-medium tabular-nums">{{ selectedCount }}</span>
+      <span class="font-medium tabular-nums">{{ selectionShown.shown }}</span>
       <span class="text-muted-foreground">{{ label.of.value }} {{ shownCount }}</span>
+      <span v-if="selectionShown.hidden" class="text-muted-foreground" data-testid="selection-hidden">{{ $t("common.table.selectedHidden", { n: selectionShown.hidden }) }}</span>
       <Button
         size="sm"
         variant="ghost"
@@ -1109,6 +1086,7 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
               :data-group-key="entry.group.key"
             >
               <th :colspan="spannedColumns" scope="rowgroup" class="p-0 text-left font-normal">
+                <div :class="$slots['group-actions'] ? 'sticky left-0 flex w-max max-w-[calc(100vw-2rem)] flex-wrap items-center md:max-w-none' : 'contents'">
                 <button
                   type="button"
                   class="sticky left-0 flex w-max max-w-[calc(100vw-2rem)] items-center gap-2 px-3 py-2 text-left text-xs outline-none md:max-w-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
@@ -1124,6 +1102,8 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
                     <span class="font-mono tabular text-muted-foreground">{{ entry.group.rows.length }}</span>
                   </slot>
                 </button>
+                <slot name="group-actions" :group="entry.group" />
+                </div>
               </th>
             </tr>
             <template v-else>
