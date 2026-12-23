@@ -321,26 +321,44 @@ language, which takes both.
 
 - What differs follows the broken services in the list. Its state cell names the
   first difference (`port 8080 is new`) and counts the others; pressing it opens
-  the two versions side by side. Failed and restarting services stay first.
+  the two versions side by side. Failed and restarting services stay first. On a
+  phone the state stands under the name.
 - A dialog keeps the values it opened with and sends their hash. When something
   else runs by then, the server signs nothing (409), and the dialog shows the
   new values. Signing several answers for each one: what worked stays, and every
   service that was not signed is named with the reason.
+- What gets signed can be read before it is signed: every value, and each port
+  with its exact address. In a list of several the short line counts the port
+  entries it leaves out, and a button shows them all. The differences are the
+  server's own. The console never says that the rest is as it was signed, because
+  the server skips what it cannot compare, such as the ports of a stopped
+  service.
 - Missing means that a complete, current list of the machine no longer has the
   service. The server does not send when it was last seen, so the row says when
   it was signed and how old that list is.
-- Not known is never a change. The machine is silent, its list was cut, or the
-  unit is one that something else starts.
+- Not known is never a change, and never a match either. The row says why: the
+  machine is silent, its list was cut, or the unit is one that something else
+  starts. Home says that no change was found and leads to these rows, because the
+  totals do not count them.
 - Retiring says that a service should not run any more. It stops nothing: until
   the operator does, the service shows as back again.
 - A baseline signs everything a machine runs apart from its system parts. From
   then on a port beyond the machine that nobody signed opens an incident. The
   dialog names every service that listens beyond the machine, because that is
-  what the baseline compares with.
+  what the baseline compares with, and names apart the ones whose port list the
+  machine cut short. It is set on the node page, in a row's menu, or in the
+  header of a machine when the list is grouped by machine. A baseline can be
+  removed also while its machine is silent.
+- The tab, the first chip and the share of signed services count the same rows:
+  missing services and signed system parts are in, other system parts are not.
 - The chips are one choice: a state or a balance. The query combines them
   (`is:failed balance:changed`).
 - Signing needs `workload:admin` on the machine, also for an account confined to
   some machines. Without it the same dialogs open and have no action.
+
+A server from before signing sends none of this. The console sees that by the
+shape of its report and shows the list, the query and the Home card as they were,
+without a control or a word about signatures.
 
 Nothing here changes a machine. The old workload records are read-only under
 Workloads, where each says whether it was taken over or why not yet.
