@@ -15,7 +15,7 @@ import { computed, ref, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-vue-next";
 
-import { ApiError, api, isStopped, type ServiceBaseline } from "@/lib/api";
+import { ApiError, api, type ServiceBaseline } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
@@ -157,8 +157,8 @@ async function sign(): Promise<void> {
     await api.services.baseline.sign({ node_id: shown.baseline.node_id, hash: shown.baseline.hash });
     finish("baseline");
   } catch (error) {
-    // A 409 says that the list on screen is no longer the one to sign, unless it says that orders are stopped.
-    if (error instanceof ApiError && error.status === 409 && !isStopped(error)) {
+    // A 409 says that the list on screen is no longer the one to sign. Signing is no order, so a stop of orders never refuses it.
+    if (error instanceof ApiError && error.status === 409) {
       await read();
       if (plan.value) changed.value = planChanges(shown, plan.value).map(words.serviceName);
     } else failure.value = words.failed(error);

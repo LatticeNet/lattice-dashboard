@@ -67,7 +67,7 @@ one of its own under Settings on its page. Turning it on is one confirmation
 with an optional reason. Turning it off asks for the second factor. Machines,
 their services, their reports and sign-in go on. While the switch for all
 machines is on, every page shows a banner, and a button that would send an order
-is off and says why. A switch set on the server itself can only be lifted there.
+is off and says why. Signing services is no order and goes on working. A switch set on the server itself can only be lifted there.
 
 When the server counts the tasks that wait (`waiting_tasks`), turning a switch
 off first asks what becomes of them: cancel them, which is chosen, or let them
@@ -523,6 +523,8 @@ language, which takes both.
   server's proposal, never put together by the console. Those of a stopped
   service that nobody can see now read `kept from the last signature, not visible
   now`, and a port that only one report had reads `seen once, not signed`.
+  When such a port is all that changed, there is nothing to accept yet, and the
+  dialog says so.
 - A signed service shows what was signed, also when it is missing.
 - A service that cannot be signed says why, in the menu and while selecting, and
   cannot be selected. The server gives the reason as a code, and each code has one
@@ -541,10 +543,11 @@ language, which takes both.
 - A baseline signs everything a machine runs apart from its system parts. From
   then on a port beyond the machine that nobody signed opens an incident. The
   dialog names every service that listens beyond the machine, because that is
-  what the baseline compares with. It names what is left out with the reason, and
-  the retired services it signs again. It is set on the node page, in a row's menu, or in the
-  header of a machine when the list is grouped by machine. A baseline can be
-  removed also while its machine is silent.
+  what the baseline compares with. It names what is left out with the reason,
+  also a service that does not run and was never signed, and the retired services
+  it signs again. It is set on the node page, in a row's menu, or in the header of
+  a machine when the list is grouped by machine. A baseline can be removed also
+  while its machine is silent.
 - The tab, the first chip and the share of signed services count the same rows:
   missing services and signed system parts are in, other system parts are not.
 - The chips are one choice: a state or a balance. The query combines them
@@ -559,8 +562,10 @@ without a control or a word about signatures.
 Nothing here changes a machine. The old workload records sign nothing by
 themselves. While an operator has not decided on some, a short list above the
 services asks for it: it opens the dialog for several with exactly the ones that
-can be signed, and names the others with the reason. Under Workloads the records
-are read-only, and each says whether its service is signed.
+can be signed, and names the others with the reason. A record whose service
+cannot be signed can be removed from the list, after one confirmation, and does
+not come back. Under Workloads the records are read-only, and each says whether
+its service is signed.
 
 `Possible leftovers` under All services lists certificates that expired, exited
 containers and processes outside any service. It is a hint. Lattice cannot see
