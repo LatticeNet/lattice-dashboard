@@ -103,6 +103,12 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /**
+   * Read from the server even when the same GET was answered a moment ago or is
+   * on its way. For a read after a refusal: a write that failed leaves the
+   * cache alone, and the cached answer is the one that was just refused.
+   */
+  fresh?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,6 +295,10 @@ async function request<T>(
   if (method === "GET" && body === undefined) {
     if (opts?.signal?.aborted) {
       throw abortError();
+    }
+    if (opts?.fresh) {
+      getCache.delete(path);
+      getInflight.delete(path);
     }
     const cached = getCache.get(path);
     const now = nowMs();

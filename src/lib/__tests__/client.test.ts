@@ -225,3 +225,44 @@ test("POST clears GET cache and prevents an in-flight pre-mutation GET from pois
     },
   );
 });
+
+test("a fresh GET goes to the server although the same path was just answered, as after a refused write", async () => {
+  let version = 1;
+  let calls = 0;
+  await withMockFetch(
+    async (_input, init) => {
+      if (init?.method === "POST") {
+        version = 2;
+        return jsonResponse({ error: { code: "changed", message: "no" } }, 409);
+      }
+      calls += 1;
+      return jsonResponse({ version });
+    },
+    async () => {
+      const read = (fresh?: boolean) => http.get<{ version: number }>("/api/services", { node_id: "n1" }, { fresh });
+      assert.deepEqual(await read(), { version: 1 });
+      await assert.rejects(http.post("/api/services/baseline", {}));
+      assert.deepEqual(await read(), { version: 1 }, "a refused write leaves the cache alone");
+      assert.deepEqual(await read(true), { version: 2 });
+      assert.deepEqual(await read(), { version: 2 }, "and the fresh answer is the one kept");
+      assert.equal(calls, 2);
+    },
+  );
+});
+
+test("a fresh GET does not join one that was already on its way", async () => {
+  const gates = [deferred<Response>(), deferred<Response>()];
+  let calls = 0;
+  await withMockFetch(
+    async () => gates[calls++]!.promise,
+    async () => {
+      const early = http.get<{ version: number }>("/api/services");
+      const fresh = http.get<{ version: number }>("/api/services", undefined, { fresh: true });
+      gates[1]!.resolve(jsonResponse({ version: 2 }));
+      assert.deepEqual(await fresh, { version: 2 });
+      gates[0]!.resolve(jsonResponse({ version: 1 }));
+      assert.deepEqual(await early, { version: 1 });
+      assert.deepEqual(await http.get("/api/services"), { version: 2 }, "the late old answer does not replace the new one");
+    },
+  );
+});
