@@ -299,16 +299,51 @@ leaving out the edge machines. Notes on what a query finds:
   the machine; a node's own tab has none of them.
 - There is no field for a hostname or a certificate. The server does not send
   them with a service.
-- The server leaves system parts out until they are asked for. A query such as
+- The server leaves system parts out until they are asked for, except the signed
+  ones. A query such as
   `is:system` says that they are hidden and offers to show them.
 
-The state chips, the category and the grouping apply to what the query keeps, and
-the counts on the chips count that.
+The chips, the category and the grouping apply to what the query keeps, and the
+counts on the chips count that.
 
 `services.row=<id>` in the address names the row to show. The list turns on
 system parts, clears the query and the filters, opens the group and turns the
 page when one of them hides the row, then drops the key. A query that does not
 read hides every row.
+
+### Signing what should run
+
+An operator signs a service as it runs now, and the list says from then on
+whether it still does. The words are the same everywhere: Signed, Changed,
+Missing, Back again, Not signed, Not known, Retire and Baseline. The server's
+own words (`drifted`, `gone`, `returned`, `undeclared`) appear only in the query
+language, which takes both.
+
+- What differs follows the broken services in the list. Its state cell names the
+  first difference (`port 8080 is new`) and counts the others; pressing it opens
+  the two versions side by side. Failed and restarting services stay first.
+- A dialog keeps the values it opened with and sends their hash. When something
+  else runs by then, the server signs nothing (409), and the dialog shows the
+  new values. Signing several answers for each one: what worked stays, and every
+  service that was not signed is named with the reason.
+- Missing means that a complete, current list of the machine no longer has the
+  service. The server does not send when it was last seen, so the row says when
+  it was signed and how old that list is.
+- Not known is never a change. The machine is silent, its list was cut, or the
+  unit is one that something else starts.
+- Retiring says that a service should not run any more. It stops nothing: until
+  the operator does, the service shows as back again.
+- A baseline signs everything a machine runs apart from its system parts. From
+  then on a port beyond the machine that nobody signed opens an incident. The
+  dialog names every service that listens beyond the machine, because that is
+  what the baseline compares with.
+- The chips are one choice: a state or a balance. The query combines them
+  (`is:failed balance:changed`).
+- Signing needs `workload:admin` on the machine, also for an account confined to
+  some machines. Without it the same dialogs open and have no action.
+
+Nothing here changes a machine. The old workload records are read-only under
+Workloads, where each says whether it was taken over or why not yet.
 
 `Possible leftovers` under All services lists certificates that expired, exited
 containers and processes outside any service. It is a hint. Lattice cannot see
