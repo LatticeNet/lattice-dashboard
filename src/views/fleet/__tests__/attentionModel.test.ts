@@ -14,6 +14,7 @@ import {
   serviceMarks,
   serviceRowTarget,
   splitUser,
+  unexpectedServices,
   type Attention,
 } from "../attentionModel.ts";
 
@@ -123,6 +124,9 @@ test("an unexpected port is named with who can reach it, and marks its row", () 
   const bare = { ...exposed, result: "" };
   assert.deepEqual(attentionAdvice(bare, readAttention(bare)!), { key: "advice.port_unexpected" });
   assert.equal(serviceMarks([exposed]).get(NGINX)?.[0]?.unexpected, exposed.result);
+  // Home counts what the list marks: an acknowledged one too, a resolved one not, and one service once.
+  assert.deepEqual([...unexpectedServices([exposed, { ...exposed, id: "inc_y", state: "acknowledged" }, incident()])], [NGINX]);
+  assert.equal(unexpectedServices([{ ...exposed, state: "resolved" }]).size, 0);
   assert.equal("unexpected" in serviceMarks([incident()]).get(NGINX)![0]!, false);
 });
 

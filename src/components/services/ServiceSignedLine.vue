@@ -2,22 +2,26 @@
 /**
  * How much of what runs is signed, and the one step that fits: sign a whole
  * machine while nothing is signed, look at the rest after that. On a node's
- * page it also says whether the machine has a baseline.
+ * page it also says whether the machine has a baseline, which stays in reach
+ * when the machine is silent or runs nothing.
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { ListChecks } from "lucide-vue-next";
 
-import type { ServiceBaseline, ServiceTotals } from "@/lib/api";
+import type { ServiceBaseline, SigningTotals } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 
 import { Button } from "@/components/ui/button";
 
-import { signedShare } from "./serviceBalanceModel";
 import { useSigningWords } from "./useSigningWords";
 
 const props = defineProps<{
-  totals: ServiceTotals;
+  totals: SigningTotals;
+  /** How many services the page counts, the missing ones among them (listedCount). */
+  listed: number;
+  /** False for a machine that shows no list: only its baseline is left to speak of, and to remove. */
+  hasList: boolean;
   /** The node's own baseline; left out in the fleet's list. */
   baseline?: ServiceBaseline;
   fleet: boolean;
@@ -31,8 +35,11 @@ const emit = defineEmits<{ baseline: []; unsigned: []; select: [] }>();
 const { t } = useI18n();
 const words = useSigningWords();
 
-const share = computed(() => signedShare(props.totals));
-const none = computed(() => share.value.signed === 0);
+const none = computed(() => props.totals.declared === 0);
+const share = computed(() => {
+  const counts = { signed: formatCount(props.totals.declared), of: formatCount(props.listed), gone: formatCount(props.totals.gone) };
+  return props.totals.gone ? t("fleet.services.signing.summary.shareMissing", counts, props.totals.gone) : t("fleet.services.signing.summary.share", counts);
+});
 const baselineLine = computed(() => {
   const { signed_by: who, signed_at: at } = props.baseline ?? {};
   if (!at) return "";
@@ -44,18 +51,20 @@ const LINK =
 
 <template>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground" data-testid="service-signed">
-    <p v-if="none">{{ t(maySign ? "fleet.services.signing.summary.none" : "fleet.services.signing.summary.noneReader") }}</p>
-    <p v-else class="tabular" data-testid="service-signed-share">{{ t("fleet.services.signing.summary.share", { signed: formatCount(share.signed), of: formatCount(share.of) }) }}</p>
-    <button v-if="!none && totals.undeclared && !showsUnsigned" type="button" :class="LINK" @click="emit('unsigned')">{{ t("fleet.services.signing.summary.showUnsigned") }}</button>
+    <template v-if="hasList">
+      <p v-if="none">{{ t(maySign ? "fleet.services.signing.summary.none" : "fleet.services.signing.summary.noneReader") }}</p>
+      <p v-else class="tabular" data-testid="service-signed-share">{{ share }}</p>
+      <button v-if="!none && totals.undeclared && !showsUnsigned" type="button" :class="LINK" @click="emit('unsigned')">{{ t("fleet.services.signing.summary.showUnsigned") }}</button>
+    </template>
     <p v-if="baselineLine" data-testid="service-baseline-line">{{ baselineLine }}</p>
     <div v-if="maySign" class="flex flex-wrap items-center gap-2">
-      <Button v-if="none" size="sm" type="button" class="pointer-coarse:h-11" data-testid="service-start" @click="emit('baseline')">
+      <Button v-if="hasList && none && !baselineLine" size="sm" type="button" class="pointer-coarse:h-11" data-testid="service-start" @click="emit('baseline')">
         {{ t(fleet ? "fleet.services.signing.summary.startFleet" : "fleet.services.signing.summary.startNode") }}
       </Button>
       <Button v-else-if="!fleet" variant="outline" size="sm" type="button" class="pointer-coarse:h-11" data-testid="service-baseline-button" @click="emit('baseline')">
         {{ t(baselineLine ? "fleet.services.signing.baseline.change" : "fleet.services.signing.baseline.set") }}
       </Button>
-      <Button variant="outline" size="sm" type="button" class="pointer-coarse:h-11" :aria-pressed="selecting" data-testid="service-select" @click="emit('select')">
+      <Button v-if="hasList" variant="outline" size="sm" type="button" class="pointer-coarse:h-11" :aria-pressed="selecting" data-testid="service-select" @click="emit('select')">
         <ListChecks aria-hidden="true" />
         {{ t(selecting ? "fleet.services.signing.summary.selectDone" : "fleet.services.signing.summary.select") }}
       </Button>

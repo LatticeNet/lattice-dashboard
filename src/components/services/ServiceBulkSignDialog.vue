@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Sign several services at once. The list shows what gets signed for each, the
- * way the row shows it, and what changed for the ones that were signed before.
+ * Sign several services at once. Each one is listed with the values that get
+ * signed, all of them within reach (ServiceSignEntry), and with what changed
+ * when it was signed before.
  *
  * Each service is signed or refused on its own. What worked is never undone,
  * so the answer names every service that was not signed, with the reason, and
@@ -19,7 +20,8 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 
-import { changesOf, resultsInError, signItems, snapshotOf, sortResults, type FailedSignature } from "./serviceBalanceModel";
+import { resultsInError, signItems, sortResults, type FailedSignature } from "./serviceBalanceModel";
+import ServiceSignEntry from "./ServiceSignEntry.vue";
 import { useSigningWords } from "./useSigningWords";
 
 const props = defineProps<{
@@ -48,15 +50,6 @@ watch(
   { immediate: true },
 );
 
-const entries = computed(() =>
-  props.rows.map((row) => ({
-    id: row.id,
-    name: words.serviceName(row),
-    machine: row.node_name || row.node_id,
-    values: words.values(snapshotOf(row)),
-    changes: changesOf(row.drift ?? []).map(words.change).join(t("fleet.services.listJoin")),
-  })),
-);
 const accepted = computed(() => props.rows.filter((row) => row.balance === "drifted").length);
 const retries = computed(() => (failed.value ?? []).flatMap((entry) => entry.retry ?? []));
 
@@ -130,21 +123,13 @@ const LIST = "max-h-[min(24rem,50vh)] divide-y divide-border overflow-y-auto ove
           <span>{{ t("fleet.services.signing.bulk.result", { signed: formatCount(signedCount), failed: formatCount(failed.length) }) }}</span>
         </p>
         <ul :class="LIST" tabindex="0" :aria-label="t('fleet.services.signing.bulk.failedList')" data-testid="service-bulk-failed">
-          <li v-for="entry in failed" :key="entry.row.id" class="space-y-0.5 px-3 py-2">
-            <p class="[overflow-wrap:anywhere]"><span class="font-medium">{{ words.serviceName(entry.row) }}</span> <span class="text-muted-foreground">{{ entry.row.node_name || entry.row.node_id }}</span></p>
-            <p>{{ words.refusal(entry.result) }}</p>
-            <p v-if="entry.retry && entry.result.observed" class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ t("fleet.services.signing.bulk.newValues", { values: words.values(entry.result.observed) }) }}</p>
-          </li>
+          <ServiceSignEntry v-for="entry in failed" :key="entry.row.id" :row="entry.row" :newer="entry.result.observed" :refusal="words.refusal(entry.result)" :bare="!entry.retry" />
         </ul>
       </template>
       <template v-else>
         <p v-if="accepted" class="text-sm font-medium text-warning-text" data-testid="service-bulk-accepts">{{ t("fleet.services.signing.bulk.accepts", { n: formatCount(accepted) }, accepted) }}</p>
         <ul :class="LIST" tabindex="0" :aria-label="t('fleet.services.signing.bulk.list')">
-          <li v-for="entry in entries" :key="entry.id" class="space-y-0.5 px-3 py-2">
-            <p class="[overflow-wrap:anywhere]"><span class="font-medium">{{ entry.name }}</span> <span class="text-muted-foreground">{{ entry.machine }}</span></p>
-            <p v-if="entry.changes" class="text-xs text-warning-text [overflow-wrap:anywhere]">{{ t("fleet.services.signing.line.drifted", { change: entry.changes }) }}</p>
-            <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ entry.values }}</p>
-          </li>
+          <ServiceSignEntry v-for="row in rows" :key="row.id" :row="row" />
         </ul>
       </template>
 

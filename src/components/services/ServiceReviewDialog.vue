@@ -4,6 +4,10 @@
  * anything is sent. Also the way to retire it, and for a session that may not
  * sign the same content without an action.
  *
+ * Two things are shown and kept apart: the differences the server found, and
+ * every value that gets signed. That the rest is as it was signed is not said:
+ * the server skips what it cannot compare, and does not send the signed values.
+ *
  * The dialog keeps the values it opened with: the list behind it reads itself
  * again every half minute, and values that move under a decision are values
  * nobody decided on. It sends the hash of what it shows. When the server says
@@ -21,9 +25,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-import { MAX_NOTE, differencesOf, isSigned, resultsInError, signedSnapshot, snapshotOf, unknownReason, type LedgerAction } from "./serviceBalanceModel";
+import { MAX_NOTE, differencesOf, isSigned, resultsInError, signedDifferences, snapshotOf, unknownReason, type LedgerAction } from "./serviceBalanceModel";
 import { healthOf, isGone } from "./serviceRosterModel";
-import ServiceValues from "./ServiceValues.vue";
+import ServiceDifferences from "./ServiceDifferences.vue";
+import ServiceSnapshotList from "./ServiceSnapshotList.vue";
 import { useSigningWords } from "./useSigningWords";
 
 const props = defineProps<{
@@ -65,15 +70,23 @@ const notice = ref<HTMLElement | null>(null);
 // The button that was pressed can be a screen below the notice.
 watch(newer, (values) => values && notice.value?.scrollIntoView({ block: "nearest" }), { flush: "post" });
 
-/** The left column: what was signed for a change, or what the dialog showed before the server had something newer. */
-const before = computed(() => {
+/** What the server found different, against what runs now. */
+const signedDiff = computed(() => {
   const row = props.row;
-  if (!row || !now.value) return undefined;
-  if (row.balance === "drifted" && props.action !== "retire") return { label: t("fleet.services.signing.dialog.signedColumn"), values: signedSnapshot(row) };
-  return newer.value ? { label: t("fleet.services.signing.dialog.shownColumn"), values: snapshotOf(row) } : undefined;
+  return row && now.value && row.balance === "drifted" && props.action !== "retire" ? signedDifferences(row, now.value) : [];
 });
-/** A service that went back to what was signed while the dialog was open has no difference left. */
-const compares = computed(() => !!before.value && differencesOf(before.value.values, now.value!).length > 0);
+/** What moved while the dialog was open. */
+const sinceDiff = computed(() => (props.row && newer.value ? differencesOf(snapshotOf(props.row), newer.value.values) : []));
+
+const valuesTitle = computed(() => {
+  const row = props.row;
+  if (!row) return "";
+  if (isGone(row)) return t("fleet.services.signing.dialog.valuesSigned");
+  if (signs.value) return t("fleet.services.signing.dialog.valuesSigning");
+  return t(row.observed_hash ? "fleet.services.signing.dialog.valuesNow" : "fleet.services.signing.dialog.valuesLast");
+});
+/** Signed without a port, a service that starts later differs from its signature. */
+const restsWithoutPorts = computed(() => signs.value && !!props.row && healthOf(props.row.health) !== "running" && now.value?.listen?.length === 0);
 
 const about = computed(() => {
   const row = props.row;
@@ -177,17 +190,29 @@ function onCloseAutoFocus(event: Event): void {
         <span>{{ t("fleet.services.signing.dialog.changed") }}</span>
       </p>
 
-      <div class="min-w-0 space-y-2">
-        <ServiceValues
-          v-if="before && compares"
-          :label="t('fleet.services.signing.dialog.difference')"
-          :before="before.values"
-          :now="now"
-          :before-label="before.label"
+      <div class="min-w-0 space-y-4">
+        <ServiceDifferences
+          v-if="signedDiff.length"
+          :differences="signedDiff"
+          :title="t('fleet.services.signing.dialog.difference')"
+          :before-label="t('fleet.services.signing.dialog.signedColumn')"
           :now-label="t('fleet.services.signing.dialog.nowColumn')"
+          data-part="signed"
         />
-        <p v-if="compares && row.balance === 'drifted' && action !== 'retire'" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.dialog.rest") }}</p>
-        <ServiceValues v-if="!compares" :label="t(isGone(row) || row.balance === 'ok' ? 'fleet.services.signing.dialog.valuesSigned' : 'fleet.services.signing.dialog.valuesNow')" :now="now" :without-ports="isGone(row) || row.exposure === 'unknown'" />
+        <ServiceDifferences
+          v-if="sinceDiff.length"
+          :differences="sinceDiff"
+          :title="t('fleet.services.signing.dialog.sinceShown')"
+          :before-label="t('fleet.services.signing.dialog.shownColumn')"
+          :now-label="t('fleet.services.signing.dialog.nowColumn')"
+          data-part="since"
+        />
+        <section class="space-y-1.5">
+          <h3 class="text-sm font-medium">{{ valuesTitle }}</h3>
+          <ServiceSnapshotList :title="valuesTitle" :snapshot="now" :known="!row.observed_hash" />
+          <p v-if="isGone(row)" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.dialog.goneRest") }}</p>
+          <p v-if="restsWithoutPorts" class="text-xs text-muted-foreground" data-testid="service-review-rests">{{ t("fleet.services.signing.dialog.restsWithoutPorts") }}</p>
+        </section>
       </div>
 
       <div v-if="row.declaration || unknown" class="space-y-1 text-sm text-muted-foreground">

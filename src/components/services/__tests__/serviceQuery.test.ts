@@ -169,6 +169,15 @@ test("balance and drift take the server's words and the ones on screen, in both 
   for (const query of ["state:stopped", "failed:no", "is:stale"]) assert.equal(find(query, FLEET, rows).includes("gone"), false, query);
 });
 
+test("a server from before signing has no field about signatures, and declared means registered", () => {
+  const old = serviceQuerySchema({ signing: false, fleet: { nodeOf: () => undefined }, unexpected: () => true });
+  for (const query of ["balance:ok", "drift:ports"]) assert.equal(errorOf(query, old)?.code, "unknownField", query);
+  for (const query of ["is:drifted", "is:gone", "is:unexpected", "is:signed"]) assert.equal(errorOf(query, old)?.code, "unknownFlag", query);
+  assert.deepEqual(find("is:registered", old), ["nginx"]);
+  assert.equal(describeFields(old, ROWS).find((field) => field.key === "declared")?.hint, "fleet.services.query.fields.registered");
+  for (const example of SERVICE_QUERY_EXAMPLES) if (!example.signing) assert.equal(errorOf(example.query, old), undefined, example.query);
+});
+
 test("a uid is matched whole: user:0 is root and not every user with a zero", () => {
   assert.deepEqual(find("user:0"), ["croc"]);
   assert.deepEqual(find("user:100"), []);

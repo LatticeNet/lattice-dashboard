@@ -31,7 +31,7 @@ import { useNow } from "@vueuse/core";
 import { CalendarClock, Map as MapIcon, RotateCw, Server } from "lucide-vue-next";
 
 import { api, unwrap } from "@/lib/api";
-import type { ApprovalCounts, AuditEvent, DDNSView, ExpiringResponse, GroupView, IncidentListResponse, MonitorView, Node, ServiceReport, SpendSummaryResponse, TaskCounts } from "@/lib/api";
+import type { ApprovalCounts, AuditEvent, DDNSView, ExpiringResponse, GroupView, Incident, IncidentListResponse, MonitorView, Node, ServiceReport, SpendSummaryResponse, TaskCounts } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useProof } from "@/composables/useProof";
 import { useAuthStore } from "@/stores/auth";
@@ -43,6 +43,7 @@ import { countNodeStatuses } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
 import { PANEL_WITHIN_DAYS, UPCOMING_SCOPES, groupByWeek, isOverdue, todayOf } from "@/views/fleet/upcomingModel";
 import { failingMonitors, monitorHealth, operatorMonitors } from "@/views/fleet/monitorHealthModel";
+import { activeIncidentsQuery } from "@/views/fleet/attentionModel";
 import { homeIncidents, quietMonitorIds } from "@/views/fleet/incidentsModel";
 import {
   CHANGES_QUERY,
@@ -70,6 +71,8 @@ import NodeLabel from "@/components/common/NodeLabel.vue";
 import GettingStarted from "@/components/common/GettingStarted.vue";
 import FleetMap from "@/components/fleet/FleetMap.vue";
 import IncidentsPanel from "@/components/fleet/IncidentsPanel.vue";
+import ServiceRecordsCard from "@/components/services/ServiceRecordsCard.vue";
+import { signingOf } from "@/components/services/serviceBalanceModel";
 import ServicesSignedCard from "@/components/services/ServicesSignedCard.vue";
 import MaintenanceBanner from "@/components/fleet/MaintenanceBanner.vue";
 import UpcomingList from "@/components/fleet/UpcomingList.vue";
@@ -148,6 +151,10 @@ const failingMonitorRows = computed(() => {
 // Keepalive incidents and the maintenance windows holding their messages.
 const incidents = gated<IncidentListResponse>(can.monitors, (signal) => api.incidents.list(undefined, { signal }), 10_000);
 const incidentList = computed(() => incidents.data.value?.incidents ?? []);
+// The same read as the service list's, so its counts and Home's are of one set: the list above stops at 500 and mixes in resolved ones.
+const activeIncidents = gated<Incident[]>(can.monitors && can.nodes, (signal) => api.incidents.list(activeIncidentsQuery(), { signal }).then((r) => r.incidents ?? []), 30_000);
+/** It answered without signatures, so the card for its records stands in their place. */
+const olderServer = computed(() => !!serviceTotals.data.value && !signingOf(serviceTotals.data.value));
 const homeIncidentView = computed(() => homeIncidents(incidentList.value, now.value.getTime()));
 const incidentNodes = computed(() => homeIncidentView.value.nodeKinds);
 const pendingNodes = computed(() => homeIncidentView.value.pendingNodes);
@@ -225,6 +232,7 @@ function refreshAll(): void {
     [can.audit, flips],
     [can.monitors, monitorList],
     [can.monitors, incidents],
+    [can.monitors && can.nodes, activeIncidents],
   ] as const) {
     if (allowed) void query.refresh();
   }
@@ -508,7 +516,10 @@ function changeLabel(action: string): string | null {
           </div>
         </RouterLink>
 
-        <ServicesSignedCard :report="serviceTotals" :incidents="can.monitors ? incidents : undefined" :spend="spendLines.length ? spendLines.join(' · ') : undefined" :now="now.getTime()" />
+        <template v-if="olderServer">
+          <ServiceRecordsCard v-if="!isConfined" :spend="spendLines.length ? spendLines.join(' · ') : undefined" />
+        </template>
+        <ServicesSignedCard v-else :report="serviceTotals" :incidents="can.monitors ? activeIncidents : undefined" :spend="spendLines.length ? spendLines.join(' · ') : undefined" :now="now.getTime()" />
       </div>
 
       <!-- From 1280 px the three sections share one row, so home fits one

@@ -239,7 +239,8 @@ export interface FleetService {
   observed_at?: string;
   expires_at?: string;
   links: Array<{ rel: string; to: string }>;
-  balance: ServiceBalance;
+  /** Left out, with the four fields after it, by a server from before signing. */
+  balance?: ServiceBalance;
   /** The compared fields that differ; only when `balance` is "drifted". */
   drift?: ServiceDifference[];
   declaration?: ServiceDeclaration;
@@ -259,7 +260,7 @@ export interface ServiceCoverage {
 }
 
 /** Counts over the visible nodes. System parts are counted in `system` and nowhere else. */
-export interface ServiceTotals {
+export interface ServiceTotals extends Partial<SigningTotals> {
   services: number;
   running: number;
   failed: number;
@@ -269,7 +270,15 @@ export interface ServiceTotals {
   /** Running outside any unit or container. */
   loose: number;
   system: number;
-  /** The first four count every signature, also on a part of the system. A service that is gone is in no other number. */
+}
+
+/**
+ * How the services compare with what was signed. The first four count every
+ * signature, also on a part of the system, and `declared` also counts the
+ * services nobody can compare right now. A service that is gone is in no other
+ * number.
+ */
+export interface SigningTotals {
   declared: number;
   drifted: number;
   gone: number;
@@ -281,9 +290,15 @@ export interface ServiceReport {
   services: FleetService[];
   coverage: ServiceCoverage[];
   totals: ServiceTotals;
-  /** One for every node the caller reads. */
+  /** One for every node the caller reads. Left out, with `pending`, by a server from before signing. */
+  baselines?: ServiceBaseline[];
+  pending?: PendingWorkload[];
+}
+
+/** The report of a server that keeps signatures; signingOf (serviceBalanceModel) tells the two apart. */
+export interface SigningReport extends ServiceReport {
+  totals: ServiceTotals & SigningTotals;
   baselines: ServiceBaseline[];
-  pending: PendingWorkload[];
 }
 
 /** Something that looks left over on a node (GET /api/cleanup). Never a message. */

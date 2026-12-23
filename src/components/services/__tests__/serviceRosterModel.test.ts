@@ -16,6 +16,7 @@ import {
   healthFilterCodec,
   isFiltering,
   kindGroupKeys,
+  listedCount,
   knownSupervisor,
   matchesServiceText,
   narrowServices,
@@ -98,6 +99,13 @@ test("a service that is gone has no live state: no state counts it and no state 
   assert.deepEqual(filterServices(rows, { health: "stopped", category: "", balance: "undeclared" }), [rows[1]]);
   assert.equal(isFiltering({ health: "all", category: "", balance: "ok" }), true);
   assert.equal(isFiltering({ health: "all", category: "" }), false);
+});
+
+test("the page has one number of services: missing ones and signed system parts are in it, the other parts never", () => {
+  const declaration = { name: "x", state: "declared" as const, version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z" };
+  const rows = [svc(), svc({ balance: "gone", declaration }), svc({ system: true, balance: "ok", declaration }), svc({ system: true })];
+  assert.equal(listedCount(rows), 3);
+  assert.equal(listedCount(rows.filter((row) => !row.system || row.declaration)), 3, "the same whether the parts were asked for or not");
 });
 
 test("names sort the way a person reads them, and the machine then the id settle ties", () => {

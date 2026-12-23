@@ -69,16 +69,17 @@ const BALANCE_WORDS: Readonly<Record<string, ServiceBalance>> = {
 /** The fields a difference can be in. The server says "listen" for the ports. */
 export const SERVICE_DRIFTS = ["ports", "image", "exe", "enabled", "origin", "supervisor"] as const;
 
-/** Queries the help offers; each key names the sentence that says what it finds. `fleet`: only where there are several machines. */
-export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; fleet?: true }[] = [
+/** Queries the help offers; each key names the sentence that says what it finds. `fleet`: only where there are several machines. `signing`: only for a server that keeps signatures, or only for one that does not. */
+export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; fleet?: true; signing?: boolean }[] = [
   { key: "elsewhere", query: "name:nginx -node:edge sort:node", fleet: true },
   { key: "exposed", query: "is:public -category:web,proxy" },
   { key: "broken", query: "state:failed,flapping sort:-restarts" },
   { key: "containers", query: "port:443,8080 runs:compose,container" },
   { key: "recent", query: "up<1d sort:up" },
-  { key: "loose", query: "is:loose -is:declared" },
-  { key: "off", query: "balance:changed,missing,back sort:balance" },
-  { key: "opened", query: "drift:ports is:public" },
+  { key: "loose", query: "is:loose -is:declared", signing: true },
+  { key: "looseRegistered", query: "is:loose -is:declared", signing: false },
+  { key: "off", query: "balance:changed,missing,back sort:balance", signing: true },
+  { key: "opened", query: "drift:ports is:public", signing: true },
 ];
 
 /** What the help's syntax table shows here, in place of the node examples. */
@@ -101,6 +102,8 @@ const hint = (key: string) => `fleet.services.query.fields.${key}`;
 const MACHINE_FIELDS = ["tag", "group", "region", "provider"] as const;
 
 export interface ServiceQueryOptions {
+  /** False for a server from before signing: the fields about signatures are left out, and `declared` means registered. */
+  signing?: boolean;
   /** The fleet list: rows of several machines. Left out on a node's page, where every row is of that node. */
   fleet?: {
     /** The row's node record, when the list of nodes holds it. Left out without such a list, and its fields with it. */
@@ -151,8 +154,21 @@ function startsAtBoot(row: FleetService): boolean | undefined {
   }
 }
 
+const signatureFields: readonly Field[] = [
+  { key: "balance", aliases: ["signature"], type: "enum", hint: hint("balance"), values: SERVICE_BALANCES, valueAliases: BALANCE_WORDS, get: (row) => row.balance },
+  {
+    key: "drift",
+    aliases: ["change"],
+    type: "enum",
+    hint: hint("drift"),
+    values: SERVICE_DRIFTS,
+    valueAliases: { listen: "ports", port: "ports", program: "exe", boot: "enabled" },
+    get: (row) => row.drift?.map(({ field }) => (field === "listen" ? "ports" : field)),
+  },
+];
+
 export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySchema<FleetService> {
-  const { fleet, incident, unexpected } = options;
+  const { fleet, incident, unexpected, signing = true } = options;
   /** One read of a row's ports for all the keystrokes over it. */
   const ranges = new WeakMap<FleetService, ReturnType<typeof portRanges>>();
   const portsOf = (row: FleetService) => {
@@ -204,16 +220,7 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
       // A service that is gone has no live state, whatever the server fills in.
       get: (row) => (isGone(row) ? undefined : healthOf(row.health)),
     },
-    { key: "balance", aliases: ["signature"], type: "enum", hint: hint("balance"), values: SERVICE_BALANCES, valueAliases: BALANCE_WORDS, get: (row) => row.balance },
-    {
-      key: "drift",
-      aliases: ["change"],
-      type: "enum",
-      hint: hint("drift"),
-      values: SERVICE_DRIFTS,
-      valueAliases: { listen: "ports", port: "ports", program: "exe", boot: "enabled" },
-      get: (row) => row.drift?.map(({ field }) => (field === "listen" ? "ports" : field)),
-    },
+    ...(signing ? signatureFields : []),
     {
       // A pool holds a thousand ports in one range, so its two ends stand for it in a comparison and `match` looks inside.
       key: "port",
@@ -268,10 +275,14 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
     flag("system", (row) => row.system),
     // An older agent does not say what runs the service, which is no evidence that something does.
     flag("loose", (row) => (knownSupervisor(row.supervisor) ? isUnmanaged(row) : undefined)),
-    flag("declared", (row) => row.ownership === "declared", ["signed", "registered"]),
-    flag("drifted", (row) => row.balance === "drifted", ["changed"]),
-    flag("gone", isGone, ["missing"]),
-    ...(unexpected ? [flag("unexpected", unexpected)] : []),
+    ...(signing
+      ? [
+          flag("declared", (row) => row.ownership === "declared", ["signed", "registered"]),
+          flag("drifted", (row) => row.balance === "drifted", ["changed"]),
+          flag("gone", isGone, ["missing"]),
+          ...(unexpected ? [flag("unexpected", unexpected)] : []),
+        ]
+      : [{ ...flag("declared", (row) => row.ownership === "declared", ["registered"]), hint: hint("registered") }]),
     ...(incident ? [flag("incident", incident)] : []),
     flag("stale", (row) => !known(row) && !isGone(row)),
   ];

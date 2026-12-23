@@ -13,7 +13,7 @@
  * `name:nginx state:` keeps the nginx rows on screen instead of bringing
  * every row back between two keystrokes. With neither, every row.
  */
-import { computed, onScopeDispose, ref, shallowRef, watch, type Ref, type WritableComputedRef } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, toValue, watch, type MaybeRefOrGetter, type Ref, type WritableComputedRef } from "vue";
 
 import {
   applyQuery,
@@ -94,9 +94,10 @@ function finishedPart<T>(text: string, schema: QuerySchema<T>): CompiledQuery<T>
   }
 }
 
-export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, schema: QuerySchema<T>, text: Readonly<Ref<string>>): ListQuery<T> {
-  const compiled = computed(() => compileQuery(text.value, schema));
-  const empty = compileQuery<T>("", schema) as { ok: true; query: CompiledQuery<T> };
+/** `fields` is a getter where what the page can answer is only known from its data. */
+export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, fields: MaybeRefOrGetter<QuerySchema<T>>, text: Readonly<Ref<string>>): ListQuery<T> {
+  const compiled = computed(() => compileQuery(text.value, toValue(fields)));
+  const empty = compileQuery<T>("", toValue(fields)) as { ok: true; query: CompiledQuery<T> };
   const settled = shallowRef<CompiledQuery<T>>(compiled.value.ok ? compiled.value.query : empty.query);
   let timer: ReturnType<typeof setTimeout> | undefined;
   watch(compiled, (result) => {
@@ -110,7 +111,7 @@ export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, schema: Que
 
   const active = computed(() => {
     if (compiled.value.ok) return compiled.value.query;
-    const finished = finishedPart(text.value, schema);
+    const finished = finishedPart(text.value, toValue(fields));
     // The settled query is the better one while the text is still part of it: deleting the value of `cpu>80` keeps those rows.
     return finished && !settled.value.source.startsWith(finished.source) ? finished : settled.value;
   });
@@ -143,7 +144,7 @@ export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, schema: Que
     active,
     filtering: computed(() => !active.value.empty),
     sorted: computed(() => active.value.sorts.length > 0),
-    fields: computed(() => describeFields(schema, source.value)),
+    fields: computed(() => describeFields(toValue(fields), source.value)),
   };
 }
 

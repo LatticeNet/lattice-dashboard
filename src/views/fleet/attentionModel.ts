@@ -296,6 +296,11 @@ export function serviceMarks(incidents: readonly Incident[]): Map<string, Servic
   return marks;
 }
 
+/** The services with an open incident about a port nobody signed: what `is:unexpected` finds, and Home counts. */
+export function unexpectedServices(incidents: readonly Incident[]): Set<string> {
+  return new Set([...serviceMarks(incidents)].filter(([, marks]) => marks.some((mark) => mark.unexpected !== undefined)).map(([id]) => id));
+}
+
 /** Monitoring's incident list with this one incident in it. A name would match the same unit of another user. */
 function incidentTarget(incident: Incident): AttentionTarget {
   return { name: "monitoring", query: { view: "incidents", incident: incident.id } };

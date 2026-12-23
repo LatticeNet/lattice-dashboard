@@ -6,7 +6,9 @@
  * The dialog reads the machine for itself, with its system parts, because the
  * hash it sends has to name exactly what it lists. What counts later is what
  * listens beyond the machine, so that is named service by service; the rest is
- * a count. When something changed before the signature arrived, nothing was
+ * a count that opens to every value. A service whose port list the machine cut
+ * short is signed without its ports, so it is named apart and never counted as
+ * looked at. When something changed before the signature arrived, nothing was
  * signed: the dialog reads again, says what is different, and stays.
  */
 import { computed, ref, shallowRef, useId, watch } from "vue";
@@ -22,6 +24,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollCont
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { baselinePlan, planChanges, type BaselinePlan } from "./serviceBalanceModel";
+import ServiceSignEntry from "./ServiceSignEntry.vue";
 import { knownSupervisor } from "./serviceRosterModel";
 import { useSigningWords } from "./useSigningWords";
 
@@ -61,7 +64,7 @@ async function read(): Promise<void> {
   if (!nodeId) return;
   reading.value = true;
   try {
-    const next = baselinePlan(await api.services.list({ node_id: nodeId, system: 1 }), nodeId);
+    const next = baselinePlan(await api.services.list({ node_id: nodeId, system: 1 }, { fresh: true }), nodeId);
     if (mine !== readNo) return;
     plan.value = next;
     if (!next) readFailure.value = t("fleet.services.signing.baseline.readFailed", { reason: t("fleet.services.signing.refused.not_found") });
@@ -76,6 +79,7 @@ function start(): void {
   failure.value = "";
   changed.value = undefined;
   removing.value = false;
+  showsAll.value = false;
   void read();
 }
 watch(
@@ -116,6 +120,8 @@ const runs = computed(() =>
     .join(t("fleet.services.listJoin")),
 );
 const accepts = computed(() => (plan.value?.accepts ?? []).map(words.serviceName).join(t("fleet.services.listJoin")));
+const cut = computed(() => (plan.value?.cut ?? []).map(words.serviceName).join(t("fleet.services.listJoin")));
+const showsAll = ref(false);
 const NAMED = 5;
 const changedLine = computed(() => {
   const names = changed.value;
@@ -144,7 +150,7 @@ async function sign(): Promise<void> {
     // Any 409 says that the list on screen is no longer the one to sign.
     if (error instanceof ApiError && error.status === 409) {
       await read();
-      if (plan.value) changed.value = planChanges(shown, plan.value);
+      if (plan.value) changed.value = planChanges(shown, plan.value).map(words.serviceName);
     } else failure.value = t("fleet.services.signing.baseline.failed", { reason: words.reason(error) });
   } finally {
     pending.value = false;
@@ -229,20 +235,40 @@ function onCloseAutoFocus(event: Event): void {
             <p v-if="runs" class="text-muted-foreground">{{ runs }}</p>
             <p v-if="accepts" class="font-medium text-warning-text [overflow-wrap:anywhere]" data-testid="service-baseline-accepts">{{ t("fleet.services.signing.baseline.accepts", { names: accepts }) }}</p>
             <p v-if="plan.resting" class="text-muted-foreground">{{ t("fleet.services.signing.baseline.resting", { n: formatCount(plan.resting) }, plan.resting) }}</p>
+            <button
+              v-if="plan.covered.length"
+              type="button"
+              class="inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              :aria-expanded="showsAll"
+              data-testid="service-baseline-all"
+              @click="showsAll = !showsAll"
+            >
+              {{ t(showsAll ? "fleet.services.signing.baseline.hideAll" : "fleet.services.signing.baseline.showAll") }}
+            </button>
           </div>
+          <template v-if="showsAll">
+            <p v-if="plan.covered.length !== plan.baseline.services" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.jobs", { n: formatCount(plan.baseline.services) }) }}</p>
+            <ul class="max-h-[min(20rem,40vh)] divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.bulk.list')">
+              <ServiceSignEntry v-for="row in plan.covered" :key="row.id" :row="row" without-machine />
+            </ul>
+          </template>
+          <p v-if="cut" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2" data-testid="service-baseline-cut">
+            <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
+            <span class="min-w-0 [overflow-wrap:anywhere]">{{ t("fleet.services.signing.baseline.cut", { names: cut }) }}</span>
+          </p>
           <section v-if="plan.open.length" class="space-y-1.5">
             <h3 class="font-medium">{{ t("fleet.services.signing.baseline.open", { n: formatCount(plan.open.length) }) }}</h3>
             <ul class="max-h-[min(20rem,40vh)] divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.baseline.open', { n: formatCount(plan.open.length) })" data-testid="service-baseline-open">
-              <li v-for="service in plan.open" :key="service.id" class="grid gap-x-3 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                <span class="min-w-0 [overflow-wrap:anywhere]">{{ service.name }} <span v-if="service.system" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.systemPart") }}</span></span>
+              <li v-for="entry in plan.open" :key="entry.row.id" class="grid gap-x-3 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ words.serviceName(entry.row) }} <span v-if="entry.row.system" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.systemPart") }}</span></span>
                 <span class="min-w-0 text-muted-foreground">
-                  <span v-for="group in service.ports" :key="group.reach" class="block tabular [overflow-wrap:anywhere]">{{ words.portGroup(group) }}</span>
+                  <span v-for="line in entry.listen" :key="line.address" class="block tabular [overflow-wrap:anywhere]">{{ words.listener(line) }}</span>
                 </span>
               </li>
             </ul>
             <p class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.openNote") }}</p>
           </section>
-          <p v-else class="text-muted-foreground">{{ t("fleet.services.signing.baseline.openNone") }}</p>
+          <p v-else-if="!plan.cut.length" class="text-muted-foreground">{{ t("fleet.services.signing.baseline.openNone") }}</p>
         </div>
       </template>
 

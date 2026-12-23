@@ -4,11 +4,12 @@
  */
 import { useI18n } from "vue-i18n";
 
-import { ApiError, type FleetService, type ServiceDeclaration, type ServiceSignResult, type ServiceSnapshot } from "@/lib/api";
+import { ApiError, type FleetService, type ServiceDeclaration, type ServiceDifference, type ServiceSignResult, type ServiceSnapshot } from "@/lib/api";
+import { formatCount } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth";
 
-import { knownRefusal, type ServiceChange } from "./serviceBalanceModel";
-import { knownSupervisor, realName, serviceUser, summarizePorts, type PortGroup, type PortReach } from "./serviceRosterModel";
+import { VALUE_FIELDS, changesOf, firstListeners, knownRefusal, portsMinus, serviceIdentity, type ListenLine, type ServiceChange } from "./serviceBalanceModel";
+import { knownSupervisor, type PortReach } from "./serviceRosterModel";
 
 /** Who signs what the server took over from the old workload records. */
 const TAKEN_OVER = "migration";
@@ -59,19 +60,37 @@ export function useSigningWords() {
     }
   }
 
-  const portGroup = (group: PortGroup): string => t("fleet.services.signing.portAt", { port: group.ports.join(", "), reach: reach(group.reach) });
-
-  /** Ports in one line, at most `limit` of them. */
-  function ports(list: readonly string[], limit = 4): string {
-    const { shown, more, unread } = summarizePorts(list, limit);
-    const names = [...shown.map(portGroup), ...unread].join(t("fleet.services.listJoin"));
-    return more > 0 ? t("fleet.services.signing.andMore", { names, n: more }) : names;
+  /** One address with its ports, exactly as the machine reported the address: "tcp/10.0.0.4:22 (private network)". */
+  function listener(line: ListenLine): string {
+    if (!line.reach) return line.address;
+    const at = line.ports.length === 1 ? `${line.address}:${line.ports[0]}` : `${line.address}: ${line.ports.join(", ")}`;
+    return t("fleet.services.signing.portAt", { port: at, reach: reach(line.reach) });
   }
 
-  /** The values of a snapshot that tell one version of a service from another, in one line. */
-  function values(snapshot: ServiceSnapshot): string {
-    const open = snapshot.listen === null ? t("fleet.services.signing.dialog.portsCut") : ports(snapshot.listen) || t("fleet.services.signing.bulk.noPorts");
-    return [snapshot.image || snapshot.exe, open].filter(Boolean).join(t("fleet.services.listJoin"));
+  /** Differences in one line for a signing dialog: `change` folds addresses of one kind, and here each is named. */
+  function differences(list: readonly ServiceDifference[], limit = 4): string {
+    const parts = list.flatMap((difference): string[] => {
+      const { declared, observed } = difference;
+      if (difference.field !== "listen" || !Array.isArray(declared) || !Array.isArray(observed)) return changesOf([difference]).map(change);
+      const side = (key: "opened" | "closed", ports: string[]): string[] => {
+        const { lines, more } = firstListeners(ports, limit);
+        if (!lines.length) return [];
+        const at = lines.map(listener).join(t("fleet.services.listJoin"));
+        return [t(`fleet.services.signing.change.${key}`, { at: more > 0 ? t("fleet.services.signing.values.morePorts", { text: at, n: formatCount(more) }, more) : at })];
+      };
+      return [...side("opened", portsMinus(observed, declared)), ...side("closed", portsMinus(declared, observed))];
+    });
+    return parts.join(t("fleet.services.listJoin"));
+  }
+
+  /** Every value of a snapshot in one line. Only ports can be left out, and then the line says how many. */
+  function values(snapshot: ServiceSnapshot, limit = 4): string {
+    const fields = VALUE_FIELDS.filter((key) => snapshot[key]).map((key) => (key === "enabled" ? t("fleet.services.signing.change.is", { field: field(key), value: snapshot.enabled! }) : value(key, snapshot[key]!)));
+    if (snapshot.listen === null) return [...fields, t("fleet.services.signing.values.portsCut")].join(t("fleet.services.listJoin"));
+    const { lines, more } = firstListeners(snapshot.listen, limit);
+    const open = lines.length ? lines.map(listener) : [t("fleet.services.signing.bulk.noPorts")];
+    const text = [...fields, ...open].join(t("fleet.services.listJoin"));
+    return more > 0 ? t("fleet.services.signing.values.morePorts", { text, n: formatCount(more) }, more) : text;
   }
 
   /** Who signed or retired it, and when. */
@@ -97,15 +116,17 @@ export function useSigningWords() {
     return error instanceof Error ? error.message : String(error);
   }
 
-  /** What tells the row from another one in a sentence: its own name, with the user when that is what differs. */
+  /** What tells the row from every other one on its machine, with the user in words. */
   function serviceName(row: FleetService): string {
-    const name = realName(row) ?? (row.title || row.name);
-    const uid = serviceUser(row);
+    const { name, uid } = serviceIdentity(row);
     if (uid === undefined) return name;
     return t("fleet.services.nameWithUser", { name, user: uid === "0" ? "root" : t("fleet.services.user", { uid }) });
   }
 
-  return { change, day, field, isMe, ports, portGroup, reason, refusal, serviceName, signature, value, values };
+  /** The same with the machine, for a control in a list of several machines. */
+  const nameOnMachine = (row: FleetService): string => t("fleet.services.nameWithUser", { name: serviceName(row), user: row.node_name || row.node_id });
+
+  return { change, day, differences, field, isMe, listener, nameOnMachine, reason, refusal, serviceName, signature, value, values };
 }
 
 export type SigningWords = ReturnType<typeof useSigningWords>;

@@ -2,27 +2,31 @@
 /**
  * Home's answer to "is everything still as I left it": what changed, is
  * missing, came back or opened a port nobody signed, each leading to its rows.
- * Nothing of that is one quiet line. A count that was not read is never a
- * zero, and neither is a machine that does not report.
+ * Nothing of that is one quiet line, which says that no change was found and
+ * not that there is none: the totals do not count the services that cannot be
+ * compared. A count that was not read is never a zero, and neither is a machine
+ * that does not report.
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { Cloud } from "lucide-vue-next";
 
-import type { IncidentListResponse, ServiceReport } from "@/lib/api";
+import type { Incident, ServiceReport } from "@/lib/api";
 import type { AsyncData } from "@/composables/useAsyncData";
 import { useProof } from "@/composables/useProof";
 import { formatAge, formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { homeCounts, signedShare } from "./serviceBalanceModel";
-import { summarizeCoverage } from "./serviceRosterModel";
+import { unexpectedServices } from "@/views/fleet/attentionModel";
+
+import { homeCounts, signingOf } from "./serviceBalanceModel";
+import { serviceListParams, summarizeCoverage } from "./serviceRosterModel";
 
 const props = defineProps<{
   report: AsyncData<ServiceReport>;
-  /** Left out for a session that may not read incidents. */
-  incidents?: AsyncData<IncidentListResponse>;
+  /** The active incidents, read as the list reads them. Left out for a session that may not. */
+  incidents?: AsyncData<Incident[]>;
   /** Projected spend a month, already formatted. */
   spend?: string;
   now: number;
@@ -32,10 +36,13 @@ const { t, locale } = useI18n();
 
 const LIST = "/platform/cloud";
 const proof = useProof(props.report);
-const totals = computed(() => props.report.data.value?.totals);
-const signed = computed(() => (totals.value ? signedShare(totals.value).signed : 0));
+const incidentsProof = props.incidents && useProof(props.incidents);
+const totals = computed(() => signingOf(props.report.data.value)?.totals);
+const signed = computed(() => totals.value?.declared ?? 0);
 /** A retired service that runs again counts although nothing else is signed. */
-const counts = computed(() => (totals.value ? homeCounts(totals.value, props.incidents?.data.value?.incidents ?? (props.incidents?.data.value ? [] : undefined), "services") : []));
+const unexpected = computed(() => props.incidents?.data.value && unexpectedServices(props.incidents.data.value).size);
+const counts = computed(() => (totals.value ? homeCounts(totals.value, unexpected.value, "services") : []));
+const NOT_KNOWN = { path: LIST, query: { [serviceListParams("services").balance]: "unknown" } };
 const loud = computed(() => counts.value.some((entry) => entry.count > 0));
 const silent = computed(() => summarizeCoverage(props.report.data.value?.coverage ?? []).silent.length);
 
@@ -45,8 +52,9 @@ const notes = computed(() => {
   if (totals.value && (state === "failed" || state === "stale")) lines.push(t("fleet.services.signing.home.stale", { age: formatAge(props.now - (observedAt ?? props.now), locale.value) }));
   else if (!totals.value && props.report.error.value) lines.push(t("fleet.services.signing.home.unread", { reason: error ?? props.report.error.value.message }));
   if (totals.value && silent.value && signed.value) lines.push(t("fleet.services.signing.home.silent", { n: formatCount(silent.value) }, silent.value));
-  const unread = props.incidents?.error.value;
-  if (totals.value && unread && !props.incidents?.data.value) lines.push(t("fleet.services.signing.home.unexpectedUnread", { reason: unread.message }));
+  const exposures = incidentsProof?.value;
+  if (totals.value && exposures && !props.incidents?.data.value && props.incidents?.error.value) lines.push(t("fleet.services.signing.home.unexpectedUnread", { reason: exposures.error ?? props.incidents.error.value.message }));
+  else if (totals.value && exposures && (exposures.state === "failed" || exposures.state === "stale")) lines.push(t("fleet.services.signing.home.unexpectedStale", { age: formatAge(props.now - (exposures.observedAt ?? props.now), locale.value) }));
   return lines;
 });
 </script>
@@ -63,7 +71,7 @@ const notes = computed(() => {
           <RouterLink :to="LIST" class="rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{{ t("fleet.services.signing.home.title") }}</RouterLink>
         </h2>
       </div>
-      <span v-if="spend" class="shrink-0 whitespace-nowrap rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-foreground">{{ spend }}/mo</span>
+      <span v-if="spend" class="shrink-0 whitespace-nowrap rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-foreground">{{ t("fleet.inventory.spend.perMonth", { amount: spend }) }}</span>
     </header>
 
     <div class="space-y-2 border-t border-border/70 pt-3">
@@ -79,7 +87,11 @@ const notes = computed(() => {
           </RouterLink>
         </li>
       </ul>
-      <p v-else-if="totals && signed" class="text-sm text-muted-foreground" data-testid="home-services-quiet">{{ t("fleet.services.signing.home.quiet", { n: formatCount(signed) }, signed) }}</p>
+      <p v-else-if="totals && signed" class="text-sm text-muted-foreground" data-testid="home-services-quiet">
+        {{ t("fleet.services.signing.home.quiet", { n: formatCount(signed) }, signed) }}
+        {{ t("fleet.services.signing.home.comparable") }}
+        <RouterLink :to="NOT_KNOWN" class="rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring">{{ t("fleet.services.signing.home.showUnknown") }}</RouterLink>
+      </p>
       <p v-else-if="totals" class="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground" data-testid="home-services-none">
         {{ t("fleet.services.signing.home.none") }}
         <RouterLink :to="LIST" class="inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">{{ t("fleet.services.signing.home.open") }}</RouterLink>

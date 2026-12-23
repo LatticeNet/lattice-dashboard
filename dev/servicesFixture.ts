@@ -13,6 +13,7 @@
  *   store-1   a list cut short by the agent
  *   edge-13, edge-14   never reported (an agent older than v0.3.13)
  *   relay-3   a service with a thousand ports that do not join into ranges
+ *   db-2      two Compose services called "web", and one that listens on two private addresses and has eight ports
  *
  * And what the query fields read: programs, `enabled` (yes, no, and static,
  * which is neither), a few restarts on a running unit, an image on a registry
@@ -26,9 +27,12 @@
  * machine reports). What was signed about the rows is in servicesLedger.ts.
  */
 import { REACH_ORDER, parseListener, reachOfHost } from "@/components/services/serviceRosterModel";
-import type { FleetService, ServiceCoverage, ServiceReport, ServiceTotals } from "@/lib/api/index";
+import type { FleetService, ServiceCoverage, ServiceReport, SigningReport } from "@/lib/api/index";
 
 import { baselineOf, pendingRecords, weigh } from "./servicesLedger";
+
+/** `?server=old`: the answers of a server from before signing. */
+export const OLD_SERVER = new URLSearchParams(window.location.search).get("server") === "old";
 
 const NOW = Date.now();
 const MINUTE = 60_000;
@@ -86,7 +90,7 @@ const NEVER = new Set(SERVICE_SHAPE === "healthy" ? [] : ["edge-13", "edge-14"])
 const STALE = new Set(SERVICE_SHAPE === "healthy" ? [] : ["edge-12"]);
 const CONTAINERS_STALE = new Set(SERVICE_SHAPE === "healthy" ? [] : ["app-3"]);
 const CUT = new Set(SERVICE_SHAPE === "healthy" ? [] : ["store-1"]);
-const DOCKER = new Set(["app-1", "app-2", "app-3", "app-4", "store-1", "home-nas", "monitor-1", "build-1"]);
+const DOCKER = new Set(["db-2", "app-1", "app-2", "app-3", "app-4", "store-1", "home-nas", "monitor-1", "build-1"]);
 
 type Draft = Partial<FleetService> & { name: string };
 
@@ -188,6 +192,11 @@ function servicesOf(machine: string): Draft[] {
       known("postgresql@16-main.service", "PostgreSQL", "postgres", "database", { origin: "package", ports: ["tcp/10.66.0.4:5432", "tcp/127.0.0.1:5432"], since: ago(52 * DAY), workload_id: `wl_pg_${n}` }),
       known("redis-server.service", "Redis", "redis", "database", { origin: "package", ports: ["tcp/127.0.0.1:6379"], since: ago(52 * DAY) }),
       known("node-exporter.service", "Node exporter", "node-exporter", "monitoring", { ports: ["tcp/100.64.0.7:9100"], since: ago(52 * DAY) }),
+      // Two projects with a service of one name, and a program with more ports than a line holds, on two addresses of one kind.
+      ...(n === 2
+        ? ["shop", "admin"].map((project) => ({ name: "web", supervisor: "compose", compose_project: project, image: `ghcr.io/example/${project}-web:7`, local_name: `${project}/web`, ports: [`tcp/127.0.0.1:${project === "shop" ? 8081 : 8082}`], since: ago(4 * DAY) }) as Draft)
+        : []),
+      ...(n === 2 ? [unit("mail-stack.service", { ports: ["tcp/10.0.0.4:25", "tcp/10.0.0.5:25", "tcp/0.0.0.0:110", "tcp/0.0.0.0:143", "tcp/0.0.0.0:465", "tcp/0.0.0.0:587", "tcp/0.0.0.0:993", "tcp/127.0.0.1:10025"], since: ago(4 * DAY) })] : []),
     ];
   }
   if (role === "batch") {
@@ -217,6 +226,7 @@ function servicesOf(machine: string): Draft[] {
       // Names nobody chose with a table in mind.
       unit("actions-runner-organization-example-infrastructure-monorepo-linux-arm64-ephemeral-pool-07@3.service", { since: ago(2 * DAY) }),
       unit("actions-runner-organization-example-infrastructure-monorepo-linux-arm64-ephemeral-pool-07@4.service", { since: ago(2 * DAY) }),
+      unit("log-collector.service", { ports: ["tcp/0.0.0.0:514", "udp/0.0.0.0:514"], truncated: true, since: ago(2 * DAY) }),
       {
         name: "buildkitd-rootless-cache-warmer-for-the-nightly-multi-arch-release-pipeline",
         supervisor: "container",
@@ -314,8 +324,8 @@ function coverageOf(machines: FixtureMachine[], services: FleetService[]): Servi
   return out;
 }
 
-function totalsOf(services: FleetService[]): ServiceTotals {
-  const totals: ServiceTotals = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0, declared: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0 };
+function totalsOf(services: FleetService[]): SigningReport["totals"] {
+  const totals: SigningReport["totals"] = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0, declared: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0 };
   for (const service of services) {
     if (service.ownership === "declared") totals.declared += 1;
     if (service.balance === "drifted" || service.balance === "gone" || service.balance === "returned" || (service.balance === "undeclared" && !service.system)) totals[service.balance] += 1;
@@ -357,6 +367,13 @@ export function rowsOn(nodeId: string): FleetService[] {
   return ALL.filter((service) => service.node_id === nodeId);
 }
 
+/** The report as it was before signing: none of the new fields, and "declared" for a service that a workload record names. */
+function olderReport(rows: readonly FleetService[], coverage: ServiceCoverage[], system: boolean): ServiceReport {
+  const services = rows.map(({ balance: _balance, ...service }): FleetService => ({ ...service, ownership: service.workload_id || service.name === "lattice-agent.service" ? "declared" : "observed" }));
+  const { declared: _declared, drifted: _drifted, gone: _gone, returned: _returned, undeclared: _undeclared, ...totals } = totalsOf(services);
+  return { services: services.filter((service) => system || !service.system), coverage, totals };
+}
+
 /** GET /api/services, with the node, system and visibility narrowing the server applies. */
 export function serviceReport(query: { node_id?: string; system?: 1 }, visible: (nodeId: string) => boolean): ServiceReport {
   const machines = MACHINES.filter((machine) => visible(machine.id) && (!query.node_id || machine.id === query.node_id));
@@ -364,6 +381,7 @@ export function serviceReport(query: { node_id?: string; system?: 1 }, visible: 
   const coverage = coverageOf(machines, ALL);
   const fresh = (nodeId: string) => coverage.filter((entry) => entry.node_id === nodeId).every((entry) => entry.status === "fresh");
   const weighed = weigh(ALL, machines, fresh);
+  if (OLD_SERVER) return olderReport(ALL.filter((service) => ids.has(service.node_id)), coverage, query.system === 1);
   return {
     services: weighed.filter((service) => query.system === 1 || !service.system || service.declaration),
     coverage,

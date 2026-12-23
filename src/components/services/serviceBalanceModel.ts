@@ -4,9 +4,12 @@
  * a signature covers, what can be done with a row, what a baseline takes in,
  * and how the answers of the server are read.
  *
- * The server compares and decides; this file only says what it found. The one
- * comparison made here is between two sets of values the operator was shown,
- * when they changed while a dialog was open.
+ * The server compares and decides; this file only says what it found. It never
+ * concludes that a field is as signed because the server named no difference:
+ * the server skips what it cannot compare, such as the ports of a service that
+ * does not run, and it does not send the signed values. The one comparison made
+ * here is between two sets of values the operator was shown, when they changed
+ * while a dialog was open.
  *
  * Kept free of Vue so `node --test` covers it directly.
  */
@@ -19,16 +22,38 @@ import type {
   ServiceSignItem,
   ServiceSignResult,
   ServiceSnapshot,
-  ServiceTotals,
+  SigningReport,
+  SigningTotals,
 } from "@/lib/api/sovereignTypes";
-import type { Incident } from "@/lib/api/types";
 
-import { OFF_BALANCES, isGone, parseListener, serviceListParams, summarizePorts, type PortGroup, type PortReach } from "@/components/services/serviceRosterModel";
+import { OFF_BALANCES, REACH_ORDER, isGone, parseListener, reachOfHost, serviceListParams, serviceUser, summarizePorts, type PortReach } from "@/components/services/serviceRosterModel";
 
 /** The most services one request signs. */
 export const MAX_SIGNED = 500;
 /** The longest note, in characters. */
 export const MAX_NOTE = 500;
+
+/**
+ * The report with its signatures, or undefined when the server is from before
+ * signing. Everything about signatures on a page hangs on this one answer; such
+ * a server's "declared" only means that an old workload record names the
+ * service.
+ */
+export function signingOf(report: ServiceReport | undefined): SigningReport | undefined {
+  return report && Array.isArray(report.baselines) && typeof report.totals.declared === "number" ? (report as SigningReport) : undefined;
+}
+
+/**
+ * What tells a service from the others on its machine: the unit, a Compose
+ * service with its project, the container or the process. The title of the
+ * catalogue does not, and neither does the name of a Compose service. The uid
+ * is apart, because people are shown it in words.
+ */
+export function serviceIdentity(service: FleetService): { name: string; uid?: string } {
+  const uid = serviceUser(service);
+  const local = uid === undefined ? service.local_name : service.local_name?.slice(uid.length + 1);
+  return { name: local || service.unit || service.name || service.title, uid };
+}
 
 /* ------------------------------------------------------------------ */
 /* Port lists                                                          */
@@ -84,6 +109,45 @@ export function portsMinus(list: readonly string[], other: readonly string[]): s
     for (const [first, last] of without(spans, taken.get(at) ?? [])) out.push(`${at}:${first === last ? first : `${first}-${last}`}`);
   }
   return out;
+}
+
+/** The listeners of one socket address, exactly as the machine reported the address. */
+export interface ListenLine {
+  /** "tcp/10.0.0.4", "udp/[fe80::1%eth0]"; an entry the console cannot read stands here whole. */
+  address: string;
+  /** "443", "20000-20999". Empty for an entry that was not read. */
+  ports: string[];
+  reach?: PortReach;
+}
+
+/**
+ * A listen list with nothing folded: two addresses of one kind stay two lines,
+ * because which of them a service listens on is part of what gets signed.
+ * Widest reach first.
+ */
+export function listenLines(list: readonly string[]): ListenLine[] {
+  const rank = (line: ListenLine) => (line.reach ? REACH_ORDER.indexOf(line.reach) : -1);
+  return [...portSet(list)]
+    .map(([address, spans]): ListenLine => {
+      const listener = parseListener(`${address}:1`);
+      if (!spans.length || !listener) return { address, ports: [] };
+      return { address, ports: spans.map(([first, last]) => (first === last ? String(first) : `${first}-${last}`)), reach: reachOfHost(listener.host) };
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.address.localeCompare(b.address, undefined, { numeric: true }));
+}
+
+/** The first `limit` port entries of a list, address by address, and how many are left out. */
+export function firstListeners(list: readonly string[], limit: number): { lines: ListenLine[]; more: number } {
+  const lines: ListenLine[] = [];
+  let left = limit;
+  let more = 0;
+  for (const line of listenLines(list)) {
+    const size = Math.max(1, line.ports.length);
+    if (left > 0) lines.push({ ...line, ports: line.ports.slice(0, left) });
+    more += Math.max(0, size - left);
+    left = Math.max(0, left - size);
+  }
+  return { lines, more };
 }
 
 interface PortAt {
@@ -186,18 +250,27 @@ export function snapshotOf(service: FleetService): ServiceSnapshot {
   return { supervisor, origin, enabled, exe, image, listen: service.truncated ? null : service.ports };
 }
 
-/** What was signed, worked out from what runs and what differs: the server sends the difference and not the signed values. */
-export function signedSnapshot(service: FleetService): ServiceSnapshot {
-  const signed = snapshotOf(service);
-  for (const { field, declared } of service.drift ?? []) {
-    if (field === "listen") signed.listen = listOf(declared);
-    else if (VALUE_FIELDS.some((known) => known === field)) signed[field as Exclude<ServiceField, "listen">] = textOf(declared);
-  }
-  return signed;
-}
-
 /** The compared fields besides the ports, in the order a dialog lists them. */
 export const VALUE_FIELDS = ["image", "exe", "enabled", "origin", "supervisor"] as const satisfies readonly ServiceField[];
+
+/**
+ * The server's differences with what runs `now` on the right: after a refusal
+ * that is newer than what the row says. A field that went back to its signed
+ * value is no difference any more.
+ */
+export function signedDifferences(service: FleetService, now: ServiceSnapshot): ServiceDifference[] {
+  return (service.drift ?? []).flatMap((difference): ServiceDifference[] => {
+    const { field, declared } = difference;
+    if (field === "listen") {
+      const [from, to] = [listOf(declared), now.listen];
+      return from && to && !portsMinus(from, to).length && !portsMinus(to, from).length ? [] : [{ field, declared, observed: to }];
+    }
+    const known = VALUE_FIELDS.find((name) => name === field);
+    if (!known) return [difference];
+    const observed = now[known] ?? "";
+    return textOf(declared) === observed ? [] : [{ field, declared, observed }];
+  });
+}
 
 /** Where two sets of values differ. */
 export function differencesOf(from: ServiceSnapshot, to: ServiceSnapshot): ServiceDifference[] {
@@ -210,21 +283,11 @@ export function differencesOf(from: ServiceSnapshot, to: ServiceSnapshot): Servi
   return out;
 }
 
-export interface PortColumn {
-  /** Ports on this side only. */
-  own: PortGroup[];
-  /** Entries on this side only that are not listeners the console can read. */
-  unread: string[];
-}
-
 /** Two port lists side by side: what only one of them has, and how many entries both have. */
-export function portColumns(from: readonly string[], to: readonly string[]): { from: PortColumn; to: PortColumn; same: number } {
+export function portColumns(from: readonly string[], to: readonly string[]): { from: ListenLine[]; to: ListenLine[]; same: number } {
   const lost = portsMinus(from, to);
-  const side = (ports: readonly string[]): PortColumn => {
-    const { all, unread } = summarizePorts(ports, Infinity);
-    return { own: all, unread };
-  };
-  return { from: side(lost), to: side(portsMinus(to, from)), same: portsAt(portsMinus(from, lost)).length };
+  const common = listenLines(portsMinus(from, lost));
+  return { from: listenLines(lost), to: listenLines(portsMinus(to, from)), same: common.reduce((count, line) => count + Math.max(1, line.ports.length), 0) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,9 +313,12 @@ export function signAction(service: FleetService): Extract<LedgerAction, "sign" 
 }
 
 /**
- * Why nobody can say whether a signed service still runs as signed. "idle": the
- * machine's current list does not have it, which is how a packaged unit that
- * something else starts looks between two runs.
+ * Why nobody can say whether a signed service still runs as signed. The server
+ * does not send the reason, so this says no more than the row shows. "cut": its
+ * port list was cut short. "values": the machine reported all of it, and some
+ * signed value cannot be compared. "idle": the machine's current list does not
+ * have a packaged unit, which is how one that something else starts looks
+ * between two runs. "unreported": there is no complete current report about it.
  */
 export type UnknownReason = "unreported" | "cut" | "idle" | "values";
 
@@ -260,7 +326,8 @@ export function unknownReason(service: FleetService, now: number): UnknownReason
   if (service.balance !== "unknown") return undefined;
   if (service.truncated) return "cut";
   if (service.observed_hash) return "values";
-  return Date.parse(service.expires_at ?? "") > now ? "idle" : "unreported";
+  const absent = service.health === "unknown" && service.supervisor === "systemd" && service.origin !== "local";
+  return absent && Date.parse(service.expires_at ?? "") > now ? "idle" : "unreported";
 }
 
 export interface RowAction {
@@ -343,33 +410,38 @@ export function sortResults(rows: readonly FleetService[], results: readonly Ser
 /* ------------------------------------------------------------------ */
 
 export interface OpenService {
-  id: string;
-  name: string;
-  system: boolean;
-  /** Ports beyond this machine, widest reach first. */
-  ports: PortGroup[];
+  row: FleetService;
+  /** Where it listens beyond this machine, widest reach first. */
+  listen: ListenLine[];
 }
 
 export interface BaselinePlan {
   baseline: ServiceBaseline;
-  /** Services the signature covers, by how they run. Empty when the rows do not add up to the server's own count. */
+  /** The services that run, with everything a signature on them would cover. */
+  covered: FleetService[];
+  /** How they run. Empty when the rows do not add up to the server's own count. */
   byRuns: { supervisor: string; count: number }[];
   /** Signed already and running differently: the baseline accepts these changes. */
   accepts: FleetService[];
-  /** Listening beyond this machine, parts of the system too. */
+  /** Listening beyond this machine, parts of the system too. Never one from `cut`. */
   open: OpenService[];
+  /**
+   * The machine cut the port list of these short. They are signed without their
+   * ports, and the baseline cannot say anything about a port of theirs.
+   */
+  cut: FleetService[];
   /** Services that do not run now, which the baseline leaves out. */
   resting: number;
   /** What was shown, to say what changed when the server refuses it. */
-  shown: ReadonlyMap<string, { name: string; hash: string }>;
+  shown: ReadonlyMap<string, FleetService>;
 }
-
-const REACH_BEYOND: readonly PortReach[] = ["any", "public", "private"];
 
 /** A service that runs and is past its start: only then does the server take it into a baseline. */
 function isUp(service: FleetService): boolean {
   return service.health === "running" && service.active !== "activating";
 }
+
+const beyondMachine = (row: FleetService): ListenLine[] => listenLines(row.ports).filter((line) => line.reach !== "local");
 
 /**
  * What signing the baseline of one node means, from a report read with the
@@ -378,43 +450,41 @@ function isUp(service: FleetService): boolean {
  * not add up.
  */
 export function baselinePlan(report: Pick<ServiceReport, "services" | "baselines">, nodeId: string): BaselinePlan | undefined {
-  const baseline = report.baselines.find((entry) => entry.node_id === nodeId);
+  const baseline = report.baselines?.find((entry) => entry.node_id === nodeId);
   if (!baseline) return undefined;
   const known = report.services.filter((row) => row.node_id === nodeId && row.observed_hash);
   const covered = known.filter((row) => !row.system && isUp(row));
   const counts = new Map<string, number>();
   for (const row of covered) counts.set(row.supervisor, (counts.get(row.supervisor) ?? 0) + 1);
-  const open = known
-    .filter((row) => row.system || isUp(row))
-    .map((row): OpenService => ({ id: row.id, name: row.title || row.name, system: row.system, ports: summarizePorts(row.ports, Infinity).all.filter((group) => REACH_BEYOND.includes(group.reach)) }))
-    .filter((service) => service.ports.length > 0)
-    .sort((a, b) => Number(a.system) - Number(b.system) || REACH_BEYOND.indexOf(a.ports[0]!.reach) - REACH_BEYOND.indexOf(b.ports[0]!.reach) || a.name.localeCompare(b.name));
+  const listening = known.filter((row) => row.system || isUp(row));
+  const reach = (entry: OpenService) => REACH_ORDER.indexOf(entry.listen[0]?.reach ?? "any");
   return {
     baseline,
+    covered,
     byRuns: covered.length === baseline.services ? [...counts].map(([supervisor, count]) => ({ supervisor, count })).sort((a, b) => b.count - a.count) : [],
     accepts: covered.filter((row) => row.balance === "drifted" || row.balance === "returned"),
-    open,
+    open: listening
+      .filter((row) => !row.truncated)
+      .map((row): OpenService => ({ row, listen: beyondMachine(row) }))
+      .filter((entry) => entry.listen.length > 0)
+      .sort((a, b) => Number(a.row.system) - Number(b.row.system) || reach(a) - reach(b) || serviceIdentity(a.row).name.localeCompare(serviceIdentity(b.row).name)),
+    cut: listening.filter((row) => row.truncated),
     resting: known.filter((row) => !row.system && !isUp(row)).length,
-    shown: new Map([...covered, ...known.filter((row) => row.system)].map((row) => [row.id, { name: row.title || row.name, hash: row.observed_hash! }])),
+    shown: new Map([...covered, ...known.filter((row) => row.system)].map((row) => [row.id, row])),
   };
 }
 
-/** The names of what is new, gone or different between two plans of one node. */
-export function planChanges(before: BaselinePlan, after: BaselinePlan): string[] {
-  const names: string[] = [];
-  for (const [id, { name, hash }] of after.shown) if (before.shown.get(id)?.hash !== hash) names.push(name);
-  for (const [id, { name }] of before.shown) if (!after.shown.has(id)) names.push(name);
-  return names;
+/** What is new, gone or different between two plans of one node. */
+export function planChanges(before: BaselinePlan, after: BaselinePlan): FleetService[] {
+  const rows: FleetService[] = [];
+  for (const [id, row] of after.shown) if (before.shown.get(id)?.observed_hash !== row.observed_hash) rows.push(row);
+  for (const [id, row] of before.shown) if (!after.shown.has(id)) rows.push(row);
+  return rows;
 }
 
 /* ------------------------------------------------------------------ */
 /* Counts                                                              */
 /* ------------------------------------------------------------------ */
-
-/** "38 of 520 signed". A retired service is in neither number. */
-export function signedShare(totals: ServiceTotals): { signed: number; of: number } {
-  return { signed: totals.declared, of: totals.declared + totals.undeclared };
-}
 
 /** The ports in an exposure incident's `result`: "tcp/0.0.0.0:8080, udp/[::]:53 and 3 more". */
 export function unexpectedPorts(result: string): { ports: PortAt[]; more: number } {
@@ -426,13 +496,10 @@ export function unexpectedPorts(result: string): { ports: PortAt[]; more: number
 export type HomeCount = "drifted" | "gone" | "returned" | "unexpected";
 
 /** The counts of Home's card with where each one leads. `unexpected` is left out while the incidents it comes from are not read. */
-export function homeCounts(totals: ServiceTotals, incidents: readonly Pick<Incident, "kind" | "state">[] | undefined, stateKey: string): { key: HomeCount; count: number; query: Record<string, string> }[] {
+export function homeCounts(totals: SigningTotals, unexpected: number | undefined, stateKey: string): { key: HomeCount; count: number; query: Record<string, string> }[] {
   const params = serviceListParams(stateKey);
   const counts: { key: HomeCount; count: number; query: Record<string, string> }[] = OFF_BALANCES.map((key) => ({ key, count: totals[key], query: { [params.balance]: key } }));
-  if (incidents) {
-    const count = incidents.filter((incident) => incident.kind === "exposure.unexpected" && (incident.state === "open" || incident.state === "acknowledged")).length;
-    // A part of the system can open a port too, and the list leaves those out unless asked.
-    counts.push({ key: "unexpected", count, query: { [params.q]: "is:unexpected", [params.system]: "1" } });
-  }
+  // A part of the system can open a port too, and the list leaves those out unless asked.
+  if (unexpected !== undefined) counts.push({ key: "unexpected", count: unexpected, query: { [params.q]: "is:unexpected", [params.system]: "1" } });
   return counts;
 }

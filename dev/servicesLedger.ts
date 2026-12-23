@@ -23,7 +23,9 @@
  *
  * The answers to a baseline, `?baseline=`: `conflict` (409 once, with a new
  * port on the machine), `fail` (502), `none` (no machine has one). A machine
- * whose lists are old or cut cannot get one: node_012 and node_034.
+ * whose lists are old or cut cannot get one: node_012 and node_034. On node_032
+ * the port list of one service is cut, and node_012 has one from before it went
+ * silent.
  */
 import { differencesOf, snapshotOf } from "@/components/services/serviceBalanceModel";
 import { ApiError } from "@/lib/api/client";
@@ -80,6 +82,9 @@ const id = (node: number, rest: string) => `service:node_${String(node).padStart
 
 /** Signed values that differ from what the fixture runs. */
 const CHANGED: Record<string, Partial<ServiceSnapshot>> = {
+  // Stopped since, so the server compares no ports: only the start at boot differs.
+  [id(7, "systemd/knockd.service")]: { enabled: "enabled", listen: ["udp/0.0.0.0:7001"] },
+  [id(38, "systemd/mail-stack.service")]: { listen: ["tcp/10.0.0.4:25", "tcp/0.0.0.0:110", "tcp/0.0.0.0:143", "tcp/0.0.0.0:465", "tcp/0.0.0.0:587", "tcp/0.0.0.0:993", "tcp/127.0.0.1:10025"] },
   [id(23, "systemd/nginx.service")]: { listen: ["tcp/0.0.0.0:80"] },
   [id(23, "compose/shop/web")]: { image: "ghcr.io/example/shop-web:2026.11.9", listen: ["tcp/127.0.0.1:8080"] },
   [id(37, "systemd/redis-server.service")]: { listen: ["tcp/127.0.0.1:6379", "tcp/10.66.0.4:6379"] },
@@ -116,13 +121,15 @@ function seed(rows: readonly FleetService[]): void {
     else if (row.workload_id) put(row.id, snapshotOf(row), as(3, { signed_by: "migration", name: "Main database" }));
     else if (row.id === id(20, "systemd/realm.service")) put(row.id, snapshotOf(row), as(8, { state: "retired", note: "Moved to relay-7." }));
     else if (row.id === id(3, "process/0/python3")) put(row.id, snapshotOf(row), as(400, { state: "retired", signed_by: "second-operator" }));
+    // Its port list is cut now, so nothing can be said about the ports.
+    else if (row.id === id(32, "systemd/log-collector.service")) put(row.id, { ...snapshotOf(row), listen: ["tcp/0.0.0.0:514"] }, as(5));
     // Signed while the agent had cut the port list, so nothing can be said about the ports.
     else if (row.id === id(31, "systemd/worker.service")) put(row.id, { ...snapshotOf(row), listen: null }, as(5));
   }
   if (SIGNED === "mix") for (const { id: key, days } of ABSENT) put(key, { supervisor: "systemd", listen: [] }, as(days));
   if (BASELINE === "none") return;
   const machines = new Set(rows.map((row) => row.node_id));
-  for (const node of SIGNED === "all" ? machines : ["node_001", "node_016", "node_018", "node_037"]) baselines.set(node, { signed_by: node === "node_016" ? "second-operator" : me, signed_at: ago(20) });
+  for (const node of SIGNED === "all" ? machines : ["node_001", "node_012", "node_016", "node_018", "node_037"]) baselines.set(node, { signed_by: node === "node_016" ? "second-operator" : me, signed_at: ago(20) });
 }
 
 /* -------------------------------- reading -------------------------------- */

@@ -19,7 +19,7 @@
  * fail:later (the first read lands), missing (404).
  *
  * `?fail=incidents` fails every incident read, `?fail=incidents:later` all but
- * the first.
+ * the first of each question.
  */
 import { ApiError } from "@/lib/api/client";
 import type { CleanupItem, CleanupReport, Incident, IncidentAffected, IncidentListQuery, IncidentListResponse } from "@/lib/api/index";
@@ -187,11 +187,13 @@ function build(): Incident[] {
 
 let incidents = build();
 const FAIL = PARAMS.get("fail");
-let incidentReads = 0;
+/** Reads by question: Home asks twice, for its panel and for its counts. */
+const incidentReads = new Map<string, number>();
 
 export function listIncidents(query: IncidentListQuery = {}): IncidentListResponse {
-  incidentReads += 1;
-  if (FAIL === "incidents" || (FAIL === "incidents:later" && incidentReads > 1)) throw new ApiError(502, "bad_gateway", "incidents read failed: upstream timed out after 10s");
+  const question = JSON.stringify(query);
+  incidentReads.set(question, (incidentReads.get(question) ?? 0) + 1);
+  if (FAIL === "incidents" || (FAIL === "incidents:later" && incidentReads.get(question)! > 1)) throw new ApiError(502, "bad_gateway", "incidents read failed: upstream timed out after 10s");
   const states = query.state?.split(",");
   return {
     incidents: incidents.filter((incident) => (!states || states.includes(incident.state)) && (!query.node_id || incident.node_id === query.node_id)).slice(0, query.limit ?? 500).map((incident) => ({ ...incident })),

@@ -33,7 +33,7 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
-import { Archive, CircleHelp, CircleX, Diff, FileText, Globe, ListChecks, LoaderCircle, Network, PenLine, RotateCw, Search, SearchX, Server, Trash2, Undo2, X } from "lucide-vue-next";
+import { Archive, CircleHelp, CircleX, Diff, FileText, Flag, Globe, ListChecks, LoaderCircle, Network, PenLine, RotateCw, Search, SearchX, Server, Trash2, Undo2, X } from "lucide-vue-next";
 
 import { api, type FleetService, type GroupView, type Incident, type Node, type ServiceHealth } from "@/lib/api";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
@@ -55,19 +55,18 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import ListQueryBar from "@/components/common/ListQueryBar.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import type { RowGroup } from "@/components/common/tableGroupModel";
+import { selectedInOrder } from "@/components/common/tableRowsModel";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 
 import {
   MAX_SIGNED,
-  changesOf,
   keptSelection,
   mainAction,
   rowActions,
   signBlock,
-  unexpectedPorts,
-  unknownReason,
+  signingOf,
   type LedgerAction,
 } from "./serviceBalanceModel";
 import ServiceBaselineDialog from "./ServiceBaselineDialog.vue";
@@ -75,6 +74,7 @@ import ServiceBulkSignDialog from "./ServiceBulkSignDialog.vue";
 import ServiceCoverageLine from "./ServiceCoverageLine.vue";
 import ServiceReviewDialog from "./ServiceReviewDialog.vue";
 import ServiceSignedLine from "./ServiceSignedLine.vue";
+import ServiceStateCell from "./ServiceStateCell.vue";
 import { SERVICE_QUERY_EXAMPLES, SERVICE_QUERY_SAMPLES, plainTextQuery, queryNeeds, queryPending, serviceQuerySchema } from "./serviceQuery";
 import {
   HEALTH_ORDER,
@@ -88,7 +88,6 @@ import {
   categoryCodec,
   filterServices,
   groupByCodec,
-  hasPortDetail,
   healthCounts,
   healthFilterCodec,
   healthOf,
@@ -97,17 +96,14 @@ import {
   isHiddenPart,
   isUnmanaged,
   kindGroupKeys,
-  knownSupervisor,
+  listedCount,
   narrowServices,
-  realName,
   offBalance,
   serviceGroupSummary,
   serviceListParams,
   serviceRank,
   serviceRowCodec,
   serviceSearchCodec,
-  serviceState,
-  serviceUser,
   sortServices,
   summarizeCoverage,
   summarizePorts,
@@ -116,10 +112,9 @@ import {
   type HealthFilter,
   type OffBalance,
   type PortReach,
-  type PortSummary,
-  type ServiceState,
 } from "./serviceRosterModel";
 import { useLinkedRow } from "./useLinkedRow";
+import { useServiceRowView } from "./useServiceRowView";
 import { useSigningWords } from "./useSigningWords";
 import { SERVICE_POLL_MS, useServiceReport, type ServiceReportSource } from "./useServiceReport";
 
@@ -140,13 +135,23 @@ const source = props.source ?? useServiceReport({ nodeId: () => props.nodeId });
 const { report, showSystem, confined } = source;
 const fleet = computed(() => !props.nodeId);
 
+/** The part of the report about signatures. */
+const signatures = computed(() => signingOf(report.data.value));
+/** False once a server from before signing answered: the list is then the one it always was, without a control or a word about signatures. */
+const signing = computed(() => !report.data.value || !!signatures.value);
+
 /* ------------------------------ address state ----------------------------- */
 
 const owned = useOwnedRoute();
 const params = serviceListParams(source.stateKey);
 const search = bindQueryParam(owned, params.q, serviceSearchCodec);
 const health = bindQueryParam(owned, params.health, healthFilterCodec);
-const balance = bindQueryParam(owned, params.balance, balanceFilterCodec);
+const balanceParam = bindQueryParam(owned, params.balance, balanceFilterCodec);
+/** Filters nothing where the server keeps no signatures: every row would go without a word. */
+const balance = computed<BalanceFilter>({
+  get: () => (signing.value ? balanceParam.value : "all"),
+  set: (value) => (balanceParam.value = value),
+});
 const category = bindQueryParam(owned, params.category, categoryCodec);
 const groupBy = bindQueryParam(owned, params.group, groupByCodec);
 
@@ -251,7 +256,8 @@ const groupNames = computed(() => new Map((groups.data.value ?? []).map((group) 
 const nodesById = computed(() => new Map((props.nodes?.data.value ?? []).map((node) => [node.id, node] as const)));
 
 // The machines, the group names and the marks are read when the query runs, so it follows lists that load later.
-const querySchema = serviceQuerySchema({
+const querySchema = computed(() => serviceQuerySchema({
+  signing: signing.value,
   fleet: fleet.value
     ? {
         nodeOf: props.nodes && ((row) => nodesById.value.get(row.node_id)),
@@ -260,9 +266,9 @@ const querySchema = serviceQuerySchema({
     : undefined,
   incident: canReadIncidents ? (row) => (incidents.data.value ? marks.value.has(row.id) : undefined) : undefined,
   unexpected: canReadIncidents ? (row) => (incidents.data.value ? unexpectedOn(row) !== undefined : undefined) : undefined,
-});
+}));
 const queryText = useQueryText(search);
-const query = useListQuery(ordered, querySchema, queryText);
+const query = useListQuery(ordered, () => querySchema.value, queryText);
 /** What the query and the category keep: what the state counts are over. */
 const narrowed = computed(() => narrowServices(query.rows.value, filter.value));
 /** The rows on the page: broken first unless the query sorts. */
@@ -279,14 +285,14 @@ watch(
   (data) => {
     if (!data || checkedPlainText) return;
     checkedPlainText = true;
-    const plain = plainTextQuery(queryText.value, data.services, querySchema);
+    const plain = plainTextQuery(queryText.value, data.services, querySchema.value);
     if (plain) queryText.value = plain;
   },
   { immediate: true },
 );
 
 const examples = computed(() =>
-  SERVICE_QUERY_EXAMPLES.filter((example) => fleet.value || !example.fleet).map((example) => ({ query: example.query, note: t(`fleet.services.query.examples.${example.key}`) })),
+  SERVICE_QUERY_EXAMPLES.filter((example) => (fleet.value || !example.fleet) && (example.signing ?? signing.value) === signing.value).map((example) => ({ query: example.query, note: t(`fleet.services.query.examples.${example.key}`) })),
 );
 const help = computed(() => ({
   samples: SERVICE_QUERY_SAMPLES,
@@ -331,7 +337,7 @@ const noticesAbove = computed(() => rows.value.length > 0 || !!report.error.valu
 const MARKED_MS = 6_000;
 const SEARCH_FIELD = "[data-testid=service-query-field]";
 const linkedRow = bindQueryParam(owned, params.row, serviceRowCodec);
-const table = shallowRef<{ revealRow: (key: string) => boolean } | null>(null);
+const table = shallowRef<{ revealRow: (key: string) => boolean; orderedIds: () => string[] } | null>(null);
 const markedRow = ref<string | null>(null);
 let unmark: ReturnType<typeof setTimeout> | undefined;
 onScopeDispose(() => clearTimeout(unmark));
@@ -376,12 +382,6 @@ const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSyst
 /* ---------------------------------- cells --------------------------------- */
 
 const HEALTH_ICON: Partial<Record<ServiceHealth, Component>> = { failed: CircleX, flapping: RotateCw, unknown: CircleHelp };
-const TONE_INK: Record<ServiceState["tone"], string> = {
-  destructive: "font-medium text-destructive",
-  warning: "font-medium text-warning-text",
-  muted: "text-muted-foreground",
-  success: "text-foreground",
-};
 const GLYPH_INK: Record<ServiceHealth, string> = {
   failed: "text-destructive",
   flapping: "text-warning-text",
@@ -391,151 +391,11 @@ const GLYPH_INK: Record<ServiceHealth, string> = {
 };
 const OFF_ICON: Record<string, Component> = { drifted: Diff, gone: SearchX, returned: Undo2 } satisfies Record<OffBalance, Component>;
 const isOff = (state: string): state is OffBalance => state in OFF_ICON;
-const isBroken = (row: FleetService): boolean => !isGone(row) && ["failed", "flapping"].includes(healthOf(row.health));
 /** The row's mark is the one of what differs, unless the service is broken as well. */
-const offGlyph = (row: FleetService): boolean => isOff(row.balance) && !isBroken(row);
+const offGlyph = (row: FleetService): boolean => isOff(row.balance ?? "") && !view(row).broken;
 const REACH_ICON: Record<PortReach, Component> = { any: Globe, public: Globe, private: Network, local: Server };
 
-function age(at: string | undefined): string {
-  return at ? formatAge(now.value - Date.parse(at), locale.value) : "";
-}
-
-function supervisorLabel(row: FleetService): string {
-  const known = knownSupervisor(row.supervisor);
-  return known ? t(`fleet.services.supervisor.${known}`) : row.supervisor;
-}
-
-/** Whose it is, for a user unit or a loose process: two users can run the same name on one machine. */
-function userLabel(row: FleetService): string {
-  const uid = serviceUser(row);
-  if (uid === undefined) return "";
-  return uid === "0" ? "root" : t("fleet.services.user", { uid });
-}
-
-/** The line under "how it runs": the image of a container, the user of a user unit, or the user and process count of a loose process. */
-function runsDetail(row: FleetService): string {
-  if (row.supervisor === "compose" || row.supervisor === "container") return row.image ?? "";
-  const processes = isUnmanaged(row) && (row.count ?? 0) > 1 ? t("fleet.services.processes", { n: formatCount(row.count!) }) : "";
-  return [userLabel(row), processes].filter(Boolean).join(t("fleet.services.listJoin"));
-}
-
-function failureWords(state: ServiceState): string {
-  const reason = state.reason;
-  if (!reason) return "";
-  if (reason.kind === "exitCode") return t("fleet.services.state.exitCode", { code: reason.code });
-  return reason.kind === "result" ? t(`fleet.services.state.result.${reason.result}`) : reason.text;
-}
-
-/** The state in words: what an operator would say, with the number that matters. */
-function stateLines(row: FleetService): { primary: string; secondary: string; ink: string; short: boolean } {
-  if (unknownReason(row, now.value) === "idle") return { primary: t("fleet.services.signing.line.idle"), secondary: "", ink: TONE_INK.muted, short: false };
-  const state = serviceState(row);
-  const replicas = state.replicas ? t("fleet.services.state.replicas", { running: state.replicas.running, total: state.replicas.total }) : "";
-  const why = failureWords(state);
-  let primary = "";
-  let secondary = "";
-  switch (state.health) {
-    case "failed":
-      primary = why ? t("fleet.services.state.failedWith", { reason: why }) : t("fleet.services.state.failed");
-      secondary = replicas;
-      break;
-    case "flapping":
-      primary = state.restarts ? t("fleet.services.state.flappingCount", { n: formatCount(state.restarts) }) : t("fleet.services.state.flapping");
-      secondary = why;
-      break;
-    case "unknown":
-      primary = t("fleet.services.state.unknown");
-      secondary = state.lastSeen ? t("fleet.services.state.lastSeen", { age: age(state.lastSeen) }) : "";
-      break;
-    case "stopped":
-      primary = t("fleet.services.state.stopped");
-      secondary = replicas;
-      break;
-    default:
-      primary = replicas || (state.since ? t("fleet.services.state.runningFor", { age: age(state.since) }) : t("fleet.services.state.running"));
-      secondary = replicas && state.since ? t("fleet.services.state.since", { age: age(state.since) }) : "";
-  }
-  // `short`: it answers, with a replica down. The mark beside the name turns amber with the sentence.
-  return { primary, secondary, ink: TONE_INK[state.tone], short: state.health === "running" && state.tone === "warning" };
-}
-
-/** What differs from the signature, in one line that opens the decision. Undefined for a row that asks for none. */
-interface SigningLine {
-  text: string;
-  /** How many more differences the dialog has. */
-  more: number;
-  /** Under the line, in place of the state of a service that has none. */
-  detail?: string;
-  /** For the tooltip and a screen reader: every difference. */
-  whole: string;
-}
-function signingLine(row: FleetService): SigningLine | undefined {
-  const line = (text: string, over: Partial<SigningLine> = {}): SigningLine => ({ text, more: 0, whole: text, ...over });
-  const off = offBalance(row);
-  const date = words.day(row.declaration?.signed_at);
-  if (off === "gone") {
-    const checked = age(row.observed_at);
-    return line(t("fleet.services.signing.balance.gone"), {
-      detail: checked ? t("fleet.services.signing.line.goneChecked", { date, age: checked }) : t("fleet.services.signing.line.goneSigned", { date }),
-    });
-  }
-  if (off === "returned") return line(t("fleet.services.signing.balance.returned"), { detail: t("fleet.services.signing.line.returned", { date }) });
-  if (off === "drifted") {
-    const changes = changesOf(row.drift ?? []).map(words.change);
-    if (!changes.length) return line(t("fleet.services.signing.balance.drifted"));
-    return line(t("fleet.services.signing.line.drifted", { change: changes[0]! }), {
-      more: changes.length - 1,
-      whole: t("fleet.services.signing.line.drifted", { change: changes.join(t("fleet.services.listJoin")) }),
-    });
-  }
-  const unexpected = unexpectedOn(row);
-  if (unexpected === undefined) return undefined;
-  const { ports, more } = unexpectedPorts(unexpected);
-  const names = ports.map(({ port, reach }) => t("fleet.services.signing.portAt", { port, reach: t(`fleet.services.ports.reach.${reach}`) }));
-  if (!names.length) return line(t("fleet.services.signing.home.unexpected"));
-  return line(t("fleet.services.signing.line.unexpected", { port: names[0]! }), {
-    more: names.length - 1 + more,
-    whole: t("fleet.services.signing.line.unexpected", { port: names.join(t("fleet.services.listJoin")) }),
-  });
-}
-
-/** What a row's cells print, worked out when the row is first drawn and kept until the next read, so typing costs only the rows on the page. */
-interface RowView {
-  health: ServiceHealth;
-  name: string;
-  realName?: string;
-  runs: string;
-  runsDetail: string;
-  ports: PortSummary;
-  portDetail: boolean;
-  state: ReturnType<typeof stateLines>;
-  signing?: SigningLine;
-}
-function viewOf(row: FleetService): RowView {
-  const ports = summarizePorts(row.ports);
-  return {
-    health: healthOf(row.health),
-    name: row.title || row.name,
-    realName: realName(row),
-    runs: supervisorLabel(row),
-    runsDetail: runsDetail(row),
-    ports,
-    portDetail: hasPortDetail(row, ports),
-    state: stateLines(row),
-    signing: signingLine(row),
-  };
-}
-/** Empty again after each read (new rows, a new "now") and in another language. */
-const views = computed(() => {
-  void [now.value, locale.value, marks.value];
-  return new WeakMap<FleetService, RowView>();
-});
-function view(row: FleetService): RowView {
-  const cache = views.value;
-  let known = cache.get(row);
-  if (!known) cache.set(row, (known = viewOf(row)));
-  return known;
-}
+const { view, supervisorLabel } = useServiceRowView({ now, marks, unexpectedOn });
 
 /** Counts for each group row, by group key. */
 const groupSummaries = computed(() => {
@@ -597,13 +457,14 @@ function groupCount(group: RowGroup<FleetService>): string {
 /* --------------------------------- columns --------------------------------- */
 
 /** The server decides node by node, so a session confined to some nodes signs there. */
-const maySign = computed(() => auth.can("workload:admin"));
+const maySign = computed(() => !!signatures.value && auth.can("workload:admin"));
 
 const columns = computed<DataTableColumn<FleetService>[]>(() => [
-  { key: "service", label: t("fleet.services.columns.service"), sortable: true, value: (row) => row.title || row.name, class: "[--pin-max:24rem] md:w-[30%] max-md:[--pin-share:max(38vw,min(50vw,12rem))]" },
+  { key: "service", label: t("fleet.services.columns.service"), sortable: true, value: (row) => row.title || row.name, class: "[--pin-max:24rem] md:w-[30%] max-md:[--pin-share:max(38vw,min(56vw,13.5rem))]" },
   ...(fleet.value ? [{ key: "machine", label: t("fleet.services.columns.machine"), sortable: true, value: (row: FleetService) => row.node_name || row.node_id }] : []),
+  // On a phone the state stands under the name (cell-service): this column would be off screen, and it is what the page is about.
   // State sits before how it runs and the ports: at 768 px the table scrolls sideways, and what is broken and where has to be in view before that.
-  { key: "state", label: t("fleet.services.columns.state"), sortable: true, value: serviceRank },
+  { key: "state", label: t("fleet.services.columns.state"), sortable: true, value: serviceRank, class: "max-md:hidden" },
   { key: "runs", label: t("fleet.services.columns.runs"), value: supervisorLabel },
   { key: "ports", label: t("fleet.services.columns.ports") },
   // 44 px on a phone: the menu trigger, no padding around it.
@@ -613,14 +474,14 @@ const columns = computed<DataTableColumn<FleetService>[]>(() => [
 /* --------------------------------- signing --------------------------------- */
 
 const root = ref<HTMLElement | null>(null);
-const baselines = computed(() => new Map((report.data.value?.baselines ?? []).map((entry) => [entry.node_id, entry] as const)));
+const baselines = computed(() => new Map((signatures.value?.baselines ?? []).map((entry) => [entry.node_id, entry] as const)));
 
 const ACTION_ICON: Record<LedgerAction | "undeclare", Component> = { sign: PenLine, accept: Diff, signAgain: Undo2, retire: Archive, view: FileText, undeclare: Trash2 };
 
-function baselineLabel(row: FleetService): string {
+/** "Set baseline on edge-01", for the row menu and the header of a machine's group. */
+function baselineLabel(row: Pick<FleetService, "node_id" | "node_name">): string {
   const machine = row.node_name || row.node_id;
-  const at = baselines.value.get(row.node_id)?.signed_at;
-  return at ? t("fleet.services.signing.baseline.changeFor", { machine, date: words.day(at) }) : t("fleet.services.signing.baseline.setFor", { machine });
+  return t(baselines.value.get(row.node_id)?.signed_at ? "fleet.services.signing.baseline.changeFor" : "fleet.services.signing.baseline.setFor", { machine });
 }
 
 function menuItems(row: FleetService): RowMenuItem[] {
@@ -635,6 +496,8 @@ function menuItems(row: FleetService): RowMenuItem[] {
   if (!signBlock(row) && !selecting.value) {
     items.push({ key: "select", label: t("fleet.services.signing.summary.select"), icon: ListChecks, run: () => { selecting.value = true; selected.value = new Set([row.id]); } });
   }
+  // A node's own page has the button above its list.
+  if (fleet.value) items.push({ key: "baseline", label: baselineLabel(row), icon: Flag, run: () => openBaseline(row.node_id, row.id) });
   return items;
 }
 
@@ -704,8 +567,8 @@ async function confirmUndeclare(): Promise<void> {
 
 const baselineOpen = ref(false);
 const baselineNode = ref("");
-function openBaseline(nodeId = props.nodeId ?? ""): void {
-  rememberOpener();
+function openBaseline(nodeId = props.nodeId ?? "", rowId = ""): void {
+  rememberOpener(rowId);
   baselineNode.value = nodeId;
   baselineOpen.value = true;
 }
@@ -718,9 +581,11 @@ function toggleSelecting(): void {
   selecting.value = !selecting.value;
   if (!selecting.value) selected.value = new Set();
 }
+/** The name a control says: two rows can share a title, never this. */
+const controlName = (row: FleetService): string => (fleet.value ? words.nameOnMachine(row) : words.serviceName(row));
 const canSelectRow = (row: FleetService): boolean => !signBlock(row);
 const selectLabel = (row: FleetService): string =>
-  t("fleet.services.signing.bulk.selectRow", { name: fleet.value ? t("fleet.services.nameWithUser", { name: words.serviceName(row), user: row.node_name || row.node_id }) : words.serviceName(row) });
+  t("fleet.services.signing.bulk.selectRow", { name: controlName(row) });
 // A row that left the list, or that someone signed meanwhile, leaves the selection with it.
 watch(all, (list) => {
   const kept = keptSelection(selected.value, list);
@@ -729,16 +594,17 @@ watch(all, (list) => {
 
 const bulkRows = shallowRef<FleetService[]>([]);
 const bulkOpen = ref(false);
-/** In the list's own order, rows that a filter hides now included: they are still selected, and the dialog names them all. */
+/** In the order on screen; the rows that a filter hides follow, because they are still selected and the dialog names them all. */
+const selectedIds = (): string[] => selectedInOrder(selected.value, table.value?.orderedIds() ?? [], ordered.value.map((row) => row.id));
 function openBulk(): void {
   if (selected.value.size > MAX_SIGNED) return;
   rememberOpener();
-  bulkRows.value = ordered.value.filter((row) => selected.value.has(row.id));
+  const byId = new Map(ordered.value.map((row) => [row.id, row] as const));
+  bulkRows.value = selectedIds().flatMap((id) => byId.get(id) ?? []);
   if (bulkRows.value.length) bulkOpen.value = true;
 }
 function keepFirst(): void {
-  const first = [...rows.value, ...ordered.value].filter((row) => selected.value.has(row.id)).map((row) => row.id);
-  selected.value = new Set([...new Set(first)].slice(0, MAX_SIGNED));
+  selected.value = new Set(selectedIds().slice(0, MAX_SIGNED));
 }
 function onBulkSigned(ids: string[]): void {
   const left = new Set(selected.value);
@@ -752,6 +618,9 @@ function onBulkSigned(ids: string[]): void {
 
 /** No machine in view has ever sent a list: an empty table then means "not told", not "nothing runs". */
 const neverReported = computed(() => coverage.value.machines > 0 && coverage.value.silent.length === coverage.value.machines);
+/** A list can be there: some machine has reported at some time. */
+const everReported = computed(() => coverage.value.silent.filter((machine) => machine.gaps.some((gap) => gap.kind === "never")).length < coverage.value.machines);
+const ownBaseline = computed(() => (props.nodeId ? baselines.value.get(props.nodeId) : undefined));
 const hiddenSystem = computed(() => (system.value === "hidden" ? (totals.value?.system ?? 0) : 0));
 const hasData = computed(() => report.data.value !== undefined);
 const noMatchText = computed(() => {
@@ -795,7 +664,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             data-lead
             class="flex items-center gap-1.5 max-sm:-mx-4 max-sm:w-screen max-sm:overflow-x-auto max-sm:px-4 max-sm:[scrollbar-width:none] sm:flex-wrap max-sm:[&::-webkit-scrollbar]:hidden"
             role="group"
-            :aria-label="t('fleet.services.signing.filterLabel')"
+            :aria-label="t(signing ? 'fleet.services.signing.filterLabel' : 'fleet.services.health.label')"
             data-testid="service-health-filter"
           >
             <button
@@ -850,9 +719,11 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           </p>
         </div>
         <ServiceSignedLine
-          v-if="totals && showHead && !neverReported"
-          :totals="totals"
-          :baseline="nodeId ? baselines.get(nodeId) : undefined"
+          v-if="signatures && ((showHead && everReported) || ownBaseline?.signed_at)"
+          :totals="signatures.totals"
+          :listed="listedCount(signatures.services)"
+          :has-list="showHead && everReported"
+          :baseline="ownBaseline"
           :fleet="fleet"
           :may-sign="maySign"
           :selecting="selecting"
@@ -1030,12 +901,27 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         </span>
       </template>
 
-      <!-- The state's mark rides with the name: on a phone the name is the pinned column, and the state column is off screen. -->
+      <!-- A machine's baseline is about all of its rows, so it stands with the machine and not in each of them. -->
+      <template v-if="signatures && activeGroupBy === 'machine'" #group-actions="{ group }">
+        <button
+          v-if="maySign && group.rows[0]"
+          type="button"
+          class="rounded-sm px-2 py-1 text-xs text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          :aria-label="baselineLabel(group.rows[0])"
+          data-testid="service-group-baseline"
+          @click="openBaseline(group.key)"
+        >
+          {{ t(baselines.get(group.key)?.signed_at ? "fleet.services.signing.baseline.change" : "fleet.services.signing.baseline.set") }}
+        </button>
+        <span v-else-if="baselines.get(group.key)?.signed_at" class="px-2 text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.isSet") }}</span>
+      </template>
+
+      <!-- The state's mark rides with the name, and on a phone the state itself: the name is the pinned column, and there is no room for another. -->
       <template #cell-service="{ row }">
         <div class="flex min-w-0 items-start gap-2" :data-health="isGone(row) ? undefined : view(row).health" :data-balance="row.balance">
           <!-- Broken wins over changed; a service that is gone has no state of its own to show. -->
           <span v-if="offGlyph(row)" class="flex h-5 w-4 shrink-0 items-center justify-center text-warning-text">
-            <component :is="OFF_ICON[row.balance]" class="size-4" aria-hidden="true" />
+            <component :is="OFF_ICON[row.balance!]" class="size-4" aria-hidden="true" />
             <span class="sr-only">{{ t(`fleet.services.signing.balance.${row.balance}`) }}</span>
           </span>
           <span v-else :class="cn('flex h-5 w-4 shrink-0 items-center justify-center', GLYPH_INK[view(row).health])">
@@ -1046,19 +932,23 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           <div class="min-w-0">
             <p class="flex min-w-0 items-center gap-2">
               <span class="truncate font-medium text-foreground" :title="view(row).name">{{ view(row).name }}</span>
+              <span v-if="!signing && row.ownership === 'declared'" class="shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground max-md:hidden">
+                {{ t("fleet.services.registered") }}
+              </span>
               <button
-                v-if="row.ownership === 'declared' && !offBalance(row)"
+                v-else-if="row.declaration && !offBalance(row) && (row.balance === 'unknown' || row.ownership === 'declared')"
                 type="button"
                 class="touch-target shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
-                :aria-label="t('fleet.services.signing.mark', { name: view(row).name })"
+                :aria-label="`${t(`fleet.services.signing.balance.${row.balance === 'unknown' ? 'unknown' : 'ok'}`)}. ${t('fleet.services.signing.mark', { name: controlName(row) })}`"
                 data-testid="service-signed-mark"
                 @click="review(row, 'view')"
               >
-                {{ t("fleet.services.signing.balance.ok") }}
+                {{ t(`fleet.services.signing.balance.${row.balance === "unknown" ? "unknown" : "ok"}`) }}
               </button>
             </p>
             <p v-if="view(row).realName" class="truncate font-mono text-xs text-muted-foreground" :title="view(row).realName">{{ view(row).realName }}</p>
-            <p v-if="selecting && signBlock(row)" class="text-xs text-muted-foreground" data-testid="service-sign-block">{{ t(`fleet.services.signing.blocked.${signBlock(row)}`) }}</p>
+            <ServiceStateCell class="md:hidden" :row="row" :view="view(row)" :name="controlName(row)" narrow @review="review(row)" />
+            <p v-if="selecting && signBlock(row)" class="whitespace-normal text-xs text-muted-foreground" data-testid="service-sign-block">{{ t(`fleet.services.signing.blocked.${signBlock(row)}`) }}</p>
             <!-- Beside the name and not in the state column, which is off screen on a phone. -->
             <RouterLink
               v-for="mark in marks.get(row.id) ?? []"
@@ -1082,16 +972,6 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         >
           {{ row.node_name || row.node_id }}
         </RouterLink>
-        <button
-          v-if="maySign"
-          type="button"
-          class="rounded-sm text-xs text-muted-foreground underline decoration-transparent underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-          :aria-label="baselineLabel(row)"
-          @click="openBaseline(row.node_id)"
-        >
-          {{ t(baselines.get(row.node_id)?.signed_at ? "fleet.services.signing.baseline.label" : "fleet.services.signing.baseline.set") }}
-        </button>
-        <span v-else-if="baselines.get(row.node_id)?.signed_at" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.label") }}</span>
       </template>
 
       <template #cell-runs="{ row }">
@@ -1126,28 +1006,11 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </template>
 
       <template #cell-state="{ row }">
-        <!-- Broken is said first, then what differs. A row that only differs leads with that, and its state is the second line. -->
-        <template v-if="!view(row).signing || isBroken(row)">
-          <p :class="view(row).state.ink">{{ view(row).state.primary }}</p>
-          <p v-if="view(row).state.secondary" class="text-xs text-muted-foreground">{{ view(row).state.secondary }}</p>
-        </template>
-        <button
-          v-if="view(row).signing"
-          type="button"
-          class="flex max-w-80 items-center gap-1 rounded-sm text-left font-medium text-warning-text underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-          :title="view(row).signing!.whole"
-          :aria-label="t(offBalance(row) === 'drifted' ? 'fleet.services.signing.line.open' : 'fleet.services.signing.line.openPlain', { line: view(row).signing!.whole, name: view(row).name })"
-          data-testid="service-signing-line"
-          @click="review(row)"
-        >
-          <span class="min-w-0 truncate">{{ view(row).signing!.text }}</span>
-          <span v-if="view(row).signing!.more" class="shrink-0 tabular">{{ t("fleet.services.signing.more", { n: view(row).signing!.more }) }}</span>
-        </button>
-        <p v-if="view(row).signing && !isBroken(row)" class="text-xs text-muted-foreground">{{ view(row).signing!.detail ?? view(row).state.primary }}</p>
+        <ServiceStateCell :row="row" :view="view(row)" :name="controlName(row)" @review="review(row)" />
       </template>
 
       <template #cell-actions="{ row }">
-        <RowMenu :name="view(row).name" :items="menuItems(row)" />
+        <RowMenu :name="controlName(row)" :items="menuItems(row)" />
       </template>
 
       <template #row-detail="{ row }">
@@ -1177,7 +1040,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 
     <ServiceReviewDialog v-model:open="reviewOpen" :row="reviewed?.row ?? null" :action="reviewed?.action ?? 'view'" :return-focus="returnFocus" @done="readAgain" />
     <ServiceBulkSignDialog v-model:open="bulkOpen" :rows="bulkRows" :return-focus="returnFocus" @signed="onBulkSigned" />
-    <ServiceBaselineDialog v-model:open="baselineOpen" :node-id="baselineNode" :machines="report.data.value?.baselines ?? []" :return-focus="returnFocus" @done="readAgain" />
+    <ServiceBaselineDialog v-model:open="baselineOpen" :node-id="baselineNode" :machines="signatures?.baselines ?? []" :return-focus="returnFocus" @done="readAgain" />
     <ConfirmDialog
       v-model:open="undeclareOpen"
       variant="default"

@@ -28,7 +28,8 @@ import MetricStrip, { type Metric } from "@/components/common/MetricStrip.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import ServiceCleanup from "@/components/services/ServiceCleanup.vue";
 import ServiceRoster from "@/components/services/ServiceRoster.vue";
-import { serviceListParams } from "@/components/services/serviceRosterModel";
+import { signingOf } from "@/components/services/serviceBalanceModel";
+import { listedCount, serviceListParams } from "@/components/services/serviceRosterModel";
 import { useServiceReport } from "@/components/services/useServiceReport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,8 @@ const layer = useLayer<CloudLayer>(
 
 // Read here, not in the list, because the layer row prints its totals whichever layer is open.
 const services = useServiceReport();
+/** Undefined for a server from before signing, whose records were not taken over by anything. */
+const signatures = computed(() => signingOf(services.report.data.value));
 const serviceRowParam = serviceListParams(services.stateKey).row;
 
 const overview = useAsyncData<CloudOverviewResponse>(
@@ -97,7 +100,8 @@ const tabs = computed<LayerTab<CloudLayer>[]>(() => {
     {
       value: "services",
       label: t("platform.cloud.tabs.services"),
-      count: totals?.services,
+      // The number of the list's first chip: missing services are rows of it, and the totals leave them out.
+      count: signatures.value ? listedCount(signatures.value.services) : totals?.services,
       tone: totals?.failed ? "destructive" : totals?.flapping || totals?.drifted || totals?.gone || totals?.returned ? "warning" : "default",
     },
     { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
@@ -223,8 +227,8 @@ async function refreshAll() {
  * has not been yet. Both come from the services report, so without that read
  * the column is left out.
  */
-const recordServices = computed(() => new Map((services.report.data.value?.services ?? []).flatMap((row) => (row.workload_id && row.declaration ? [[row.workload_id, row] as const] : []))));
-const recordPending = computed(() => new Map((services.report.data.value?.pending ?? []).map((record) => [record.workload_id, record.reason] as const)));
+const recordServices = computed(() => new Map((signatures.value?.services ?? []).flatMap((row) => (row.workload_id && row.declaration ? [[row.workload_id, row] as const] : []))));
+const recordPending = computed(() => new Map((signatures.value?.pending ?? []).map((record) => [record.workload_id, record.reason] as const)));
 function pendingLabel(reason: string): string {
   const key = `fleet.services.signing.records.pending.${reason}`;
   return te(key) ? t(key) : reason;
@@ -308,7 +312,7 @@ async function submitRoute() {
     </template>
 
     <section v-else-if="layer === 'workloads'" class="space-y-4">
-      <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="workloads-moved">
+      <p v-if="signatures" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="workloads-moved">
         <span>{{ $t("fleet.services.signing.records.moved") }}</span>
         <RouterLink
           v-if="canReadNodes"
@@ -328,7 +332,7 @@ async function submitRoute() {
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.artifact") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.substrateNode") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.port") }}</th>
-              <th v-if="canReadNodes" class="px-3 py-2.5 font-medium">{{ $t("fleet.services.signing.records.state") }}</th>
+              <th v-if="signatures" class="px-3 py-2.5 font-medium">{{ $t("fleet.services.signing.records.state") }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
@@ -366,7 +370,7 @@ async function submitRoute() {
               <td class="px-3 py-2.5 font-mono text-[11px] tabular-nums">
                 {{ w.listen_port ? `:${w.listen_port}` : $t("common.misc.none") }}
               </td>
-              <td v-if="canReadNodes" class="px-3 py-2.5">
+              <td v-if="signatures" class="px-3 py-2.5">
                 <RouterLink
                   v-if="recordServices.get(w.id)"
                   :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordServices.get(w.id)!.id } }"

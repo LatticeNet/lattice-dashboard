@@ -81,7 +81,7 @@ export function healthCounts(rows: readonly FleetService[]): Record<ServiceHealt
 /** How many rows there are of each balance. */
 export function balanceCounts(rows: readonly FleetService[]): Record<ServiceBalance, number> {
   const counts: Record<ServiceBalance, number> = { ok: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0, unknown: 0 };
-  for (const row of rows) if (row.balance in counts) counts[row.balance] += 1;
+  for (const row of rows) if (row.balance && row.balance in counts) counts[row.balance] += 1;
   return counts;
 }
 
@@ -362,6 +362,15 @@ export function systemParts(report: Pick<ServiceReport, "services" | "totals"> |
 /** A system part that is left out of the list. A signed one stays: someone answers for it. */
 export function isHiddenPart(service: Pick<FleetService, "system" | "declaration">, showSystem: boolean): boolean {
   return service.system && !service.declaration && !showSystem;
+}
+
+/**
+ * How many services the page says there are: the rows of its list as it opens,
+ * whatever is filtered or turned on since. Missing services and signed system
+ * parts are among them, so the tab, the first chip and the share agree.
+ */
+export function listedCount(services: readonly FleetService[]): number {
+  return services.reduce((count, service) => (isHiddenPart(service, false) ? count : count + 1), 0);
 }
 
 /** The categories present, by name, each with how many services it holds. */

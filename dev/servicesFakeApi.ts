@@ -16,6 +16,7 @@
  *
  *   ?services=prod|empty|never|many|healthy   the shape of the data (servicesFixture.ts)
  *   ?fail=services          the read answers 502
+ *   ?fail=incidents:later   Home says how old its count of unexpected ports is
  *   ?fail=services:later    the first read lands, every later one fails (last good rows, with a retry)
  *   ?deny=services          the server refuses the read (403)
  *   ?role=reader            no workload:admin: everything is shown and nothing can be signed
@@ -28,6 +29,7 @@
  *
  * What was signed, and the answers to a signature (servicesLedger.ts):
  *
+ *   ?server=old             a server from before signing: the old list, query and Home card, and no word about signatures
  *   ?signed=mix|none|all    every balance (default), nothing signed, or everything signed and as it was
  *   ?sign=conflict          the service changes just before it is signed: 409, new values in the dialog
  *   ?sign=partial           select several and sign: some are refused, each by name
@@ -58,7 +60,7 @@ import type { CloudOverviewResponse, IncidentListQuery, ManagedDatabase, Princip
 
 import { changeIncident, listIncidents, readCleanup } from "./attentionFixture";
 import { api as fleetApi } from "./fleetFakeApi";
-import { MACHINES, machineFacts, serviceReport } from "./servicesFixture";
+import { MACHINES, OLD_SERVER, machineFacts, serviceReport } from "./servicesFixture";
 import { declare, oldRecords, removeBaseline, retire, signAs, signBaseline, undeclare } from "./servicesLedger";
 
 export * from "@/lib/api/index";
@@ -81,6 +83,7 @@ function delay<T>(value: T, ms = 90): Promise<T> {
 
 const visible = (nodeId: string) => allowlist.length === 0 || allowlist.includes(nodeId);
 
+const NOT_FOUND = new ApiError(404, "not_found", "not found");
 let reads = 0;
 const workloads: WorkloadUnit[] = oldRecords().map(({ id, name, node, unit }) => ({
   id,
@@ -155,14 +158,17 @@ export const api = {
       return { ...serviceReport({}, visible), services: [] };
     },
     declare: async (body: { items: ServiceSignItem[]; note?: string }) => {
+      if (OLD_SERVER) throw NOT_FOUND;
       await delay(undefined, 260);
       return declare(body.items, body.note);
     },
     retire: async (body: { id: string; note: string }) => {
+      if (OLD_SERVER) throw NOT_FOUND;
       await delay(undefined, 260);
       return retire(body.id, body.note);
     },
     undeclare: async (id: string) => {
+      if (OLD_SERVER) throw NOT_FOUND;
       await delay(undefined, 260);
       return undeclare(id);
     },
