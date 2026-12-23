@@ -27,7 +27,7 @@
  */
 import { toast } from "@/lib/toast";
 import { api as real } from "@/lib/api/index";
-import type { Node, Principal, ServiceReport, TerminalSession } from "@/lib/api/index";
+import type { ApprovalView, Node, Principal, ServiceReport, TerminalSession } from "@/lib/api/index";
 
 import { api as frame } from "./frameFakeApi";
 import { api as services } from "./servicesFakeApi";
@@ -44,6 +44,13 @@ const onSshGuard = () => location.pathname.startsWith("/network/ssh-guard");
 async function listNodes(): Promise<{ nodes: Node[] }> {
   const got = (onSshGuard() ? await base.nodes!.list!() : await services.nodes.list()) as { nodes: Node[] } | Node[];
   return { nodes: (Array.isArray(got) ? got : got.nodes).map(withLevel) };
+}
+
+/** An SSH Guard plan with a knock sequence: its ports from an older server, ***** from one that masks them. */
+function withKnock(approval: ApprovalView): ApprovalView {
+  if (approval?.plugin !== "sshguard" || !approval.plan) return approval;
+  const ports = OLD_SERVER ? "41011,42022,43033,44044" : "*****,*****,*****,*****";
+  return { ...approval, plan: `${approval.plan}\n\n[openSSH]\n    sequence = ${ports}\n    seq_timeout = 15` };
 }
 
 const workers: Workers = {
@@ -92,7 +99,14 @@ const overlay: Record<string, Namespace> = {
   security: { ...real.security, webauthn: { ...real.security.webauthn, list: () => Promise.resolve({ credentials: [] }) } },
   tasks: { create: real.tasks.create, rerun: real.tasks.rerun, rerunNode: real.tasks.rerunNode },
   terminal: { create: real.terminal.create },
-  approvals: { approve: real.approvals.approve },
+  approvals: {
+    approve: real.approvals.approve,
+    list: async (...args: unknown[]) => {
+      const got = (await base.approvals!.list!(...args)) as ApprovalView[] | { approvals: ApprovalView[] };
+      return Array.isArray(got) ? got.map(withKnock) : { ...got, approvals: got.approvals.map(withKnock) };
+    },
+    get: async (...args: unknown[]) => withKnock((await base.approvals!.get!(...args)) as ApprovalView),
+  },
   tokens: real.tokens,
   users: real.users,
   nodes: {

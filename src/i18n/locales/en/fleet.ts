@@ -3674,6 +3674,7 @@ export default {
         monitor_down: "Monitor failing",
         agent_stalled: "Agent stalled",
         path_degraded: "Path degraded",
+        policy_changed: "Reports less",
         control_lost: "Protection missing",
         service_failed: "Service failed",
         service_crash_loop: "Service keeps restarting",
@@ -3687,6 +3688,7 @@ export default {
         agent_stalled: "The agent on {subject} has stalled",
         path_degraded: "{subject} degraded",
         path_degradedPair: "{source} to {target} degraded",
+        policy_changed: "{subject} reports less than before",
         // What is on the node is left out for an account that may not read it.
         control_lost: "A protection is missing on {subject}",
         control_lostGate: "The SSH knock gate is missing on {node}",

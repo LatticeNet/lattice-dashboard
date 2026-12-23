@@ -102,6 +102,10 @@ export default {
       queue: "已对全部机器停止下发命令，恢复之前这里的任务都不会运行。",
       wayOut: "在“安全”页面或这台机器的页面上恢复下发命令。",
     },
+    knock: {
+      masked: "敲门端口在这里显示为 *****。要查看它们，请在 SSH Guard 里打开这台机器，选择“{reveal}”，需要二次验证。",
+      open: "在 SSH Guard 中打开",
+    },
     tokens: {
       lifetime: {
         label: "有效期",

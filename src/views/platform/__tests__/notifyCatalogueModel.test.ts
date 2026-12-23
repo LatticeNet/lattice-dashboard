@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { NotifyCatalogueResponse, NotifyDelivery } from "@/lib/api";
+import { eventKey } from "@/lib/incidentSeverity";
 import enPlatform from "@/i18n/locales/en/platform.ts";
 import zhPlatform from "@/i18n/locales/zh-CN/platform.ts";
 
@@ -257,4 +258,15 @@ test("the rule form lists what a rule can name, and shows the plugin pattern fla
   assert.ok(types.includes("backup.finished"));
   assert.ok(types.includes("probe.down"));
   assert.deepEqual(server.map((g) => g.category).slice(-4), ["plugins", "webhooks", "probes", "general"]);
+});
+
+test("the events about orders and about a machine that reports less have words in both languages, wherever they are named", () => {
+  for (const messages of [enPlatform, zhPlatform]) {
+    const say = words(messages as unknown as Record<string, unknown>);
+    for (const type of ["security.cutoff", "security.cutoff_lifted", "policy.changed", "policy.settled"]) {
+      const text = say(eventKey(type));
+      assert.ok(text, type);
+      assert.doesNotMatch(text, /cut-?off|policy/i);
+    }
+  }
 });

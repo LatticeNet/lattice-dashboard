@@ -81,6 +81,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const stops = useOrderStopsStore();
+/** The server shows an SSH Guard plan without the ports of its knock sequence. */
+const knockMasked = computed(() => props.approval.plugin === "sshguard" && !!props.approval.plan?.includes("*****"));
 
 /* ------------------------------------------------------------------ */
 /* Why an approved plan has not applied                                */
@@ -368,6 +370,11 @@ function statusLabel(status: string): string {
           <CopyButton :value="approval.plan || ''" />
         </div>
       </div>
+      <!-- What the plan shows in place of the ports of a knock sequence. -->
+      <p v-if="knockMasked" class="text-xs text-muted-foreground" data-testid="approval-knock-masked">
+        {{ $t("orders.knock.masked", { reveal: $t("networking.sshGuard.knock.reveal") }) }}
+        <RouterLink :to="{ name: 'network-ssh-guard', query: { q: `id:=${approval.node_id}` } }" class="text-foreground underline underline-offset-2">{{ $t("orders.knock.open") }}</RouterLink>
+      </p>
       <div
         v-if="planState === 'loading'"
         class="flex items-center gap-2 rounded-md border border-border bg-muted/20 px-3 py-6 text-sm text-muted-foreground"

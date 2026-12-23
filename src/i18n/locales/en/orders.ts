@@ -102,6 +102,10 @@ export default {
       queue: "Orders are stopped for all machines, so nothing here will run until somebody allows orders again.",
       wayOut: "Allow orders again, on the Security page or on the page of the machine.",
     },
+    knock: {
+      masked: "The knock ports are shown as ***** here. To read them, open this machine in SSH Guard and choose \"{reveal}\"; it asks for your second factor.",
+      open: "Open in SSH Guard",
+    },
     tokens: {
       lifetime: {
         label: "Works for",

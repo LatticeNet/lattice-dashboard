@@ -79,7 +79,6 @@ async function confirm(): Promise<void> {
     :impact-title="$t('orders.stop.stopsTitle')"
     :confirm-label="forNode ? $t('orders.stop.stopNode') : $t('orders.stop.stopAll')"
     :pending="pending"
-    data-testid="stop-orders-dialog"
     @update:open="(open) => { if (!open) stops.asking = null; }"
     @confirm="confirm"
   >

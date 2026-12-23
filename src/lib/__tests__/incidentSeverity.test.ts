@@ -26,13 +26,14 @@ test("the table mirrors the server's incident kinds", () => {
     "monitor.down",
     "agent.stalled",
     "path.degraded",
+    "policy.changed",
     "control.lost",
     "service.failed",
     "service.crash_loop",
     "cert.renewal_failing",
   ]);
   assert.deepEqual(ESCALATING_KINDS, ["node.offline", "service.down", "control.lost"]);
-  assert.deepEqual(HELD_KINDS, ["monitor.down", "agent.stalled", "path.degraded", "service.failed", "service.crash_loop"]);
+  assert.deepEqual(HELD_KINDS, ["monitor.down", "agent.stalled", "path.degraded", "policy.changed", "service.failed", "service.crash_loop"]);
   assert.deepEqual(RAISED_KINDS, ["cert.renewal_failing"]);
 });
 
