@@ -14,7 +14,7 @@ import TrustBanner from "./components/TrustBanner.vue";
 import CommandPalette from "@/components/common/CommandPalette.vue";
 import RouteProgress from "@/components/common/RouteProgress.vue";
 import RouteDenied from "./components/RouteDenied.vue";
-import { viewportPaneClaimed } from "./viewportPane";
+import { viewportPaneBare, viewportPaneClaimed } from "./viewportPane";
 import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog.vue";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 
@@ -68,21 +68,27 @@ watchEffect(() => {
       {{ $t('shell.header.skipToContent') }}
     </a>
     <div class="flex h-screen overflow-hidden bg-background text-foreground">
-      <AppSidebar
-        v-model:collapsed="collapsed"
-        v-model:desktop-width="desktopWidth"
-        v-model:mobile-open="mobileOpen"
-        @open-command="commandOpen = true"
-      />
-
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <TrustBanner />
-
-        <AppHeader
-          :mobile-open="mobileOpen"
-          @toggle-mobile="mobileOpen = !mobileOpen"
+      <!-- Hidden, not unmounted, while a view has the screen to itself (the map
+           in full screen), so the shell comes back as it was. -->
+      <div :class="viewportPaneBare ? 'hidden' : 'contents'">
+        <AppSidebar
+          v-model:collapsed="collapsed"
+          v-model:desktop-width="desktopWidth"
+          v-model:mobile-open="mobileOpen"
           @open-command="commandOpen = true"
         />
+      </div>
+
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <!-- Outside what full screen hides: a warning that can be made to disappear is missing when it matters (TrustBanner). -->
+        <TrustBanner />
+        <div :class="viewportPaneBare ? 'hidden' : 'contents'">
+          <AppHeader
+            :mobile-open="mobileOpen"
+            @toggle-mobile="mobileOpen = !mobileOpen"
+            @open-command="commandOpen = true"
+          />
+        </div>
 
         <!--
           Two shapes, one element. A document route scrolls here, which is what

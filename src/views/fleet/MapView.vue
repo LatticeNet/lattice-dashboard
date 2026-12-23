@@ -1,34 +1,47 @@
 <script setup lang="ts">
 /**
- * The fleet map (design 23, 4.2): where the nodes are, as status clusters
- * with counts, and a click that opens the node.
+ * The fleet map (design 23, 4.2; design 35, section 9): where the nodes are,
+ * what they provide and how they are linked, over the whole main region.
  *
- *   observed 4s ago · 31 of 34 located · 2 not reporting · 3 unlocated
- *   [Latency from cd-hs-sh]                                   [+] [-] [fit]
- *   [map: clusters coloured by their worst member, a red count of the down;
- *    a pile no zoom can split spread out on leader lines, its members
- *    listed beside it]
- *   Last hour, p50 from cd-hs-sh: up to 50 ms, ... (only with the arcs)
- *   Unlocated: 3 nodes [Set location]
+ *   +--------------------------------------------------------------------+
+ *   | Fleet map  observed 4s ago · 41 of 44 located          [r]  +-----+|
+ *   | [2D|Globe] [owner] [group]  Services Lines Latency ...      |panel||
+ *   |                                                             |     ||
+ *   |   map: marks coloured by their worst machine                |     ||
+ *   |                                                             |     ||
+ *   | what is wrong with a layer                              [+] |     ||
+ *   | (c) source of the cables                                [-] +-----+|
+ *   +--------------------------------------------------------------------+
+ *
+ * The page claims the viewport pane (layout/viewportPane), so the map runs
+ * edge to edge and nothing scrolls; the title, the filters and the layers lie
+ * over it, and the lists are in one panel that remembers whether it was
+ * closed. The map is told what covers it (`inset`) and keeps its fits, glides
+ * and spreads clear of that. On a phone the panel is a sheet from the bottom.
  *
  * A cluster that a zoom can split zooms in; one node opens the node sheet on
  * ?open=; several on one spot spread out around it (FleetMap), and the page
- * lists them beside the spread (under the map on a phone), non-reporting
- * first, a row and its leg lit together under the pointer. A pile the frame
- * cannot hold apart is listed alone, with focus moved to the list.
+ * lists them beside the spread (along the bottom on a phone, folded until
+ * asked for), non-reporting first, a row and its leg lit together under the
+ * pointer. A pile the area cannot hold apart is listed alone, with focus
+ * moved to the list.
  *
- * Beside the node list the page reads open incidents and the latency probes
- * (both need monitor:read) for the map's card and its probe arcs; either
- * read failing or forbidden says so in the card and the legend rather than
- * leaving a blank. The arcs are off until asked for, and ?layer=latency
- * keeps them on across a reload or a shared link.
+ * Beside the node list the page reads the services (GET /api/services), the
+ * VPN lines (proxy:read), open incidents and the latency probes (both need
+ * monitor:read). A read that fails, is forbidden or does not exist on this
+ * server says so over the map or in the card rather than leaving a blank. One
+ * that answered before and fails now keeps its last answer on the map, marked
+ * as old with its age and a retry: the node list's own freshness in the title
+ * says nothing about the others.
+ *
+ * In the address: ?mode=3d, ?owner=, ?group=, ?layer=latency, ?cables=on|off
+ * and ?open=.
  */
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useElementSize, useNow } from "@vueuse/core";
-import { RouterLink } from "vue-router";
 import { toast } from "@/lib/toast";
-import { Cloud, FolderTree, Globe, Map as MapIcon, RotateCw, Shield, Waypoints } from "lucide-vue-next";
+import { Maximize2, Minimize2 } from "lucide-vue-next";
 
 import {
   api,
@@ -39,10 +52,14 @@ import {
   type MonitorWindow,
   type Node,
   type NodeGeoResolveResult,
-  type WorkloadUnit,
 } from "@/lib/api";
-import { useAsyncData } from "@/composables/useAsyncData";
-import { useProof } from "@/composables/useProof";
+import { useServiceReport } from "@/components/services/useServiceReport";
+import { claimViewportPane } from "@/layout/viewportPane";
+import { loadCables } from "@/lib/map/loadMapData";
+import type { CableLayer } from "@/lib/map/mapData";
+import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
+import { useMapFullscreen } from "@/composables/useMapFullscreen";
+import { useProof, type ProofBinding } from "@/composables/useProof";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { bindRouteOpen } from "@/composables/useRouteOpen";
@@ -51,23 +68,30 @@ import { countryName } from "@/lib/fleet";
 import { formatAge } from "@/lib/format";
 import { compareByAttention, describeNodeStatus, isReporting, nodeStatus } from "@/lib/nodeStatus";
 import { useMediaQuery } from "@/composables/useMediaQuery";
-import { clusterPlace, latencyLayerState } from "./fleetMapModel";
+import { clusterPlace, type Inset, type PxBox } from "./fleetMapModel";
 import { isActive as incidentIsOpen } from "./incidentsModel";
-import { BAND_STYLE, LOSS_ATTENTION } from "./latencyModel";
+import { LOSS_ATTENTION } from "./latencyModel";
 import { mapLatency } from "./mapLatencyModel";
+import { machineLinks } from "./mapLinksModel";
+import { latencyLayerState, oldReadGroups, readState, serviceLayerState } from "./mapReadsModel";
+import { LIST_WIDTH, PANEL_KEY, cableChoiceCodec, cablesShown, listPlace, panelOpenAtStart, regionsOf, toggleCables, type CableChoice } from "./mapPanelModel";
+import { serviceTotals, servicesByMachine } from "./mapServicesModel";
+import { isMissingRoute } from "./pathsModel";
+import { chainState } from "./topologyModel";
 import { usePathsData } from "./usePathsData";
 import { cn } from "@/lib/utils";
 import { proofReason } from "@/components/common/proofModel";
 
-import PageHeader from "@/components/common/PageHeader.vue";
-import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
-import AttentionList, { type AttentionItem } from "@/components/common/AttentionList.vue";
+import type { ProofSegment } from "@/components/common/ProofLine.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import DataState from "@/components/common/DataState.vue";
-import FleetMap, { type FleetMapSpread, type FleetMapVpnEdge } from "@/components/fleet/FleetMap.vue";
-import FleetGlobe, { type GlobeArc } from "@/components/fleet/FleetGlobe.vue";
-import type { FactState, FleetMapFacts, LatencyFact } from "@/components/fleet/fleetMapTypes";
+import FleetGlobe from "@/components/fleet/FleetGlobe.vue";
+import FleetMap, { type FleetMapSpread } from "@/components/fleet/FleetMap.vue";
+import MapPanel from "@/components/fleet/MapPanel.vue";
+import MapPanelLists from "@/components/fleet/MapPanelLists.vue";
+import MapToolbar from "@/components/fleet/MapToolbar.vue";
+import type { FleetMapFacts, LatencyFact } from "@/components/fleet/fleetMapTypes";
 import NodeSheet from "@/components/fleet/NodeSheet.vue";
 import { Button } from "@/components/ui/button";
 import { splitNamePrefix } from "@/lib/fleet";
@@ -78,7 +102,10 @@ const canAdminNodes = computed(() => auth.can("node:admin"));
 const canReadMonitors = computed(() => auth.can("monitor:read"));
 const canReadGroups = computed(() => auth.can("group:read"));
 const canReadProxy = computed(() => auth.can("proxy:read"));
-const canReadWorkloads = computed(() => auth.can("workload:read") || auth.can("node:read"));
+
+// Before the first render, so the page never flashes as a document that scrolls.
+const releaseViewportPane = claimViewportPane();
+onBeforeUnmount(releaseViewportPane);
 
 const nodesQuery = useAsyncData<Node[]>((signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")), {
   pollInterval: 10_000,
@@ -92,16 +119,26 @@ const lineChainsQuery = useAsyncData<LineChainView[]>(
   { immediate: canReadProxy.value, pollInterval: 30_000 },
 );
 const topologyEdgesQuery = useAsyncData(
-  (signal) => (canReadProxy.value ? api.proxy.topologyEdges({ signal }).then((r) => r.edges ?? []).catch(() => []) : Promise.resolve([])),
+  (signal) =>
+    canReadProxy.value
+      ? api.proxy.topologyEdges({ signal }).then(
+          (r) => r.edges ?? [],
+          (error: unknown) => {
+            // A server from before the topology route still answers with its chains.
+            if (isMissingRoute(error)) return [];
+            throw error;
+          },
+        )
+      : Promise.resolve([]),
   { immediate: canReadProxy.value, pollInterval: 30_000 },
 );
-const workloadsQuery = useAsyncData<WorkloadUnit[]>(
-  (signal) => (canReadWorkloads.value ? api.cloud.workloads.list({ signal }).then((r) => unwrap(r, "workloads")) : Promise.resolve([])),
-  { immediate: canReadWorkloads.value, pollInterval: 30_000 },
-);
+const { report: servicesQuery, confined: servicesConfined } = useServiceReport();
 
 const allNodes = computed(() => nodesQuery.data.value ?? []);
 const proof = useProof(nodesQuery);
+
+/** From here on the panel stands beside the map; below it is a sheet over it. */
+const wide = useMediaQuery("(min-width: 768px)");
 
 const owned = useOwnedRoute();
 const sheet = bindRouteOpen(owned);
@@ -119,7 +156,8 @@ const groupFilter = bindQueryParam<string>(owned, "group", {
 });
 const vpnLayerOn = ref(true);
 const groupsLayerOn = ref(true);
-const workloadsLayerOn = ref(true);
+const servicesLayerOn = ref(true);
+const cableChoice = bindQueryParam<CableChoice>(owned, "cables", cableChoiceCodec);
 const arcsOn = bindQueryParam<boolean>(owned, "layer", { parse: (raw) => raw === "latency", format: (on) => (on ? "latency" : undefined) });
 
 const availableOwners = computed(() => {
@@ -138,16 +176,6 @@ const nodes = computed(() =>
     return true;
   }),
 );
-
-const workloadCountsByNode = computed(() => {
-  const m = new Map<string, number>();
-  for (const w of workloadsQuery.data.value ?? []) {
-    if (w.placement?.node_id) {
-      m.set(w.placement.node_id, (m.get(w.placement.node_id) ?? 0) + 1);
-    }
-  }
-  return m;
-});
 
 const COLOR_HEX: Record<string, string> = {
   emerald: "#10b981",
@@ -178,76 +206,14 @@ function clearMapFilters(): void {
   groupFilter.value = "";
 }
 
-const vpnNodePairs = computed<FleetMapVpnEdge[]>(() => {
+/** Every VPN line between two machines the filters leave at least one end of; the map counts those it cannot draw. */
+const allLinks = computed(() => machineLinks(topologyEdgesQuery.data.value ?? [], (lineChainsQuery.data.value ?? []).map((chain) => ({ ...chain, state: chainState(chain) }))));
+const links = computed(() => {
   if (!vpnLayerOn.value) return [];
-  const visibleIds = new Set(nodes.value.map((n) => n.id));
-  const seen = new Set<string>();
-  const out: FleetMapVpnEdge[] = [];
-  for (const edge of topologyEdgesQuery.data.value ?? []) {
-    if (!visibleIds.has(edge.from_node_id) && !visibleIds.has(edge.to_node_id)) continue;
-    const k = `${edge.from_node_id}->${edge.to_node_id}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push({ fromNodeId: edge.from_node_id, toNodeId: edge.to_node_id, lineCount: edge.line_count });
-  }
-  for (const ch of lineChainsQuery.data.value ?? []) {
-    const fromId = ch.source_node_id || (ch as unknown as { relay_node_id?: string }).relay_node_id;
-    const toId = ch.current?.target_node_id || (ch as unknown as { exit_node_id?: string }).exit_node_id;
-    if (!fromId || !toId || (!visibleIds.has(fromId) && !visibleIds.has(toId))) continue;
-    const k = `${fromId}->${toId}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push({ fromNodeId: fromId, toNodeId: toId, lineCount: 1 });
-  }
-  return out;
+  const visible = new Set(nodes.value.map((node) => node.id));
+  return allLinks.value.filter((link) => visible.has(link.fromNodeId) || visible.has(link.toNodeId));
 });
-
-const globeArcs = computed<GlobeArc[]>(() => {
-  const out: GlobeArc[] = [];
-  const byId = new Map(allNodes.value.map((n) => [n.id, n]));
-  const visibleIds = new Set(nodes.value.map((n) => n.id));
-
-  for (const edge of vpnNodePairs.value) {
-    const a = byId.get(edge.fromNodeId);
-    const b = byId.get(edge.toNodeId);
-    if (typeof a?.geo?.lat === "number" && typeof a?.geo?.lon === "number" && typeof b?.geo?.lat === "number" && typeof b?.geo?.lon === "number") {
-      out.push({
-        id: `vpn:${edge.fromNodeId}->${edge.toNodeId}`,
-        fromLat: a.geo.lat,
-        fromLon: a.geo.lon,
-        toLat: b.geo.lat,
-        toLon: b.geo.lon,
-        kind: "vpn",
-        color: "#38bdf8",
-      });
-    }
-  }
-
-  if (arcsOn.value && latency.value) {
-    const src = byId.get(latency.value.sourceId);
-    if (typeof src?.geo?.lat === "number" && typeof src?.geo?.lon === "number") {
-      for (const [targetId, fact] of latency.value.readings) {
-        if (!visibleIds.has(targetId)) continue;
-        const dst = byId.get(targetId);
-        if (typeof dst?.geo?.lat !== "number" || typeof dst?.geo?.lon !== "number") continue;
-        const ms = fact.p50Ms ?? 0;
-        const isFailing = fact.kind === "failing";
-        const color = isFailing ? "#ef4444" : ms <= 50 ? "#10b981" : ms <= 150 ? "#38bdf8" : "#f59e0b";
-        out.push({
-          id: `lat:${src.id}->${dst.id}`,
-          fromLat: src.geo.lat,
-          fromLon: src.geo.lon,
-          toLat: dst.geo.lat,
-          toLon: dst.geo.lon,
-          kind: "latency",
-          color,
-          dashed: isFailing,
-        });
-      }
-    }
-  }
-  return out;
-});
+const undrawn = ref({ inside: 0, offMap: 0 });
 
 function located(node: Node): boolean {
   return typeof node.geo?.lat === "number" && typeof node.geo?.lon === "number";
@@ -256,10 +222,11 @@ const locatedNodes = computed(() => nodes.value.filter(located));
 const unlocated = computed(() => nodes.value.filter((node) => !located(node)));
 const down = computed(() => nodes.value.filter((node) => ["offline", "never_reported"].includes(nodeStatus(node))));
 
+/** On a phone the line keeps to one or two rows: the machines without a place are in the panel, and a link there would be a row of its own. */
 const proofSegments = computed<ProofSegment[]>(() => {
   const out: ProofSegment[] = [{ key: "located", text: t("fleet.map.proof.located", { located: locatedNodes.value.length, total: nodes.value.length }) }];
-  if (down.value.length) out.push({ key: "down", text: t("fleet.map.proof.down", { n: down.value.length }), tone: "destructive", to: { name: "nodes", query: { status: "offline" } } });
-  if (unlocated.value.length) out.push({ key: "unlocated", text: t("fleet.map.proof.unlocated", { n: unlocated.value.length }), tone: "muted" });
+  if (down.value.length) out.push({ key: "down", text: t("fleet.map.proof.down", { n: down.value.length }), tone: "destructive", to: wide.value ? { name: "nodes", query: { status: "offline" } } : undefined });
+  if (unlocated.value.length && wide.value) out.push({ key: "unlocated", text: t("fleet.map.proof.unlocated", { n: unlocated.value.length }), tone: "muted" });
   return out;
 });
 
@@ -293,11 +260,13 @@ watch(canReadMonitors, (can) => {
   void pathsQuery.refresh();
 });
 
-function stateOf(query: { data: { value: unknown }; error: { value: unknown } }): FactState {
-  if (!canReadMonitors.value) return "denied";
-  if (query.data.value !== undefined) return "ready";
-  return query.error.value ? "failed" : "loading";
-}
+/* Each read's own freshness. The strings and times below change only when the state does, not with useProof's second, so the map is not redrawn by a clock. */
+const servicesProof = useProof(servicesQuery);
+const incidentsProof = useProof(incidentsQuery);
+const latencyProof = useProof(pathsQuery);
+const linesProof = useProof([topologyEdgesQuery, lineChainsQuery]);
+const incidentsState = computed(() => readState(canReadMonitors.value, incidentsProof.value.state));
+const linesState = computed(() => readState(canReadProxy.value, linesProof.value.state));
 
 const openIncidents = computed(() => {
   const counts = new Map<string, number>();
@@ -319,22 +288,53 @@ const latency = computed(() => {
 const latencyState = computed<FleetMapFacts["latencyState"]>(() =>
   latencyLayerState({
     canRead: canReadMonitors.value,
-    paths: { hasData: pathsQuery.data.value !== undefined, failed: !!pathsQuery.error.value },
+    proof: latencyProof.value.state,
     hasSource: !!latency.value,
   }),
 );
 
+/* -------------------------------- services -------------------------------- */
+
+const servicesState = computed(() =>
+  serviceLayerState({
+    canRead: auth.can("node:read"),
+    proof: servicesProof.value.state,
+    error: servicesQuery.error.value as { status?: number } | undefined,
+  }),
+);
+const machineServices = computed(() => (servicesQuery.data.value ? servicesByMachine(servicesQuery.data.value) : undefined));
+const panelServices = computed(() => {
+  const report = servicesQuery.data.value;
+  const totals = report ? serviceTotals(report, new Set(nodes.value.map((node) => node.id))) : undefined;
+  return { state: servicesState.value, confined: servicesConfined.value, lastGood: ageOf(lastGood.value.services), totals };
+});
+
+/** When each read whose newest try failed last answered, as one string so that it is the same value until one of them changes. */
+const lastGoodKey = computed(() => {
+  const at = (state: string, proof: ProofBinding) => (state === "stale" && proof.observedAt ? proof.observedAt : undefined);
+  return JSON.stringify({
+    services: at(servicesState.value, servicesProof.value),
+    incidents: at(incidentsState.value, incidentsProof.value),
+    latency: at(latencyState.value, latencyProof.value),
+    lines: at(linesState.value, linesProof.value),
+  });
+});
+const lastGood = computed(() => JSON.parse(lastGoodKey.value) as FleetMapFacts["lastGood"]);
+
 const facts = computed<FleetMapFacts>(() => ({
   incidents: openIncidents.value,
-  incidentsState: stateOf(incidentsQuery),
+  incidentsState: incidentsState.value,
   latency: latency.value,
   latencyState: latencyState.value,
+  services: machineServices.value,
+  servicesState: servicesState.value,
+  lastGood: lastGood.value,
 }));
 
 const sourceNode = computed(() => (latency.value ? nodes.value.find((node) => node.id === latency.value!.sourceId) : undefined));
 const latencyError = computed(() => pathsQuery.error.value);
 
-/** The legend's one line of state while the arcs are asked for, or undefined when the arcs are drawn. */
+/** The latency layer's one line of state while the arcs are asked for, or undefined when the arcs are drawn. */
 const layerNotice = computed(() => {
   switch (latencyState.value) {
     case "loading":
@@ -351,20 +351,168 @@ const layerNotice = computed(() => {
 
 /** How old the matrix is, ticking with the proof line's second. */
 const now = useNow({ interval: 1000 });
+function ageOf(at: number | undefined): string {
+  return at === undefined ? "" : formatAge(Math.max(0, now.value.getTime() - at), locale.value);
+}
 const rollupsAge = computed(() => {
   const at = pathsData.matrix.value?.observedAt;
   return at !== undefined && Number.isFinite(at) ? formatAge(Math.max(0, now.value.getTime() - at), locale.value) : "";
 });
 
-const legendBands = computed(() => [
-  { key: "success", swatch: BAND_STYLE.success.swatch, label: t("fleet.monitoring.latency.legend.under", { ms: 50 }) },
-  { key: "chart-2", swatch: BAND_STYLE["chart-2"].swatch, label: t("fleet.monitoring.latency.legend.under", { ms: 100 }) },
-  { key: "warning", swatch: BAND_STYLE.warning.swatch, label: t("fleet.monitoring.latency.legend.under", { ms: 250 }) },
-  { key: "destructive", swatch: BAND_STYLE.destructive.swatch, label: t("fleet.monitoring.latency.legend.over", { ms: 250 }) },
-]);
-
 function retryLatency(): void {
   void pathsQuery.refresh();
+}
+
+const latencyLegend = computed(() =>
+  arcsOn.value && latency.value && !layerNotice.value
+    ? { source: latency.value.sourceName, lossPercent: Math.round(LOSS_ATTENTION * 100), age: rollupsAge.value, otherSources: latency.value.otherSources }
+    : undefined,
+);
+
+/* --------------------------------- cables --------------------------------- */
+
+const cablesOn = computed({
+  get: () => cablesShown(cableChoice.value, wide.value),
+  set: () => (cableChoice.value = toggleCables(cablesOn.value, wide.value)),
+});
+const cableLayer = shallowRef<CableLayer | null>(null);
+const cableError = ref<string | null>(null);
+
+async function readCables(): Promise<void> {
+  cableError.value = null;
+  try {
+    cableLayer.value = await loadCables();
+  } catch (error) {
+    cableError.value = proofReason(error as Error);
+  }
+}
+// The file is read the first time the layer is on, and kept.
+watch(cablesOn, (on) => {
+  if (on && !cableLayer.value) void readCables();
+}, { immediate: true });
+const shownCables = computed(() => (cablesOn.value ? cableLayer.value : null));
+/** The cable the panel's list points at. */
+const listedCable = ref<number | null>(null);
+
+/* ------------------------------ over the map ------------------------------ */
+
+interface MapNote {
+  key: string;
+  /** One sentence each. */
+  lines: string[];
+  failed?: boolean;
+  /** An old answer is still drawn. */
+  old?: boolean;
+  retry?: () => void;
+}
+
+/** The reads whose last answer is drawn although a newer one failed or is overdue. */
+const staleReads = computed(() => {
+  const reads: { state: string; name: string; proof: ProofBinding; queries: AsyncData<unknown>[] }[] = [
+    { state: servicesState.value, name: t("fleet.map.overlays.services"), proof: servicesProof.value, queries: [servicesQuery] },
+    { state: incidentsState.value, name: t("fleet.map.card.incidents"), proof: incidentsProof.value, queries: [incidentsQuery] },
+    { state: latencyState.value, name: t("fleet.map.overlays.monitors"), proof: latencyProof.value, queries: [pathsQuery] },
+    { state: linesState.value, name: t("fleet.map.overlays.vpnRoutes"), proof: linesProof.value, queries: [topologyEdgesQuery, lineChainsQuery] },
+  ];
+  return reads.filter((read) => read.state === "stale");
+});
+
+/** What is wrong with a layer that is on, and what on the map is old, said over the map: the panel may be closed. */
+const notes = computed<MapNote[]>(() => {
+  const out: MapNote[] = [];
+  if (!allNodes.value.length) return out;
+  if (staleReads.value.length) {
+    out.push({
+      key: "stale",
+      lines: oldReadGroups(staleReads.value.map(({ name, proof: { observedAt, error } }) => ({ name, at: observedAt ?? 0, reason: error ?? "" }))).map(({ names, at, reason }) =>
+        t("fleet.map.reads.old", {
+          what: names.join(t("fleet.services.listJoin")),
+          age: t("common.proof.lastGood", { age: ageOf(at) }),
+          reason: reason ? t("common.proof.refreshFailed", { reason }) : t("common.proof.noAnswer"),
+        }),
+      ),
+      old: true,
+      retry: () => {
+        for (const read of staleReads.value) for (const query of read.queries) void query.refresh();
+      },
+    });
+  }
+  if (incidentsState.value === "failed") {
+    out.push({ key: "incidents", lines: [t("fleet.map.reads.failed", { what: t("fleet.map.card.incidents"), reason: t("common.proof.notRead", { reason: proofReason(incidentsQuery.error.value) }) })], failed: true, retry: incidentsQuery.refresh });
+  }
+  if (servicesLayerOn.value) {
+    if (servicesState.value === "missing") out.push({ key: "services", lines: [t("fleet.map.services.missing")] });
+    if (servicesState.value === "failed") out.push({ key: "services", lines: [t("fleet.map.services.failed", { reason: proofReason(servicesQuery.error.value) })], failed: true, retry: servicesQuery.refresh });
+  }
+  const linesError = topologyEdgesQuery.error.value ?? lineChainsQuery.error.value;
+  if (vpnLayerOn.value && linesError && linesState.value === "failed") {
+    out.push({
+      key: "lines",
+      lines: [t("fleet.map.links.failed", { reason: proofReason(linesError) })],
+      failed: true,
+      retry: () => {
+        void topologyEdgesQuery.refresh();
+        void lineChainsQuery.refresh();
+      },
+    });
+  }
+  if (arcsOn.value && layerNotice.value) {
+    const failed = latencyState.value === "failed";
+    out.push({ key: "latency", lines: [layerNotice.value], failed, retry: failed ? retryLatency : undefined });
+  }
+  if (cablesOn.value && cableError.value) out.push({ key: "cables", lines: [t("fleet.map.cables.failed", { reason: cableError.value })], failed: true, retry: readCables });
+  return out;
+});
+
+const denied = computed(() => ({
+  latency: canReadMonitors.value ? undefined : t("fleet.map.layer.denied"),
+  lines: canReadProxy.value ? undefined : t("fleet.map.links.denied"),
+  services: servicesState.value === "denied" ? t("fleet.map.services.denied") : undefined,
+}));
+
+const fullscreen = useMapFullscreen();
+async function toggleFullscreen(): Promise<void> {
+  try {
+    await fullscreen.toggle();
+  } catch {
+    // The browser may refuse (a policy, a frame without permission).
+    toast.error(t("fleet.map.fullscreen.refused"));
+  }
+}
+
+const panelOpen = ref(panelOpenAtStart(localStorage.getItem(PANEL_KEY), wide.value));
+const mapPanel = ref<InstanceType<typeof MapPanel> | null>(null);
+function setPanel(open: boolean): void {
+  panelOpen.value = open;
+  localStorage.setItem(PANEL_KEY, open ? "open" : "closed");
+  // The button that was pressed is gone; focus goes to the one that undoes it.
+  void nextTick(() => root.value?.querySelector<HTMLElement>(open ? '[data-testid="map-panel-close"]' : '[data-testid="map-panel-open"]')?.focus({ preventScroll: true }));
+}
+
+const regions = computed(() => regionsOf(nodes.value));
+
+const root = ref<HTMLElement | null>(null);
+const toolbar = ref<InstanceType<typeof MapToolbar> | null>(null);
+const { width: rootWidth, height: rootHeight } = useElementSize(root);
+const { height: toolbarHeight } = useElementSize(() => toolbar.value?.$el as HTMLElement | undefined, undefined, { box: "border-box" });
+const { height: sheetHeight } = useElementSize(() => mapPanel.value?.$el as HTMLElement | undefined, undefined, { box: "border-box" });
+const PANEL_SPACE = 320 + 12;
+const credit = ref<HTMLElement | null>(null);
+const { height: creditHeight } = useElementSize(credit, undefined, { box: "border-box" });
+/** The strip along the bottom that cards and lists leave free, so the cables' credit under it can always be read (docs/map-data.md). */
+const foot = computed(() => (shownCables.value ? inset.value.bottom + 12 + Math.max(20, Math.ceil(creditHeight.value)) + 4 : inset.value.bottom));
+
+/** Said to a screen reader when the panel's list put a machine on the map; the mark's own label may be a pile's. */
+const announced = ref("");
+/** One machine from the list of regions: on the map, in focus, with its card. On a phone the sheet makes room for it. */
+async function showMachine(node: Node): Promise<void> {
+  if (!wide.value) {
+    panelOpen.value = false;
+    localStorage.setItem(PANEL_KEY, "closed");
+    await nextTick();
+  }
+  announced.value = t("fleet.map.regions.shown", { name: node.name || node.id });
+  map.value?.showMachine(node.id);
 }
 
 /* ------------------------------ locate missing ------------------------------ */
@@ -397,27 +545,13 @@ function report(results: NodeGeoResolveResult[]): void {
   else toast.info(t("fleet.map.toast.resolveNoop"));
 }
 
-const attention = computed<AttentionItem[]>(() => {
-  if (!unlocated.value.length) return [];
-  const names = unlocated.value.slice(0, 3).map((node) => node.name || node.id).join(", ");
-  return [
-    {
-      key: "unlocated",
-      tone: "info",
-      claim: t("fleet.map.attention.unlocated", { n: unlocated.value.length }, unlocated.value.length),
-      proof: unlocated.value.length > 3 ? `${names} +${unlocated.value.length - 3}` : names,
-      action: canAdminNodes.value ? { label: t("fleet.map.actions.resolveMissing"), run: () => void locateMissing() } : undefined,
-    },
-  ];
-});
-
 /* --------------------------- a cluster on one spot --------------------------- */
 
 /**
  * Members of a pile on one spot. Spread on the map, they are listed beside
- * the spread from 768 px, clear of its legs, and under the map on a phone;
- * focus stays with the map's first leg. A pile too big to spread in the
- * frame is listed alone, with focus moved to the list's heading. Escape or
+ * the spread from 768 px, clear of its legs, and in a bar along the bottom of
+ * a phone, folded so it does not cover the legs; focus stays with the map's
+ * first leg. A pile too big to spread in the area is listed alone, with focus moved to the list's heading. Escape or
  * Close gives focus back to the cluster either way. Non-reporting members
  * come first: the offline node was eighth of twelve.
  */
@@ -443,42 +577,38 @@ const listedPlace = computed(() => {
       return "";
   }
 });
-const wide = useMediaQuery("(min-width: 768px)");
-const mapWrap = ref<HTMLElement | null>(null);
-const map = ref<InstanceType<typeof FleetMap> | null>(null);
+const map = ref<InstanceType<typeof FleetMap> | InstanceType<typeof FleetGlobe> | null>(null);
+/** On a phone, whether the bar under a spread shows its members. */
+const listUnfolded = ref(false);
 const listHeading = ref<HTMLElement | null>(null);
 let listOpener: Element | null = null;
-/** What the panel stays clear of, in px inside the map: the spread's box, or the listed cluster's mark. */
-const anchor = ref<{ left: number; top: number; right: number; bottom: number; width: number; height: number } | null>(null);
-const PANEL_W = 320;
-/** The side of the spread or the mark the panel takes: the right when it fits. */
-const panelSide = computed<"left" | "right" | null>(() => {
-  const at = anchor.value;
-  if (!at || !wide.value || !listed.value.length) return null;
-  return at.right + 16 + PANEL_W <= at.width - 8 ? "right" : "left";
-});
-/** Where the panel sits, in px inside the map. */
-const panelRect = computed(() => {
-  const at = anchor.value;
-  if (!at) return null;
-  const maxHeight = Math.max(160, Math.min(360, at.height - 16));
-  const left = panelSide.value === "right" ? at.right + 16 : Math.max(8, at.left - 16 - PANEL_W);
-  const top = Math.min(Math.max(8, at.top), Math.max(8, at.height - maxHeight - 8));
-  return { left, top, maxHeight };
-});
+/** What the list stays clear of, in px inside the map: the spread's box, or the listed cluster's mark. */
+const anchor = ref<PxBox | null>(null);
+/** Where the panel sits, in px inside the map: worked out from the room there is now, not from when it opened. */
+const panelRect = computed(() =>
+  anchor.value && wide.value && listed.value.length ? listPlace(anchor.value, { width: rootWidth.value - inset.value.right, height: rootHeight.value - foot.value }) : null,
+);
 const panelStyle = computed(() => {
   const rect = panelRect.value;
   if (!rect) return {};
-  return { left: `${rect.left}px`, top: `${rect.top}px`, width: `${PANEL_W}px`, maxHeight: `${rect.maxHeight}px` };
+  return { left: `${rect.left}px`, top: `${rect.top}px`, width: `${LIST_WIDTH}px`, maxHeight: `${rect.maxHeight}px` };
 });
 const panel = ref<HTMLElement | null>(null);
 const { height: panelHeight } = useElementSize(panel, undefined, { box: "border-box" });
+
+/** What lies over the map's edges. The list of a spread floats beside it and is not counted from 768 px. */
+const inset = computed<Inset>(() => ({
+  left: 0,
+  top: Math.round(toolbarHeight.value) + 20,
+  right: wide.value && panelOpen.value ? PANEL_SPACE : 0,
+  bottom: wide.value ? 0 : Math.round(listed.value.length ? panelHeight.value : panelOpen.value ? sheetHeight.value : 0),
+}));
 /** The box the panel covers beside a spread, so a leg's card on the map keeps clear of it. */
 const listBox = computed(() => {
   const rect = panelRect.value;
-  if (!rect || listedFrom.value !== "spread" || !panelSide.value) return null;
+  if (!rect || listedFrom.value !== "spread") return null;
   const height = panelHeight.value > 0 ? panelHeight.value : rect.maxHeight;
-  return { left: rect.left, top: rect.top, right: rect.left + PANEL_W, bottom: rect.top + height };
+  return { left: rect.left, top: rect.top, right: rect.left + LIST_WIDTH, bottom: rect.top + height };
 });
 
 /** The member under the pointer, on the map or in the list: both light up. */
@@ -506,25 +636,19 @@ function onSelect(ids: string[], opener: Element): void {
   // Too many to spread in this frame: list them, focus on the list.
   listOpener = opener;
   listedFrom.value = "list";
-  const wrap = mapWrap.value?.getBoundingClientRect();
+  const wrap = root.value?.getBoundingClientRect();
   const mark = opener.getBoundingClientRect();
+  listUnfolded.value = true;
   anchor.value = wrap
     ? {
         left: mark.left - wrap.left,
         top: mark.top - wrap.top - 28,
         right: mark.right - wrap.left,
         bottom: mark.bottom - wrap.top,
-        width: wrap.width,
-        height: wrap.height,
       }
     : null;
   listedIds.value = ids;
-  void nextTick(() => {
-    const heading = listHeading.value;
-    if (!heading) return;
-    heading.focus({ preventScroll: wide.value });
-    if (!wide.value) heading.scrollIntoView({ block: "nearest" });
-  });
+  void nextTick(() => listHeading.value?.focus({ preventScroll: true }));
 }
 
 function onSpread(spread: FleetMapSpread | null): void {
@@ -537,8 +661,8 @@ function onSpread(spread: FleetMapSpread | null): void {
   }
   listOpener = null;
   listedFrom.value = "spread";
-  const wrap = mapWrap.value?.getBoundingClientRect();
-  anchor.value = wrap ? { ...spread.box, width: wrap.width, height: wrap.height } : null;
+  listUnfolded.value = false;
+  anchor.value = spread.box;
   listedIds.value = spread.ids;
 }
 
@@ -554,6 +678,13 @@ function closeList(returnFocus = true): void {
   listOpener = null;
   if (returnFocus && (opener instanceof HTMLElement || opener instanceof SVGElement)) opener.focus();
 }
+
+// The other projection draws neither the spread nor the mark the list belongs to.
+watch(mapMode, () => {
+  listedIds.value = [];
+  anchor.value = null;
+  hoverId.value = null;
+});
 
 /** The ring on the map: the open sheet's node, or every member of a pile listed without a spread. */
 const activeIds = computed(() => (sheet.openId.value ? [sheet.openId.value] : listedFrom.value === "list" ? listedIds.value : []));
@@ -575,346 +706,168 @@ const STATUS_TEXT: Record<string, string> = {
 </script>
 
 <template>
-  <div class="space-y-5 p-4 sm:p-6">
-    <PageHeader :title="$t('fleet.map.title')">
-      <template #description>
-        <p class="text-sm text-muted-foreground">{{ $t('fleet.map.description') }}</p>
-        <ProofLine v-bind="proof" :segments="proofSegments" @retry="nodesQuery.refresh" />
-      </template>
-      <template #actions>
-        <Button variant="outline" size="sm" type="button" :disabled="nodesQuery.refreshing.value" @click="nodesQuery.refresh">
-          <RotateCw :class="cn('size-4', nodesQuery.refreshing.value && 'animate-spin')" aria-hidden="true" />
-          {{ $t('common.actions.refresh') }}
-        </Button>
-      </template>
-    </PageHeader>
-
-    <AttentionList :items="attention" />
-
-    <EmptyState
-      v-if="nodesQuery.data.value !== undefined && allNodes.length === 0"
-      :title="$t('fleet.map.emptyTitle')"
-      :description="$t('fleet.map.emptyDescription')"
-    />
-    <template v-else-if="nodesQuery.data.value !== undefined">
-      <!-- Multi-Perspective Projection & Layer Filter Bar -->
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <!-- 2D Flat / 3D Globe Switch -->
-          <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5" role="group" :aria-label="$t('fleet.map.mode.label')">
-            <button
-              type="button"
-              :class="cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors', mapMode === '2d' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')"
-              :aria-pressed="mapMode === '2d'"
-              @click="mapMode = '2d'"
-            >
-              <MapIcon class="size-3.5" aria-hidden="true" />
-              {{ $t("fleet.map.mode.flat2d") }}
-            </button>
-            <button
-              type="button"
-              :class="cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors', mapMode === '3d' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')"
-              :aria-pressed="mapMode === '3d'"
-              @click="mapMode = '3d'"
-            >
-              <Globe class="size-3.5" aria-hidden="true" />
-              {{ $t("fleet.map.mode.globe3d") }}
-            </button>
-          </div>
-
-          <!-- Owner Slice -->
-          <select
-            v-if="availableOwners.length > 1"
-            v-model="ownerFilter"
-            class="h-7 rounded-md border border-border bg-background px-2 text-xs"
-            :aria-label="$t('fleet.nodes.table.colOwner')"
-          >
-            <option value="">{{ $t("fleet.map.filters.allOwners") }}</option>
-            <option v-for="ow in availableOwners" :key="ow" :value="ow">[{{ ow }}]</option>
-          </select>
-
-          <!-- Group Slice -->
-          <select
-            v-if="(groupsQuery.data.value?.length ?? 0) > 0"
-            v-model="groupFilter"
-            class="h-7 rounded-md border border-border bg-background px-2 text-xs"
-            :aria-label="$t('fleet.nodes.table.colGroups')"
-          >
-            <option value="">{{ $t("fleet.map.filters.allGroups") }}</option>
-            <option v-if="groupFilter && !(groupsQuery.data.value ?? []).some((g) => g.id === groupFilter)" :value="groupFilter">{{ groupFilter }}</option>
-            <option v-for="g in groupsQuery.data.value ?? []" :key="g.id" :value="g.id">{{ g.name }}</option>
-          </select>
-
-          <Button
-            v-if="hasActiveMapFilters"
-            variant="ghost"
-            size="sm"
-            type="button"
-            class="h-7 px-2 text-xs"
-            @click="clearMapFilters"
-          >
-            {{ $t("common.actions.clear") }}
-          </Button>
-        </div>
-
-        <!-- Overlay Layer Toggles -->
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', vpnLayerOn ? 'border-sky-500/40 bg-sky-500/10 text-foreground' : 'border-border text-muted-foreground')"
-            :aria-pressed="vpnLayerOn"
-            @click="vpnLayerOn = !vpnLayerOn"
-          >
-            <Shield class="size-3 text-sky-400" aria-hidden="true" />
-            {{ $t("fleet.map.overlays.vpnRoutes") }}
-          </button>
-          <button
-            type="button"
-            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', arcsOn ? 'border-emerald-500/40 bg-emerald-500/10 text-foreground' : 'border-border text-muted-foreground')"
-            :aria-pressed="arcsOn"
-            :disabled="!canReadMonitors"
-            @click="arcsOn = !arcsOn"
-          >
-            <Waypoints class="size-3 text-emerald-400" aria-hidden="true" />
-            {{ $t("fleet.map.overlays.monitors") }}
-          </button>
-          <button
-            type="button"
-            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', groupsLayerOn ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-border text-muted-foreground')"
-            :aria-pressed="groupsLayerOn"
-            @click="groupsLayerOn = !groupsLayerOn"
-          >
-            <FolderTree class="size-3 text-primary" aria-hidden="true" />
-            {{ $t("fleet.map.overlays.groups") }}
-          </button>
-          <button
-            type="button"
-            :class="cn('inline-flex items-center gap-1 rounded-md border px-2 py-1 transition-colors', workloadsLayerOn ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-border text-muted-foreground')"
-            :aria-pressed="workloadsLayerOn"
-            @click="workloadsLayerOn = !workloadsLayerOn"
-          >
-            <Cloud class="size-3 text-sky-400" aria-hidden="true" />
-            {{ $t("fleet.map.overlays.workloads") }}
-          </button>
-        </div>
-      </div>
-
-      <!-- A filter that matches nothing keeps the map in place and says why it is empty. -->
-      <div class="min-w-0 space-y-2">
-        <div ref="mapWrap" class="relative">
-          <div
-            v-if="nodes.length === 0 && hasActiveMapFilters"
-            class="pointer-events-none absolute inset-x-0 top-14 z-10 flex justify-center px-4"
-            data-testid="map-filter-empty"
-          >
-            <div class="pointer-events-auto flex max-w-md flex-col items-center gap-2 rounded-lg border border-white/15 bg-black/75 px-4 py-3 text-center text-sm text-white shadow-lg" role="status">
-              <strong class="font-medium">{{ $t("fleet.map.filters.noMatchTitle") }}</strong>
-              <span class="text-xs text-white/75">{{ $t("fleet.map.filters.noMatchBody", { n: allNodes.length }) }}</span>
-              <Button variant="outline" size="sm" type="button" @click="clearMapFilters">
-                {{ $t("fleet.map.filters.showAll", { n: allNodes.length }) }}
-              </Button>
-            </div>
-          </div>
-          <FleetGlobe
-            v-if="mapMode === '3d'"
-            :nodes="nodes"
-            :arcs="globeArcs"
-            :workload-counts="workloadCountsByNode"
-            :group-colors-by-node="groupColorsByNode"
-            :active-ids="activeIds"
-            :show-groups="groupsLayerOn"
-            :show-workloads="workloadsLayerOn"
-            @select="onSelect"
-          />
-          <FleetMap
-            v-else
-            ref="map"
-            :nodes="nodes"
-            :active-ids="activeIds"
-            :facts="facts"
-            :arcs="arcsOn"
-            :vpn-arcs="vpnNodePairs"
-            :group-colors-by-node="groupColorsByNode"
-            :workload-counts="workloadCountsByNode"
-            :show-groups="groupsLayerOn"
-            :show-workloads="workloadsLayerOn"
-            :highlight-id="hoverId"
-            :list-box="listBox"
-            @select="onSelect"
-            @spread="onSpread"
-            @hover="onMapHover"
-          >
-            <template #controls>
-              <button
-                type="button"
-                :class="
-                  cn(
-                    'inline-flex h-8 max-w-full items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11',
-                    arcsOn ? 'border-white/40 bg-white/15 text-white hover:bg-white/20' : 'border-white/15 bg-black/50 text-white/85 hover:bg-black/70',
-                  )
-                "
-                :aria-pressed="arcsOn"
-                :disabled="!canReadMonitors"
-                :title="canReadMonitors ? undefined : $t('fleet.map.layer.denied')"
-                data-testid="map-latency-toggle"
-                @click="arcsOn = !arcsOn"
-              >
-                <Waypoints class="size-3.5 shrink-0" aria-hidden="true" />
-                <span class="truncate">{{ latency ? $t('fleet.map.layer.latency', { source: latency.sourceName }) : $t('fleet.map.layer.latencyPlain') }}</span>
-              </button>
-            </template>
-          </FleetMap>
-          <!-- From 768 px: the members beside the spread or the cluster they came from. -->
-          <section
-            v-if="listed.length && wide"
-            ref="panel"
-            class="absolute z-20 flex flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
-            :style="panelStyle"
-            aria-labelledby="map-listed"
-            data-testid="map-listed-panel"
-            :data-from="listedFrom"
-            @keydown.esc.stop.prevent="closeList()"
-          >
-            <header class="flex items-center gap-2 border-b border-border px-3 py-2">
-              <h2 id="map-listed" ref="listHeading" tabindex="-1" class="min-w-0 truncate rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {{ $t('fleet.map.listed.title', { n: listed.length, place: listedPlace || $t('fleet.map.cluster.somewhere') }) }}
-              </h2>
-              <Button variant="ghost" size="sm" class="ms-auto shrink-0" type="button" @click="closeList()">{{ $t('common.actions.close') }}</Button>
-            </header>
-            <ul class="min-h-0 divide-y divide-border overflow-y-auto">
-              <li v-for="node in listed" :key="node.id">
-                <button
-                  type="button"
-                  :class="cn('flex h-8 w-full items-center gap-2 px-3 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:h-11', hoverId === node.id && 'bg-muted/40')"
-                  :data-node="node.id"
-                  @click="sheet.open(node.id, $event.currentTarget as HTMLElement)"
-                  @pointerenter="onRowHover(node.id)"
-                  @pointerleave="onRowHover(null)"
-                  @focus="onRowHover(node.id)"
-                  @blur="onRowHover(null)"
-                >
-                  <StatusDot :status="describeNodeStatus(node).health" :pulse="false" />
-                  <span class="min-w-0 truncate font-mono text-[13px]">{{ node.name || node.id }}</span>
-                  <span
-                    v-if="nodeStatus(node) !== 'online'"
-                    :class="cn('ms-auto shrink-0 text-xs', STATUS_TEXT[describeNodeStatus(node).tone])"
-                  >{{ $t(describeNodeStatus(node).labelKey) }}</span>
-                </button>
-              </li>
-            </ul>
-          </section>
-        </div>
-
-        <!-- The arcs' legend, with what the layer last heard; or why there are no arcs. -->
-        <div v-if="arcsOn" class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground" data-testid="map-latency-legend">
-          <template v-if="layerNotice">
-            <span :class="latencyState === 'failed' ? 'text-destructive' : undefined">{{ layerNotice }}</span>
-            <button
-              v-if="latencyState === 'failed'"
-              type="button"
-              class="underline decoration-dotted underline-offset-2 hover:text-foreground pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:px-2"
-              @click="retryLatency"
-            >
-              {{ $t('common.actions.retry') }}
-            </button>
-          </template>
-          <template v-else-if="latency">
-            <span class="text-foreground">{{ $t('fleet.map.layer.legend', { source: latency.sourceName }) }}</span>
-            <span v-for="band in legendBands" :key="band.key" class="inline-flex items-center gap-1.5">
-              <span :class="cn('h-0.5 w-4 rounded-full', band.swatch)" aria-hidden="true" />{{ band.label }}
-            </span>
-            <span>{{ $t('fleet.map.layer.lossy', { pct: Math.round(LOSS_ATTENTION * 100) }) }}</span>
-            <span>{{ $t('fleet.map.layer.worst') }}</span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-4 border-t-2 border-dotted border-destructive" aria-hidden="true" />{{ $t('fleet.map.layer.failing') }}
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-4 border-t-2 border-dotted border-muted-foreground" aria-hidden="true" />{{ $t('fleet.map.layer.unknown') }}
-            </span>
-            <span v-if="rollupsAge" class="font-mono">{{ $t('fleet.map.layer.heard', { age: rollupsAge }) }}</span>
-          </template>
-          <span v-if="latency && latency.otherSources > 0">{{ $t('fleet.map.layer.otherSources', { n: latency.otherSources }, latency.otherSources) }}</span>
-          <RouterLink
-            :to="{ name: 'monitoring', query: { view: 'topology' } }"
-            class="underline decoration-dotted underline-offset-2 hover:text-foreground pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
-          >
-            {{ $t('fleet.map.layer.open') }}
-          </RouterLink>
-        </div>
-        <p class="hidden text-xs text-muted-foreground pointer-fine:block">{{ $t('fleet.map.canvasHint') }}</p>
-        <p class="hidden text-xs text-muted-foreground pointer-coarse:block">{{ $t('fleet.map.touchHint') }}</p>
-        <p id="fleet-map-keys" class="hidden text-xs text-muted-foreground pointer-fine:block">{{ $t('fleet.map.keysHint') }}</p>
-      </div>
-
-      <div class="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2">
-        <!-- On a phone: the members under the map. -->
-        <section
-          v-if="listed.length && !wide"
-          class="overflow-hidden rounded-lg border border-border bg-card"
-          aria-labelledby="map-listed"
-          data-testid="map-listed-panel"
-          :data-from="listedFrom"
-          @keydown.esc.stop.prevent="closeList()"
+  <div ref="root" class="absolute inset-0 overflow-hidden bg-[oklch(0.18_0.025_265)]">
+    <component
+      :is="mapMode === '3d' ? FleetGlobe : FleetMap"
+      v-if="nodesQuery.data.value !== undefined && allNodes.length > 0"
+      ref="map"
+      :nodes="nodes"
+      :active-ids="activeIds"
+      :facts="facts"
+      :arcs="arcsOn"
+      :links="links"
+      :group-colors-by-node="groupColorsByNode"
+      :show-groups="groupsLayerOn"
+      :show-services="servicesLayerOn"
+      :cables="shownCables"
+      :listed-cable="listedCable"
+      :inset="inset"
+      :foot="foot"
+      v-bind="mapMode === '3d' ? {} : { highlightId: hoverId, listBox, onSpread, onHover: onMapHover }"
+      @select="onSelect"
+      @undrawn="undrawn = $event"
+    >
+      <template #buttons="{ buttonClass }">
+        <button
+          v-if="fullscreen.supported"
+          type="button"
+          :class="buttonClass"
+          :aria-pressed="fullscreen.active.value"
+          :aria-label="$t(fullscreen.active.value ? 'fleet.map.fullscreen.leave' : 'fleet.map.fullscreen.enter')"
+          :title="$t(fullscreen.active.value ? 'fleet.map.fullscreen.leave' : 'fleet.map.fullscreen.enter')"
+          data-testid="map-fullscreen"
+          @click="toggleFullscreen"
         >
-          <header class="flex items-center gap-2 border-b border-border px-4 py-2.5">
-            <h2 id="map-listed" ref="listHeading" tabindex="-1" class="min-w-0 truncate rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {{ $t('fleet.map.listed.title', { n: listed.length, place: listedPlace || $t('fleet.map.cluster.somewhere') }) }}
-            </h2>
-            <Button variant="ghost" size="sm" class="ms-auto pointer-coarse:h-11" type="button" @click="closeList()">{{ $t('common.actions.close') }}</Button>
-          </header>
-          <ul class="divide-y divide-border">
-            <li v-for="node in listed" :key="node.id">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11"
-                :data-node="node.id"
-                @click="sheet.open(node.id, $event.currentTarget as HTMLElement)"
-              >
-                <StatusDot :status="describeNodeStatus(node).health" />
-                <span class="min-w-0 truncate font-mono text-[13px]">{{ node.name || node.id }}</span>
-                <span
-                  v-if="nodeStatus(node) !== 'online'"
-                  :class="cn('ms-auto shrink-0 text-xs', STATUS_TEXT[describeNodeStatus(node).tone])"
-                >{{ $t(describeNodeStatus(node).labelKey) }}</span>
-              </button>
-            </li>
-          </ul>
-        </section>
+          <component :is="fullscreen.active.value ? Minimize2 : Maximize2" class="size-4" aria-hidden="true" />
+        </button>
+      </template>
+    </component>
 
-        <!-- Nodes without coordinates: where to set them. -->
-        <section v-if="unlocated.length" class="overflow-hidden rounded-lg border border-border bg-card" aria-labelledby="map-unlocated">
-          <header class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
-            <h2 id="map-unlocated" class="text-sm font-medium">{{ $t('fleet.map.unlocated.title') }}</h2>
-            <span v-if="canAdminNodes" class="text-xs text-muted-foreground">{{ $t('fleet.map.unlocated.hint') }}</span>
-          </header>
-          <ul class="divide-y divide-border">
-            <li v-for="node in unlocated" :key="node.id" class="flex items-center gap-2 px-4 py-2 text-sm">
-              <StatusDot :status="describeNodeStatus(node).health" />
-              <button
-                type="button"
-                class="min-w-0 truncate rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-                @click="sheet.open(node.id, $event.currentTarget as HTMLElement)"
-              >
-                {{ node.name || node.id }}
-              </button>
-              <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ node.public_ip || $t('fleet.map.unlocated.noIp') }}</span>
-              <RouterLink
-                v-if="canAdminNodes"
-                :to="{ name: 'node-detail', params: { id: node.id }, query: { view: 'settings' }, hash: '#node-geo' }"
-                class="ms-auto shrink-0 text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
-              >
-                {{ $t('fleet.map.unlocated.set') }}
-              </RouterLink>
-            </li>
-          </ul>
-        </section>
+    <!-- Nothing to draw: no node, a first read under way, or one that failed. No map is drawn from nothing. -->
+    <div v-else class="absolute inset-0 grid place-items-center p-4">
+      <div class="w-full max-w-md rounded-lg border border-border bg-card p-4">
+        <EmptyState v-if="nodesQuery.data.value !== undefined" :title="$t('fleet.map.emptyTitle')" :description="$t('fleet.map.emptyDescription')" />
+        <p v-else-if="nodesQuery.loading.value" class="text-center text-sm text-muted-foreground">{{ $t('common.proof.reading') }}</p>
+        <DataState v-else :loading="false" :error="nodesQuery.error.value ?? null" @retry="nodesQuery.refresh" />
       </div>
-    </template>
-    <div v-else-if="nodesQuery.loading.value" class="grid aspect-[2/1] place-items-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-      {{ $t('common.proof.reading') }}
     </div>
-    <!-- The first read failed: no map is drawn from nothing. -->
-    <DataState v-else :loading="false" :error="nodesQuery.error.value ?? null" @retry="nodesQuery.refresh" />
+
+    <p id="fleet-map-keys" class="sr-only">{{ $t('fleet.map.keysHint') }}</p>
+    <p class="sr-only" aria-live="polite">{{ announced }}</p>
+
+    <MapToolbar
+      ref="toolbar"
+      v-model:mode="mapMode"
+      v-model:owner="ownerFilter"
+      v-model:group="groupFilter"
+      v-model:lines="vpnLayerOn"
+      v-model:latency="arcsOn"
+      v-model:services="servicesLayerOn"
+      v-model:cables="cablesOn"
+      v-model:halos="groupsLayerOn"
+      class="absolute left-3 top-3 z-20"
+      :style="{ right: `${inset.right + 12}px` }"
+      :proof="proof"
+      :segments="proofSegments"
+      :refreshing="nodesQuery.refreshing.value"
+      :owners="availableOwners"
+      :groups="groupsQuery.data.value ?? []"
+      :filtered="hasActiveMapFilters"
+      :panel-open="panelOpen"
+      :denied="denied"
+      :latency-title="latency ? $t('fleet.map.layer.latency', { source: latency.sourceName }) : undefined"
+      @refresh="nodesQuery.refresh"
+      @clear="clearMapFilters"
+      @panel="setPanel(true)"
+    />
+
+    <!-- A filter that matches nothing keeps the map in place and says why it is empty. -->
+    <div
+      v-if="allNodes.length > 0 && nodes.length === 0 && hasActiveMapFilters"
+      class="pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4"
+      :style="{ top: `${inset.top + 24}px`, right: `${inset.right}px` }"
+      data-testid="map-filter-empty"
+    >
+      <div class="pointer-events-auto flex max-w-md flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-center text-sm shadow-lg" role="status">
+        <strong class="font-medium">{{ $t("fleet.map.filters.noMatchTitle") }}</strong>
+        <span class="text-xs text-muted-foreground">{{ $t("fleet.map.filters.noMatchBody", { n: allNodes.length }) }}</span>
+        <Button variant="outline" size="sm" type="button" class="pointer-coarse:h-11" @click="clearMapFilters">{{ $t("fleet.map.filters.showAll", { n: allNodes.length }) }}</Button>
+      </div>
+    </div>
+
+    <!-- What is wrong with a layer, and whose data the cables are. The credit stays while they are drawn (docs/map-data.md). -->
+    <div class="pointer-events-none absolute left-3 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-start gap-1.5 text-xs sm:max-w-md" :style="{ bottom: `${inset.bottom + 12}px` }">
+      <p v-for="note in notes" :key="note.key" :class="cn('pointer-events-auto rounded-md border border-border bg-card px-2.5 py-1.5 shadow-sm', note.failed ? 'text-destructive' : note.old ? 'text-warning-text' : 'text-muted-foreground')" role="status" :data-testid="`map-note-${note.key}`">
+        <template v-if="note.lines.length === 1">{{ note.lines[0] }}</template>
+        <span v-for="line in note.lines.length > 1 ? note.lines : []" :key="line" class="block">{{ line }}</span>
+        <button v-if="note.retry" type="button" :class="note.lines.length === 1 && 'ms-1'" class="rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" @click="note.retry()">{{ $t('common.actions.retry') }}</button>
+      </p>
+      <p v-if="shownCables" ref="credit" class="pointer-events-auto rounded-sm bg-black/60 px-1.5 py-0.5 text-[11px] text-white/85" data-testid="map-cable-credit">
+        {{ $t('fleet.map.cables.credit') }}
+        <a :href="shownCables.source.sourceUrl" target="_blank" rel="noopener noreferrer" class="rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-white">{{ shownCables.source.attribution }}</a>,
+        <a :href="shownCables.source.licenseUrl" target="_blank" rel="noopener noreferrer" class="rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-white">ODbL</a>
+      </p>
+    </div>
+
+    <MapPanel v-if="panelOpen && (wide || !listed.length)" ref="mapPanel" :wide="wide" :title="$t('fleet.map.panel.title')" @close="setPanel(false)">
+      <MapPanelLists
+        :regions="regions"
+        :unlocated="unlocated"
+        :can-admin="canAdminNodes"
+        :resolving="resolving"
+        :services="panelServices"
+        :lines-on="vpnLayerOn && canReadProxy"
+        :undrawn="undrawn"
+        :latency="latencyLegend"
+        :halos-on="groupsLayerOn && groupColorsByNode.size > 0"
+        :cables="shownCables"
+        @show="map?.showPoints($event)"
+        @machine="showMachine"
+        @open="(id, opener) => sheet.open(id, opener)"
+        @locate="locateMissing"
+        @cable="listedCable = $event"
+      />
+    </MapPanel>
+
+    <!-- The members of a pile: beside its spread or its mark from 768 px, along the bottom on a phone. -->
+    <section
+      v-if="listed.length"
+      ref="panel"
+      :class="cn('absolute z-20 flex flex-col overflow-hidden border-border bg-popover text-popover-foreground shadow-lg', wide ? 'rounded-lg border' : 'inset-x-0 bottom-0 max-h-[45%] rounded-t-xl border-t')"
+      :style="wide ? panelStyle : undefined"
+      aria-labelledby="map-listed"
+      data-testid="map-listed-panel"
+      :data-from="listedFrom"
+      @keydown.esc.stop.prevent="closeList()"
+    >
+      <header class="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+        <h2 id="map-listed" ref="listHeading" tabindex="-1" class="min-w-0 truncate rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {{ $t('fleet.map.listed.title', { n: listed.length, place: listedPlace || $t('fleet.map.cluster.somewhere') }) }}
+        </h2>
+        <Button v-if="!wide" variant="ghost" size="sm" class="ms-auto shrink-0 pointer-coarse:h-11" type="button" :aria-expanded="listUnfolded" aria-controls="map-listed-rows" @click="listUnfolded = !listUnfolded">
+          {{ $t(listUnfolded ? 'fleet.map.listed.fold' : 'fleet.map.listed.unfold') }}
+        </Button>
+        <Button variant="ghost" size="sm" :class="cn('shrink-0 pointer-coarse:h-11', wide && 'ms-auto')" type="button" @click="closeList()">{{ $t('common.actions.close') }}</Button>
+      </header>
+      <ul v-show="wide || listUnfolded" id="map-listed-rows" class="min-h-0 divide-y divide-border overflow-y-auto overscroll-contain">
+        <li v-for="node in listed" :key="node.id">
+          <button
+            type="button"
+            :class="cn('flex h-8 w-full items-center gap-2 px-3 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:h-11', hoverId === node.id && 'bg-muted/40')"
+            :data-node="node.id"
+            @click="sheet.open(node.id, $event.currentTarget as HTMLElement)"
+            @pointerenter="onRowHover(node.id)"
+            @pointerleave="onRowHover(null)"
+            @focus="onRowHover(node.id)"
+            @blur="onRowHover(null)"
+          >
+            <StatusDot :status="describeNodeStatus(node).health" :pulse="false" />
+            <span class="min-w-0 truncate font-mono text-[13px]">{{ node.name || node.id }}</span>
+            <span v-if="nodeStatus(node) !== 'online'" :class="cn('ms-auto shrink-0 text-xs', STATUS_TEXT[describeNodeStatus(node).tone])">{{ $t(describeNodeStatus(node).labelKey) }}</span>
+          </button>
+        </li>
+      </ul>
+    </section>
 
     <NodeSheet
       :node-id="sheet.openId.value"
