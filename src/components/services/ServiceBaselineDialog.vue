@@ -51,6 +51,7 @@ const pending = ref(false);
 /** Names of what changed since the plan before this one; undefined while nothing was refused. */
 const changed = ref<string[]>();
 const removing = ref(false);
+const showsAll = ref(false);
 const notice = ref<HTMLElement | null>(null);
 // The button that was pressed can be a screen below the notice.
 watch(changed, (names) => names && notice.value?.scrollIntoView({ block: "nearest" }), { flush: "post" });
@@ -131,7 +132,6 @@ function choiceLabel(choice: ServiceBaseline): string {
   if (choice.signed_at) return t("fleet.services.signing.baseline.has", { machine: choice.node_name });
   return cannot(choice) ? t("fleet.services.nameWithUser", { name: choice.node_name, user: t("orders.withheld.word") }) : choice.node_name;
 }
-const showsAll = ref(false);
 const NAMED = 5;
 const changedLine = computed(() => {
   const names = changed.value;
@@ -267,7 +267,7 @@ function onCloseAutoFocus(event: Event): void {
             <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
               <p>{{ t("fleet.services.signing.baseline.leftOut", { n: formatCount(leftOut.length) }, leftOut.length) }}</p>
               <ul class="max-h-40 space-y-0.5 overflow-y-auto">
-                <li v-for="entry in leftOut" :key="entry.id"><span class="font-medium">{{ nameOf(entry.id) }}</span>: {{ words.because(entry.reason) }}</li>
+                <li v-for="entry in leftOut" :key="entry.id"><span class="font-medium">{{ nameOf(entry.id) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.because(entry.reason) }}</li>
               </ul>
             </div>
           </div>

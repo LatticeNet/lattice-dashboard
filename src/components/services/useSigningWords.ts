@@ -99,7 +99,7 @@ export function useSigningWords() {
     const { lines, more } = firstListeners(ports, limit);
     if (!lines.length) return "";
     const at = lines.map(listener).join(t("fleet.services.listJoin"));
-    return t("fleet.services.signing.values.seenOnceLine", { at: more > 0 ? t("fleet.services.signing.values.morePorts", { text: at, n: formatCount(more) }, more) : at });
+    return t("fleet.services.signing.values.seenOnce", { at: more > 0 ? t("fleet.services.signing.values.morePorts", { text: at, n: formatCount(more) }, more) : at });
   }
 
   /** Who signed or retired it, and when. */

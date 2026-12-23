@@ -338,7 +338,8 @@ function sourceReason(coverage: readonly ServiceCoverage[]): SourceReason {
   return (nodeId, source) => {
     const own = coverage.filter((entry) => entry.node_id === nodeId);
     const status = own.find((entry) => entry.source === source)?.status;
-    if (status === "fresh") return undefined;
+    // A machine without Docker has no row for it.
+    if (status === "fresh" || (!status && own.some((entry) => entry.status === "fresh"))) return undefined;
     if (status === "partial") return "list_cut";
     return own.some((entry) => entry.status === "fresh" || entry.status === "partial") ? "source_silent" : "node_silent";
   };

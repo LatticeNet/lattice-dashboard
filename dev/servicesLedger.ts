@@ -116,7 +116,7 @@ function put(id: string, snapshot: ServiceSnapshot, over: Partial<ServiceDeclara
     signed_by: me,
     signed_at: new Date().toISOString(),
     ...over,
-    snapshot: { supervisor, origin, enabled, exe, image, listen },
+    snapshot: { supervisor, origin, enabled, exe, image, listen: listen?.filter((port) => !SEEN_ONCE.has(port)) ?? [] },
     revision: (revisions += 1),
   };
   if (seeded) decided.add(id);
@@ -202,7 +202,7 @@ function weighRow(row: FleetService, reasonOf: SourceReason): FleetService {
   const doubt = (reasonOf(row.node_id, inContainers(row) ? "containers" : "units") === "list_cut" ? "list_cut" : undefined) ?? gapOf(row);
   if (doubt) return { ...out, balance: "unknown", balance_reason: doubt };
   if (signed.state === "retired") return { ...out, balance: row.health === "running" || row.health === "flapping" ? "returned" : "ok" };
-  const now = observed(row);
+  const now = { ...observed(row), listen: row.ports.filter((port) => !SEEN_ONCE.has(port)) };
   const byId = !!now.image && !!signed.snapshot.image && now.image !== signed.snapshot.image && now.image.startsWith("sha256:") !== signed.snapshot.image.startsWith("sha256:");
   const drift = differencesOf(signed.snapshot, now).filter(({ field, declared, observed: runs }) => {
     if (field === "listen") return up(row);
@@ -217,11 +217,12 @@ function weighRow(row: FleetService, reasonOf: SourceReason): FleetService {
 export function weigh(rows: readonly FleetService[], machines: readonly FixtureMachine[], reasonOf: SourceReason): FleetService[] {
   seed(rows);
   const names = new Map(machines.map((machine) => [machine.id, machine.name]));
+  const present = new Set(rows.map((row) => row.id));
   const absent = ABSENT.flatMap(({ id: key, row }): FleetService[] => {
     const node = key.slice("service:".length, key.indexOf("/"));
     const signed = ledger.get(key);
     const name = names.get(node);
-    if (!signed || !name || signed.state === "retired") return [];
+    if (!signed || !name || signed.state === "retired" || present.has(key)) return [];
     const reason = reasonOf(node, row.supervisor === "compose" ? "containers" : "units") ?? (key === IDLE ? "not_listed_now" : row.supervisor === "systemd-user" ? "session_ended" : undefined);
     const local = key.slice(key.indexOf("/", key.indexOf("/") + 1) + 1);
     return [

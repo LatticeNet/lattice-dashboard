@@ -266,8 +266,7 @@ export default {
         values: {
           carried: "沿用上次登记的值，现在看不到",
           carriedFields: "{fields}：沿用上次登记的值，现在看不到",
-          seenOnce: "只出现过一次，不登记",
-          seenOnceLine: "{at}：只出现过一次，不登记",
+          seenOnce: "{at}：只出现过一次，不登记",
           morePorts: "{text}，另有 {n} 项端口 | {text}，另有 {n} 项端口",
           show: "查看全部内容",
           showOf: "查看 {name} 的全部内容",
@@ -276,6 +275,7 @@ export default {
         },
         more: "+{n}",
         andMore: "{names}，另有 {n} 个",
+        colon: "：",
         portAt: "{port}（{reach}）",
         line: {
           drifted: "有变化：{change}",
@@ -491,7 +491,7 @@ export default {
           signed: "已登记",
           waiting: "{n} 条记录等待处理：{reasons}。 | {n} 条记录等待处理：{reasons}。",
           pending: {
-            needs_signature: "等你登记",
+            needs_signature: "尚未登记",
             not_running: "现在没有运行，看不到它的端口和程序",
             no_match: "机器上没有唯一对应的服务",
             system_part: "是系统组件，打开系统组件后列表里才有",

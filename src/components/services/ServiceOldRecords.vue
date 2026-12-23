@@ -58,7 +58,7 @@ function recordName(record: { name: string; node_id: string }): string {
     </div>
     <ul v-if="records.waiting.length" class="max-h-40 space-y-1 overflow-y-auto text-xs text-muted-foreground" data-testid="service-old-records-waiting">
       <li v-for="{ record, reason } in records.waiting" :key="record.record_id" class="[overflow-wrap:anywhere]">
-        <span class="text-foreground">{{ recordName(record) }}</span>: {{ words.recordReason(reason) }}
+        <span class="text-foreground">{{ recordName(record) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.recordReason(reason) }}
       </li>
     </ul>
   </section>

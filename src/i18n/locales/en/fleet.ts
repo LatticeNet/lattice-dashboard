@@ -269,8 +269,7 @@ export default {
         values: {
           carried: "kept from the last signature, not visible now",
           carriedFields: "{fields}: kept from the last signature, not visible now",
-          seenOnce: "seen once, not signed",
-          seenOnceLine: "{at}: seen once, not signed",
+          seenOnce: "{at}: seen once, not signed",
           morePorts: "{text}, +{n} port entry | {text}, +{n} port entries",
           show: "Show every value",
           showOf: "Show every value of {name}",
@@ -279,6 +278,7 @@ export default {
         },
         more: "+{n}",
         andMore: "{names} and {n} more",
+        colon: ": ",
         portAt: "{port} ({reach})",
         line: {
           drifted: "Changed: {change}",
@@ -494,7 +494,7 @@ export default {
           signed: "Signed",
           waiting: "{n} record waits for a decision: {reasons}. | {n} records wait for a decision: {reasons}.",
           pending: {
-            needs_signature: "waits for you to sign it",
+            needs_signature: "still to be signed",
             not_running: "does not run now, so its ports and program cannot be seen",
             no_match: "no single service on the machine matches it",
             system_part: "a system part, which this list has only when you turn them on",
