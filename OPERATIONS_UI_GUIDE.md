@@ -272,6 +272,30 @@ longitude, country, region, city, provider, ASN, and AS organization fields are
 revealed only when the operator expands the editor. This keeps the map page
 focused on the canvas while preserving manual authoritative edits.
 
+## Services, incidents and leftovers
+
+An incident about a service, a certificate or a protection says what it affects
+and has one link. A service opens its row in the node's Services tab. A
+certificate opens a service that was seen using it; without one, the list says
+that none was seen. The SSH gate opens SSH Guard with only that node listed, and
+the inbound firewall opens the node's network tab. "What depends on it is not
+known" is not "nothing depends on it": only the server says the second. An
+account that may not read the node's services sees that something is wrong, and
+where, without the name.
+
+`services.row=<id>` in the address names the row to show. The list turns on
+system parts, clears its filters, opens the group and turns the page when one of
+them hides the row, then drops the key.
+
+`Possible leftovers` under All services lists certificates that expired, exited
+containers and processes outside any service. It is a hint. Lattice cannot see
+every use, so the console never says that something is unused and offers no
+action there.
+
+`Retire the gate` in an SSH Guard row records that a confirmed gate was given up
+on purpose. Nothing is sent to the node. It stops the alert for the missing gate
+until the node is armed again or someone presses `Watch again`.
+
 ## Node agent updates
 
 Platform -> Agent Updates is a primary navigation item again
