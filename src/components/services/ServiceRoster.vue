@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * What runs on the fleet, or on one node (design 35, slice S1).
+ * What runs on the fleet, or on one node, and whether it is still what an
+ * operator signed (design 35, slices S1 and S3).
  *
  * The operator's questions, in the order the list answers them: is anything
  * broken and where (broken rows lead, and the state counts above the table
@@ -22,13 +23,17 @@
  * leads to the incident. A link can name one row (`<state key>.row`): the
  * list then opens whatever hides it, scrolls to it and marks it for a moment.
  *
- * Registering a row only stores a record of it. Nothing on the machine
- * changes, and the dialog where the operator decides says so.
+ * What differs from its signature follows what is broken, and its state cell
+ * says in one line what is different; pressing that line opens the decision.
+ * The dialogs hold the requests (ServiceReviewDialog, ServiceBulkSignDialog,
+ * ServiceBaselineDialog); this list opens them with the rows as they are at
+ * that moment and reads again when they are done. Nothing here changes a
+ * machine. A session that may not sign sees the same and has no action.
  */
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
-import { BookmarkPlus, CircleHelp, CircleX, Globe, LoaderCircle, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
+import { Archive, CircleHelp, CircleX, Diff, FileText, Globe, ListChecks, LoaderCircle, Network, PenLine, RotateCw, Search, SearchX, Server, Trash2, Undo2, X } from "lucide-vue-next";
 
 import { api, type FleetService, type GroupView, type Incident, type Node, type ServiceHealth } from "@/lib/api";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
@@ -48,19 +53,37 @@ import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ListQueryBar from "@/components/common/ListQueryBar.vue";
-import RowMenu from "@/components/common/RowMenu.vue";
+import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import type { RowGroup } from "@/components/common/tableGroupModel";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 
+import {
+  MAX_SIGNED,
+  changesOf,
+  keptSelection,
+  mainAction,
+  rowActions,
+  signBlock,
+  unexpectedPorts,
+  unknownReason,
+  type LedgerAction,
+} from "./serviceBalanceModel";
+import ServiceBaselineDialog from "./ServiceBaselineDialog.vue";
+import ServiceBulkSignDialog from "./ServiceBulkSignDialog.vue";
 import ServiceCoverageLine from "./ServiceCoverageLine.vue";
+import ServiceReviewDialog from "./ServiceReviewDialog.vue";
+import ServiceSignedLine from "./ServiceSignedLine.vue";
 import { SERVICE_QUERY_EXAMPLES, SERVICE_QUERY_SAMPLES, plainTextQuery, queryNeeds, queryPending, serviceQuerySchema } from "./serviceQuery";
 import {
   HEALTH_ORDER,
+  OFF_BALANCES,
   OTHER_GROUP,
   SERVICE_AGENT_FLOOR,
   SERVICE_GROUP_BYS,
+  balanceCounts,
+  balanceFilterCodec,
   categoriesOf,
   categoryCodec,
   filterServices,
@@ -69,16 +92,18 @@ import {
   healthCounts,
   healthFilterCodec,
   healthOf,
-  healthRank,
   isFiltering,
+  isGone,
+  isHiddenPart,
   isUnmanaged,
   kindGroupKeys,
   knownSupervisor,
   narrowServices,
   realName,
-  registerRequest,
+  offBalance,
   serviceGroupSummary,
   serviceListParams,
+  serviceRank,
   serviceRowCodec,
   serviceSearchCodec,
   serviceState,
@@ -87,12 +112,15 @@ import {
   summarizeCoverage,
   summarizePorts,
   systemParts,
+  type BalanceFilter,
   type HealthFilter,
+  type OffBalance,
   type PortReach,
   type PortSummary,
   type ServiceState,
 } from "./serviceRosterModel";
 import { useLinkedRow } from "./useLinkedRow";
+import { useSigningWords } from "./useSigningWords";
 import { SERVICE_POLL_MS, useServiceReport, type ServiceReportSource } from "./useServiceReport";
 
 const props = defineProps<{
@@ -104,13 +132,9 @@ const props = defineProps<{
   nodes?: Pick<AsyncData<Node[]>, "data" | "error">;
 }>();
 
-const emit = defineEmits<{
-  /** A service was registered: the page's list of records is out of date. */
-  registered: [];
-}>();
-
 const { t, te, locale } = useI18n();
 const auth = useAuthStore();
+const words = useSigningWords();
 
 const source = props.source ?? useServiceReport({ nodeId: () => props.nodeId });
 const { report, showSystem, confined } = source;
@@ -122,6 +146,7 @@ const owned = useOwnedRoute();
 const params = serviceListParams(source.stateKey);
 const search = bindQueryParam(owned, params.q, serviceSearchCodec);
 const health = bindQueryParam(owned, params.health, healthFilterCodec);
+const balance = bindQueryParam(owned, params.balance, balanceFilterCodec);
 const category = bindQueryParam(owned, params.category, categoryCodec);
 const groupBy = bindQueryParam(owned, params.group, groupByCodec);
 
@@ -138,12 +163,13 @@ const categoryChoice = computed({
 const PAGE_SIZE = 100;
 
 const totals = computed(() => report.data.value?.totals);
-/** Turning system parts off hides them at once; the next read stops asking for them. */
-const all = computed(() => (report.data.value?.services ?? []).filter((row) => showSystem.value || !row.system));
+/** Turning system parts off hides them at once; the next read stops asking for them. The signed ones stay. */
+const all = computed(() => (report.data.value?.services ?? []).filter((row) => !isHiddenPart(row, showSystem.value)));
 /** Ordered once per read, so a keystroke filters rows and sorts nothing. */
 const ordered = computed(() => sortServices(all.value));
-const filter = computed(() => ({ health: health.value, category: category.value }));
+const filter = computed(() => ({ health: health.value, category: category.value, balance: balance.value }));
 const counts = computed(() => healthCounts(narrowed.value));
+const balances = computed(() => balanceCounts(narrowed.value));
 /** Processes that belong to no unit and no container, among the rows the counts are over. Counted, never an error. */
 const unmanaged = computed(() => narrowed.value.filter(isUnmanaged).length);
 const categories = computed(() => categoriesOf(all.value));
@@ -153,8 +179,27 @@ const now = computed(() => report.lastUpdated.value ?? Date.now());
 /** The states offered above the table: the ones that hold something, and the one chosen. */
 const healthChips = computed(() => HEALTH_ORDER.filter((state) => counts.value[state] > 0 || health.value === state));
 
+/** The balances offered beside them: the ones that ask for a decision and hold something, and the one chosen. */
+const balanceChips = computed<Exclude<BalanceFilter, "all">[]>(() => {
+  const chosen = balance.value;
+  const off: Exclude<BalanceFilter, "all">[] = OFF_BALANCES.filter((state) => balances.value[state] > 0 || chosen === state);
+  return chosen === "all" || off.includes(chosen) ? off : [...off, chosen];
+});
+
+/** One choice among all the chips, so the number on a chip is the number of rows it shows. */
 function toggleHealth(state: HealthFilter): void {
   health.value = health.value === state ? "all" : state;
+  balance.value = "all";
+}
+function toggleBalance(state: BalanceFilter): void {
+  balance.value = balance.value === state ? "all" : state;
+  health.value = "all";
+}
+
+const allStates = computed(() => health.value === "all" && balance.value === "all");
+function showAllStates(): void {
+  health.value = "all";
+  balance.value = "all";
 }
 
 function clearFilters(): void {
@@ -162,6 +207,7 @@ function clearFilters(): void {
   queryText.value = "";
   search.value = "";
   health.value = "all";
+  balance.value = "all";
   category.value = "";
 }
 
@@ -187,6 +233,11 @@ const incidentsNotice = computed(() => {
   return notice === "stale" ? t("fleet.services.incident.stale", { age: formatAge(Date.now() - (observedAt ?? 0), locale.value) }) : "";
 });
 
+/** The ports nobody signed that an open incident names on the row. */
+function unexpectedOn(row: FleetService): string | undefined {
+  return marks.value.get(row.id)?.find((mark) => mark.unexpected !== undefined)?.unexpected;
+}
+
 function markLabel(mark: ServiceMark): string {
   if (mark.about === "certificate") return t("fleet.services.incident.certificate");
   return mark.acknowledged ? t("fleet.services.incident.acknowledged") : t("fleet.services.incident.open");
@@ -208,6 +259,7 @@ const querySchema = serviceQuerySchema({
       }
     : undefined,
   incident: canReadIncidents ? (row) => (incidents.data.value ? marks.value.has(row.id) : undefined) : undefined,
+  unexpected: canReadIncidents ? (row) => (incidents.data.value ? unexpectedOn(row) !== undefined : undefined) : undefined,
 });
 const queryText = useQueryText(search);
 const query = useListQuery(ordered, querySchema, queryText);
@@ -337,6 +389,11 @@ const GLYPH_INK: Record<ServiceHealth, string> = {
   running: "",
   stopped: "",
 };
+const OFF_ICON: Record<string, Component> = { drifted: Diff, gone: SearchX, returned: Undo2 } satisfies Record<OffBalance, Component>;
+const isOff = (state: string): state is OffBalance => state in OFF_ICON;
+const isBroken = (row: FleetService): boolean => !isGone(row) && ["failed", "flapping"].includes(healthOf(row.health));
+/** The row's mark is the one of what differs, unless the service is broken as well. */
+const offGlyph = (row: FleetService): boolean => isOff(row.balance) && !isBroken(row);
 const REACH_ICON: Record<PortReach, Component> = { any: Globe, public: Globe, private: Network, local: Server };
 
 function age(at: string | undefined): string {
@@ -362,14 +419,6 @@ function runsDetail(row: FleetService): string {
   return [userLabel(row), processes].filter(Boolean).join(t("fleet.services.listJoin"));
 }
 
-/** What the register dialog calls the row: its plain name, with the user when that is what tells it apart. Never the prefixed name the server binds by. */
-function plainName(row: FleetService | null): string {
-  if (!row) return "";
-  const name = realName(row) ?? (row.title || row.name);
-  const user = userLabel(row);
-  return user ? t("fleet.services.nameWithUser", { name, user }) : name;
-}
-
 function failureWords(state: ServiceState): string {
   const reason = state.reason;
   if (!reason) return "";
@@ -379,6 +428,7 @@ function failureWords(state: ServiceState): string {
 
 /** The state in words: what an operator would say, with the number that matters. */
 function stateLines(row: FleetService): { primary: string; secondary: string; ink: string; short: boolean } {
+  if (unknownReason(row, now.value) === "idle") return { primary: t("fleet.services.signing.line.idle"), secondary: "", ink: TONE_INK.muted, short: false };
   const state = serviceState(row);
   const replicas = state.replicas ? t("fleet.services.state.replicas", { running: state.replicas.running, total: state.replicas.total }) : "";
   const why = failureWords(state);
@@ -409,6 +459,46 @@ function stateLines(row: FleetService): { primary: string; secondary: string; in
   return { primary, secondary, ink: TONE_INK[state.tone], short: state.health === "running" && state.tone === "warning" };
 }
 
+/** What differs from the signature, in one line that opens the decision. Undefined for a row that asks for none. */
+interface SigningLine {
+  text: string;
+  /** How many more differences the dialog has. */
+  more: number;
+  /** Under the line, in place of the state of a service that has none. */
+  detail?: string;
+  /** For the tooltip and a screen reader: every difference. */
+  whole: string;
+}
+function signingLine(row: FleetService): SigningLine | undefined {
+  const line = (text: string, over: Partial<SigningLine> = {}): SigningLine => ({ text, more: 0, whole: text, ...over });
+  const off = offBalance(row);
+  const date = words.day(row.declaration?.signed_at);
+  if (off === "gone") {
+    const checked = age(row.observed_at);
+    return line(t("fleet.services.signing.balance.gone"), {
+      detail: checked ? t("fleet.services.signing.line.goneChecked", { date, age: checked }) : t("fleet.services.signing.line.goneSigned", { date }),
+    });
+  }
+  if (off === "returned") return line(t("fleet.services.signing.balance.returned"), { detail: t("fleet.services.signing.line.returned", { date }) });
+  if (off === "drifted") {
+    const changes = changesOf(row.drift ?? []).map(words.change);
+    if (!changes.length) return line(t("fleet.services.signing.balance.drifted"));
+    return line(t("fleet.services.signing.line.drifted", { change: changes[0]! }), {
+      more: changes.length - 1,
+      whole: t("fleet.services.signing.line.drifted", { change: changes.join(t("fleet.services.listJoin")) }),
+    });
+  }
+  const unexpected = unexpectedOn(row);
+  if (unexpected === undefined) return undefined;
+  const { ports, more } = unexpectedPorts(unexpected);
+  const names = ports.map(({ port, reach }) => t("fleet.services.signing.portAt", { port, reach: t(`fleet.services.ports.reach.${reach}`) }));
+  if (!names.length) return line(t("fleet.services.signing.home.unexpected"));
+  return line(t("fleet.services.signing.line.unexpected", { port: names[0]! }), {
+    more: names.length - 1 + more,
+    whole: t("fleet.services.signing.line.unexpected", { port: names.join(t("fleet.services.listJoin")) }),
+  });
+}
+
 /** What a row's cells print, worked out when the row is first drawn and kept until the next read, so typing costs only the rows on the page. */
 interface RowView {
   health: ServiceHealth;
@@ -419,7 +509,7 @@ interface RowView {
   ports: PortSummary;
   portDetail: boolean;
   state: ReturnType<typeof stateLines>;
-  canRegister: boolean;
+  signing?: SigningLine;
 }
 function viewOf(row: FleetService): RowView {
   const ports = summarizePorts(row.ports);
@@ -432,12 +522,12 @@ function viewOf(row: FleetService): RowView {
     ports,
     portDetail: hasPortDetail(row, ports),
     state: stateLines(row),
-    canRegister: !!registerRequest(row),
+    signing: signingLine(row),
   };
 }
 /** Empty again after each read (new rows, a new "now") and in another language. */
 const views = computed(() => {
-  void [now.value, locale.value];
+  void [now.value, locale.value, marks.value];
   return new WeakMap<FleetService, RowView>();
 });
 function view(row: FleetService): RowView {
@@ -506,60 +596,156 @@ function groupCount(group: RowGroup<FleetService>): string {
 
 /* --------------------------------- columns --------------------------------- */
 
-const canRegister = computed(() => auth.can("workload:admin") && !confined.value);
+/** The server decides node by node, so a session confined to some nodes signs there. */
+const maySign = computed(() => auth.can("workload:admin"));
 
 const columns = computed<DataTableColumn<FleetService>[]>(() => [
   { key: "service", label: t("fleet.services.columns.service"), sortable: true, value: (row) => row.title || row.name, class: "[--pin-max:24rem] md:w-[30%] max-md:[--pin-share:max(38vw,min(50vw,12rem))]" },
   ...(fleet.value ? [{ key: "machine", label: t("fleet.services.columns.machine"), sortable: true, value: (row: FleetService) => row.node_name || row.node_id }] : []),
   // State sits before how it runs and the ports: at 768 px the table scrolls sideways, and what is broken and where has to be in view before that.
-  { key: "state", label: t("fleet.services.columns.state"), sortable: true, value: (row) => healthRank(row.health) },
+  { key: "state", label: t("fleet.services.columns.state"), sortable: true, value: serviceRank },
   { key: "runs", label: t("fleet.services.columns.runs"), value: supervisorLabel },
   { key: "ports", label: t("fleet.services.columns.ports") },
   // 44 px on a phone: the menu trigger, no padding around it.
-  ...(canRegister.value ? [{ key: "actions", label: "", class: "w-12 max-md:w-11 max-md:px-0", pin: "end" as const }] : []),
+  ...(maySign.value ? [{ key: "actions", label: "", class: "w-12 max-md:w-11 max-md:px-0", pin: "end" as const }] : []),
 ]);
 
-/* -------------------------------- registering ------------------------------ */
-
-const registerTarget = ref<FleetService | null>(null);
-const registerOpen = ref(false);
-const registering = ref(false);
+/* --------------------------------- signing --------------------------------- */
 
 const root = ref<HTMLElement | null>(null);
+const baselines = computed(() => new Map((report.data.value?.baselines ?? []).map((entry) => [entry.node_id, entry] as const)));
+
+const ACTION_ICON: Record<LedgerAction | "undeclare", Component> = { sign: PenLine, accept: Diff, signAgain: Undo2, retire: Archive, view: FileText, undeclare: Trash2 };
+
+function baselineLabel(row: FleetService): string {
+  const machine = row.node_name || row.node_id;
+  const at = baselines.value.get(row.node_id)?.signed_at;
+  return at ? t("fleet.services.signing.baseline.changeFor", { machine, date: words.day(at) }) : t("fleet.services.signing.baseline.setFor", { machine });
+}
+
+function menuItems(row: FleetService): RowMenuItem[] {
+  const items = rowActions(row).map(({ action, blocked }): RowMenuItem => ({
+    key: action,
+    label: t(`fleet.services.signing.action.${action}`),
+    icon: ACTION_ICON[action],
+    disabled: !!blocked,
+    reason: blocked && t(`fleet.services.signing.blocked.${blocked}`),
+    run: () => (action === "undeclare" ? askUndeclare(row) : review(row, action)),
+  }));
+  if (!signBlock(row) && !selecting.value) {
+    items.push({ key: "select", label: t("fleet.services.signing.summary.select"), icon: ListChecks, run: () => { selecting.value = true; selected.value = new Set([row.id]); } });
+  }
+  return items;
+}
 
 /**
- * Where focus goes when the dialog closes. After a cancel the row's menu is
- * still there. After registering it is gone with the action, so focus lands
- * on the row's first control, or on the search when the row has none, never
- * on the page body.
+ * Where focus goes when a dialog closes: what opened it, or, when that is gone
+ * with the action, the row's first control, or the search when the row is gone
+ * too. Never the page body.
  */
-function registerReturnFocus(): HTMLElement | null {
-  const id = registerTarget.value?.id;
-  const row = id ? root.value?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(id)}"]`) : null;
-  return row?.querySelector<HTMLElement>("[data-testid=row-menu]") ?? row?.querySelector<HTMLElement>("a, button") ?? root.value?.querySelector<HTMLElement>(SEARCH_FIELD) ?? null;
+let opener: HTMLElement | null = null;
+let openedFor = "";
+function rememberOpener(rowId = ""): void {
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  openedFor = rowId;
+}
+function returnFocus(): HTMLElement | null {
+  if (opener?.isConnected && opener !== document.body) return opener;
+  const row = openedFor ? root.value?.querySelector<HTMLElement>(rowSelector(openedFor)) : null;
+  return row?.querySelector<HTMLElement>("[data-testid=row-menu]") ?? row?.querySelector<HTMLElement>("a, button:not([disabled])") ?? root.value?.querySelector<HTMLElement>(SEARCH_FIELD) ?? null;
+}
+/** The read after an action can take the focused control away with its row, once the dialog is long closed. */
+async function readAgain(): Promise<void> {
+  await report.refresh();
+  if (canReadIncidents) void incidents.refresh();
+  await nextTick();
+  if (document.activeElement === document.body) returnFocus()?.focus({ preventScroll: true });
 }
 
-function askRegister(row: FleetService): void {
-  registerTarget.value = row;
-  registerOpen.value = true;
+/** The row as it was when the dialog opened: the list goes on reading behind it. */
+const reviewed = shallowRef<{ row: FleetService; action: LedgerAction } | null>(null);
+const reviewOpen = ref(false);
+function review(row: FleetService, action: LedgerAction = mainAction(row, maySign.value)): void {
+  rememberOpener(row.id);
+  reviewed.value = { row, action };
+  reviewOpen.value = true;
 }
 
-async function confirmRegister(): Promise<void> {
-  const row = registerTarget.value;
-  const request = row && registerRequest(row);
-  if (!row || !request) return;
-  registering.value = true;
+const undeclared = shallowRef<FleetService | null>(null);
+const undeclareOpen = ref(false);
+const undeclaring = ref(false);
+function askUndeclare(row: FleetService): void {
+  rememberOpener(row.id);
+  undeclared.value = row;
+  undeclareOpen.value = true;
+}
+const undeclareText = computed(() => {
+  const row = undeclared.value;
+  if (!row) return "";
+  const machine = row.node_name || row.node_id;
+  const text = t("fleet.services.signing.undeclare.description", { machine });
+  return baselines.value.get(row.node_id)?.signed_at && !isGone(row) ? `${text} ${t("fleet.services.signing.undeclare.baseline", { machine })}` : text;
+});
+async function confirmUndeclare(): Promise<void> {
+  const row = undeclared.value;
+  if (!row) return;
+  undeclaring.value = true;
   try {
-    await api.cloud.adopt(request);
-    registerOpen.value = false;
-    toast.success(t("fleet.services.register.done", { name: row.title || row.name }));
-    emit("registered");
-    await report.refresh();
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : String(err));
+    await api.services.undeclare(row.id);
+    undeclareOpen.value = false;
+    toast.success(t("fleet.services.signing.done.undeclare", { name: words.serviceName(row) }));
+    void readAgain();
+  } catch (error) {
+    toast.error(t("fleet.services.signing.dialog.failed", { reason: words.reason(error) }));
   } finally {
-    registering.value = false;
+    undeclaring.value = false;
   }
+}
+
+const baselineOpen = ref(false);
+const baselineNode = ref("");
+function openBaseline(nodeId = props.nodeId ?? ""): void {
+  rememberOpener();
+  baselineNode.value = nodeId;
+  baselineOpen.value = true;
+}
+
+/* -------------------------------- selection -------------------------------- */
+
+const selecting = ref(false);
+const selected = ref<Set<string>>(new Set());
+function toggleSelecting(): void {
+  selecting.value = !selecting.value;
+  if (!selecting.value) selected.value = new Set();
+}
+const canSelectRow = (row: FleetService): boolean => !signBlock(row);
+const selectLabel = (row: FleetService): string =>
+  t("fleet.services.signing.bulk.selectRow", { name: fleet.value ? t("fleet.services.nameWithUser", { name: words.serviceName(row), user: row.node_name || row.node_id }) : words.serviceName(row) });
+// A row that left the list, or that someone signed meanwhile, leaves the selection with it.
+watch(all, (list) => {
+  const kept = keptSelection(selected.value, list);
+  if (kept !== selected.value) selected.value = new Set(kept);
+});
+
+const bulkRows = shallowRef<FleetService[]>([]);
+const bulkOpen = ref(false);
+/** In the list's own order, rows that a filter hides now included: they are still selected, and the dialog names them all. */
+function openBulk(): void {
+  if (selected.value.size > MAX_SIGNED) return;
+  rememberOpener();
+  bulkRows.value = ordered.value.filter((row) => selected.value.has(row.id));
+  if (bulkRows.value.length) bulkOpen.value = true;
+}
+function keepFirst(): void {
+  const first = [...rows.value, ...ordered.value].filter((row) => selected.value.has(row.id)).map((row) => row.id);
+  selected.value = new Set([...new Set(first)].slice(0, MAX_SIGNED));
+}
+function onBulkSigned(ids: string[]): void {
+  const left = new Set(selected.value);
+  for (const id of ids) left.delete(id);
+  selected.value = left;
+  if (!left.size) selecting.value = false;
+  void readAgain();
 }
 
 /* ---------------------------------- empty ---------------------------------- */
@@ -609,17 +795,17 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             data-lead
             class="flex items-center gap-1.5 max-sm:-mx-4 max-sm:w-screen max-sm:overflow-x-auto max-sm:px-4 max-sm:[scrollbar-width:none] sm:flex-wrap max-sm:[&::-webkit-scrollbar]:hidden"
             role="group"
-            :aria-label="t('fleet.services.health.label')"
+            :aria-label="t('fleet.services.signing.filterLabel')"
             data-testid="service-health-filter"
           >
             <button
               type="button"
               :class="cn(
                 'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11',
-                health === 'all' ? 'border-foreground/25 bg-muted font-medium text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
+                allStates ? 'border-foreground/25 bg-muted font-medium text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
               )"
-              :aria-pressed="health === 'all'"
-              @click="health = 'all'"
+              :aria-pressed="allStates"
+              @click="showAllStates"
             >
               {{ t("fleet.services.health.all") }}
               <span class="tabular">{{ formatCount(narrowed.length) }}</span>
@@ -641,11 +827,40 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
               {{ t(`fleet.services.health.${state}`) }}
               <span class="tabular">{{ formatCount(counts[state]) }}</span>
             </button>
+            <button
+              v-for="state in balanceChips"
+              :key="`balance-${state}`"
+              type="button"
+              :class="cn(
+                'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11',
+                balance === state ? 'border-foreground/25 bg-muted font-medium' : 'border-border hover:bg-muted/50',
+                isOff(state) && balances[state] > 0 ? 'font-medium text-warning-text' : balance === state ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )"
+              :aria-pressed="balance === state"
+              :data-balance="state"
+              @click="toggleBalance(state)"
+            >
+              <component :is="OFF_ICON[state]" v-if="isOff(state)" class="size-3.5" aria-hidden="true" />
+              {{ t(`fleet.services.signing.balance.${state}`) }}
+              <span class="tabular">{{ formatCount(balances[state]) }}</span>
+            </button>
           </div>
           <p v-if="unmanaged" class="text-xs text-muted-foreground" data-testid="service-unmanaged">
             {{ t("fleet.services.unmanaged", { n: formatCount(unmanaged) }) }}
           </p>
         </div>
+        <ServiceSignedLine
+          v-if="totals && showHead && !neverReported"
+          :totals="totals"
+          :baseline="nodeId ? baselines.get(nodeId) : undefined"
+          :fleet="fleet"
+          :may-sign="maySign"
+          :selecting="selecting"
+          :shows-unsigned="balance === 'undeclared'"
+          @baseline="openBaseline()"
+          @unsigned="toggleBalance('undeclared')"
+          @select="toggleSelecting"
+        />
         <ServiceCoverageLine :coverage="coverage" :scope="fleet ? 'fleet' : 'node'" :confined="confined" :now="now" />
         <p v-if="incidentsNotice" class="break-words text-xs text-muted-foreground" data-testid="service-incidents-notice">{{ incidentsNotice }}</p>
       </div>
@@ -718,6 +933,10 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 
     <DataTable
       ref="table"
+      v-model:selected="selected"
+      :selectable="selecting"
+      :row-selectable="canSelectRow"
+      :select-row-label="selectLabel"
       v-model:collapsed-groups="collapsedGroups"
       :active-row-id="markedRow"
       :state-key="source.stateKey"
@@ -781,6 +1000,17 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         </EmptyState>
       </template>
 
+      <template #bulk-actions="{ count }">
+        <template v-if="count > MAX_SIGNED">
+          <span class="text-xs text-muted-foreground">{{ t("fleet.services.signing.bulk.tooMany", { max: formatCount(MAX_SIGNED) }) }}</span>
+          <Button size="sm" variant="outline" type="button" @click="keepFirst">{{ t("fleet.services.signing.bulk.keepFirst", { max: formatCount(MAX_SIGNED) }) }}</Button>
+        </template>
+        <Button size="sm" type="button" :disabled="count > MAX_SIGNED" data-testid="service-bulk-open" @click="openBulk">
+          <PenLine aria-hidden="true" />
+          {{ t("fleet.services.signing.bulk.sign", { n: formatCount(count) }, count) }}
+        </Button>
+      </template>
+
       <template #group="{ group }">
         <span class="max-w-[60vw] truncate font-medium text-foreground md:max-w-md">{{ groupTitle(group) }}</span>
         <span class="tabular text-muted-foreground">{{ groupCount(group) }}</span>
@@ -790,6 +1020,11 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         <span v-if="groupSummaries.get(group.key)?.flapping" class="font-medium text-warning-text">
           {{ t("fleet.services.groupRow.flapping", { n: groupSummaries.get(group.key)?.flapping }) }}
         </span>
+        <template v-for="state in OFF_BALANCES" :key="state">
+          <span v-if="groupSummaries.get(group.key)?.[state]" class="font-medium text-warning-text">
+            {{ t(`fleet.services.signing.balance.${state}`) }} {{ formatCount(groupSummaries.get(group.key)?.[state] ?? 0) }}
+          </span>
+        </template>
         <span v-if="groupSummaries.get(group.key)?.unknown" class="text-muted-foreground">
           {{ t("fleet.services.groupRow.unknown", { n: groupSummaries.get(group.key)?.unknown }) }}
         </span>
@@ -797,8 +1032,13 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 
       <!-- The state's mark rides with the name: on a phone the name is the pinned column, and the state column is off screen. -->
       <template #cell-service="{ row }">
-        <div class="flex min-w-0 items-start gap-2" :data-health="view(row).health">
-          <span :class="cn('flex h-5 w-4 shrink-0 items-center justify-center', GLYPH_INK[view(row).health])">
+        <div class="flex min-w-0 items-start gap-2" :data-health="isGone(row) ? undefined : view(row).health" :data-balance="row.balance">
+          <!-- Broken wins over changed; a service that is gone has no state of its own to show. -->
+          <span v-if="offGlyph(row)" class="flex h-5 w-4 shrink-0 items-center justify-center text-warning-text">
+            <component :is="OFF_ICON[row.balance]" class="size-4" aria-hidden="true" />
+            <span class="sr-only">{{ t(`fleet.services.signing.balance.${row.balance}`) }}</span>
+          </span>
+          <span v-else :class="cn('flex h-5 w-4 shrink-0 items-center justify-center', GLYPH_INK[view(row).health])">
             <component :is="HEALTH_ICON[view(row).health]" v-if="HEALTH_ICON[view(row).health]" class="size-4" aria-hidden="true" />
             <span v-else :class="cn('size-2 rounded-full', view(row).health !== 'running' ? 'border border-control-border' : view(row).state.short ? 'bg-warning' : 'bg-success')" aria-hidden="true" />
             <span class="sr-only">{{ t(`fleet.services.health.${view(row).health}`) }}</span>
@@ -806,11 +1046,19 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           <div class="min-w-0">
             <p class="flex min-w-0 items-center gap-2">
               <span class="truncate font-medium text-foreground" :title="view(row).name">{{ view(row).name }}</span>
-              <span v-if="row.ownership === 'declared'" class="shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground max-md:hidden">
-                {{ t("fleet.services.registered") }}
-              </span>
+              <button
+                v-if="row.ownership === 'declared' && !offBalance(row)"
+                type="button"
+                class="touch-target shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
+                :aria-label="t('fleet.services.signing.mark', { name: view(row).name })"
+                data-testid="service-signed-mark"
+                @click="review(row, 'view')"
+              >
+                {{ t("fleet.services.signing.balance.ok") }}
+              </button>
             </p>
             <p v-if="view(row).realName" class="truncate font-mono text-xs text-muted-foreground" :title="view(row).realName">{{ view(row).realName }}</p>
+            <p v-if="selecting && signBlock(row)" class="text-xs text-muted-foreground" data-testid="service-sign-block">{{ t(`fleet.services.signing.blocked.${signBlock(row)}`) }}</p>
             <!-- Beside the name and not in the state column, which is off screen on a phone. -->
             <RouterLink
               v-for="mark in marks.get(row.id) ?? []"
@@ -834,6 +1082,16 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         >
           {{ row.node_name || row.node_id }}
         </RouterLink>
+        <button
+          v-if="maySign"
+          type="button"
+          class="rounded-sm text-xs text-muted-foreground underline decoration-transparent underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          :aria-label="baselineLabel(row)"
+          @click="openBaseline(row.node_id)"
+        >
+          {{ t(baselines.get(row.node_id)?.signed_at ? "fleet.services.signing.baseline.label" : "fleet.services.signing.baseline.set") }}
+        </button>
+        <span v-else-if="baselines.get(row.node_id)?.signed_at" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.label") }}</span>
       </template>
 
       <template #cell-runs="{ row }">
@@ -851,7 +1109,8 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             <span class="text-xs text-muted-foreground">{{ t(`fleet.services.ports.reach.${group.reach}`) }}</span>
           </p>
         </div>
-        <span v-else class="text-xs text-muted-foreground">
+        <!-- A service that is gone has no ports, which is not worth saying. -->
+        <span v-else-if="!isGone(row)" class="text-xs text-muted-foreground">
           {{ row.exposure === "unknown" ? t("fleet.services.ports.unknown") : t("fleet.services.ports.none") }}
         </span>
         <button
@@ -867,16 +1126,28 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </template>
 
       <template #cell-state="{ row }">
-        <p :class="view(row).state.ink">{{ view(row).state.primary }}</p>
-        <p v-if="view(row).state.secondary" class="text-xs text-muted-foreground">{{ view(row).state.secondary }}</p>
+        <!-- Broken is said first, then what differs. A row that only differs leads with that, and its state is the second line. -->
+        <template v-if="!view(row).signing || isBroken(row)">
+          <p :class="view(row).state.ink">{{ view(row).state.primary }}</p>
+          <p v-if="view(row).state.secondary" class="text-xs text-muted-foreground">{{ view(row).state.secondary }}</p>
+        </template>
+        <button
+          v-if="view(row).signing"
+          type="button"
+          class="flex max-w-80 items-center gap-1 rounded-sm text-left font-medium text-warning-text underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          :title="view(row).signing!.whole"
+          :aria-label="t(offBalance(row) === 'drifted' ? 'fleet.services.signing.line.open' : 'fleet.services.signing.line.openPlain', { line: view(row).signing!.whole, name: view(row).name })"
+          data-testid="service-signing-line"
+          @click="review(row)"
+        >
+          <span class="min-w-0 truncate">{{ view(row).signing!.text }}</span>
+          <span v-if="view(row).signing!.more" class="shrink-0 tabular">{{ t("fleet.services.signing.more", { n: view(row).signing!.more }) }}</span>
+        </button>
+        <p v-if="view(row).signing && !isBroken(row)" class="text-xs text-muted-foreground">{{ view(row).signing!.detail ?? view(row).state.primary }}</p>
       </template>
 
       <template #cell-actions="{ row }">
-        <RowMenu
-          v-if="view(row).canRegister"
-          :name="view(row).name"
-          :items="[{ key: 'register', label: t('fleet.services.register.action'), icon: BookmarkPlus, run: () => askRegister(row) }]"
-        />
+        <RowMenu :name="view(row).name" :items="menuItems(row)" />
       </template>
 
       <template #row-detail="{ row }">
@@ -904,15 +1175,18 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </template>
     </DataTable>
 
+    <ServiceReviewDialog v-model:open="reviewOpen" :row="reviewed?.row ?? null" :action="reviewed?.action ?? 'view'" :return-focus="returnFocus" @done="readAgain" />
+    <ServiceBulkSignDialog v-model:open="bulkOpen" :rows="bulkRows" :return-focus="returnFocus" @signed="onBulkSigned" />
+    <ServiceBaselineDialog v-model:open="baselineOpen" :node-id="baselineNode" :machines="report.data.value?.baselines ?? []" :return-focus="returnFocus" @done="readAgain" />
     <ConfirmDialog
-      v-model:open="registerOpen"
+      v-model:open="undeclareOpen"
       variant="default"
-      :title="t('fleet.services.register.title', { name: registerTarget?.title || registerTarget?.name || '' })"
-      :description="t('fleet.services.register.description', { name: plainName(registerTarget), machine: registerTarget?.node_name || registerTarget?.node_id || '' })"
-      :confirm-label="t('fleet.services.register.confirm')"
-      :pending="registering"
-      :return-focus="registerReturnFocus"
-      @confirm="confirmRegister"
+      :title="t('fleet.services.signing.undeclare.title', { name: undeclared ? words.serviceName(undeclared) : '' })"
+      :description="undeclareText"
+      :confirm-label="t('fleet.services.signing.undeclare.confirm')"
+      :pending="undeclaring"
+      :return-focus="returnFocus"
+      @confirm="confirmUndeclare"
     />
   </section>
 </template>

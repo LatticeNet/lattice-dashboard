@@ -12,6 +12,7 @@
  *   app-3     its container source went quiet, the units did not
  *   store-1   a list cut short by the agent
  *   edge-13, edge-14   never reported (an agent older than v0.3.13)
+ *   relay-3   a service with a thousand ports that do not join into ranges
  *
  * And what the query fields read: programs, `enabled` (yes, no, and static,
  * which is neither), a few restarts on a running unit, an image on a registry
@@ -22,10 +23,12 @@
  * `?services=` picks the shape: prod (default), empty (machines report,
  * nothing but system parts runs), never (no machine has reported), many
  * (the rows three times over, for paging), healthy (nothing broken, every
- * machine reports).
+ * machine reports). What was signed about the rows is in servicesLedger.ts.
  */
 import { REACH_ORDER, parseListener, reachOfHost } from "@/components/services/serviceRosterModel";
 import type { FleetService, ServiceCoverage, ServiceReport, ServiceTotals } from "@/lib/api/index";
+
+import { baselineOf, pendingRecords, weigh } from "./servicesLedger";
 
 const NOW = Date.now();
 const MINUTE = 60_000;
@@ -95,7 +98,7 @@ function known(name: string, title: string, kind: string, category: string, over
   return unit(name, { title, kind, category, ...over });
 }
 
-const agent = () => known("lattice-agent.service", "Lattice agent", "lattice-agent", "lattice", { since: ago(41 * DAY), ownership: "declared", workload_id: "wl_agent" });
+const agent = () => known("lattice-agent.service", "Lattice agent", "lattice-agent", "lattice", { since: ago(41 * DAY) });
 const sshd = () => known("ssh.service", "OpenSSH server", "sshd", "access", { origin: "package", exe: "sshd", ports: ["tcp/0.0.0.0:22", "tcp/[::]:22"], since: ago(63 * DAY) });
 const nezha = () => known("nezha-agent.service", "Nezha agent", "nezha-agent", "monitoring", { since: ago(19 * DAY) });
 
@@ -145,6 +148,8 @@ function servicesOf(machine: string): Draft[] {
             unit("proxy-pool.service", { category: "other", ports: ["tcp/127.0.0.1:25300-26365", "tcp/[::]:1080"], since: ago(5 * DAY) }),
           ]
         : []),
+      // Every second port, so nothing joins into a range.
+      ...(n === 3 ? [unit("port-farm.service", { ports: Array.from({ length: 1000 }, (_, i) => `tcp/0.0.0.0:${30001 + 2 * i}`), since: ago(5 * DAY) })] : []),
       ...(n === 5 ? [known("xray.service", "Xray", "xray", "proxy", { health: "failed", active: "failed", sub: "failed", result: "oom-kill" })] : []),
     ];
   }
@@ -180,7 +185,7 @@ function servicesOf(machine: string): Draft[] {
   if (role === "db") {
     return [
       ...base,
-      known("postgresql@16-main.service", "PostgreSQL", "postgres", "database", { origin: "package", ports: ["tcp/10.66.0.4:5432", "tcp/127.0.0.1:5432"], since: ago(52 * DAY), ownership: "declared", workload_id: `wl_pg_${n}` }),
+      known("postgresql@16-main.service", "PostgreSQL", "postgres", "database", { origin: "package", ports: ["tcp/10.66.0.4:5432", "tcp/127.0.0.1:5432"], since: ago(52 * DAY), workload_id: `wl_pg_${n}` }),
       known("redis-server.service", "Redis", "redis", "database", { origin: "package", ports: ["tcp/127.0.0.1:6379"], since: ago(52 * DAY) }),
       known("node-exporter.service", "Node exporter", "node-exporter", "monitoring", { ports: ["tcp/100.64.0.7:9100"], since: ago(52 * DAY) }),
     ];
@@ -262,8 +267,10 @@ function finish(machine: FixtureMachine, draft: Draft): FleetService {
     exposure: "none",
     ownership: "observed",
     observed_at: ago(quietContainer ? 26 * HOUR : stale ? 6 * HOUR : 40_000),
+    expires_at: ago(quietContainer ? 25 * HOUR : stale ? 5 * HOUR : -50 * MINUTE),
     links: [],
     ...draft,
+    balance: "undeclared",
     supervisor,
   };
   if (stale) {
@@ -308,8 +315,11 @@ function coverageOf(machines: FixtureMachine[], services: FleetService[]): Servi
 }
 
 function totalsOf(services: FleetService[]): ServiceTotals {
-  const totals: ServiceTotals = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0 };
+  const totals: ServiceTotals = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0, declared: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0 };
   for (const service of services) {
+    if (service.ownership === "declared") totals.declared += 1;
+    if (service.balance === "drifted" || service.balance === "gone" || service.balance === "returned" || (service.balance === "undeclared" && !service.system)) totals[service.balance] += 1;
+    if (!OBSERVED.has(service.id)) continue; // signed and on no list: in no other number
     if (service.system) {
       totals.system += 1;
       continue;
@@ -336,25 +346,29 @@ function build(): FleetService[] {
 }
 
 const ALL = build();
+const OBSERVED = new Set(ALL.map((service) => service.id));
 
-/** Record a registration the way the server does: the row is declared from then on. */
-export function markRegistered(nodeId: string, localName: string): void {
-  for (const service of ALL) {
-    if (service.node_id === nodeId && service.local_name === localName) {
-      service.ownership = "declared";
-      service.workload_id = `wl_${Date.now().toString(36)}`;
-    }
-  }
+/** The row by its id, to change what runs while a dialog is open. */
+export function rowOf(id: string): FleetService | undefined {
+  return ALL.find((service) => service.id === id);
+}
+
+export function rowsOn(nodeId: string): FleetService[] {
+  return ALL.filter((service) => service.node_id === nodeId);
 }
 
 /** GET /api/services, with the node, system and visibility narrowing the server applies. */
 export function serviceReport(query: { node_id?: string; system?: 1 }, visible: (nodeId: string) => boolean): ServiceReport {
   const machines = MACHINES.filter((machine) => visible(machine.id) && (!query.node_id || machine.id === query.node_id));
   const ids = new Set(machines.map((machine) => machine.id));
-  const inView = ALL.filter((service) => ids.has(service.node_id));
+  const coverage = coverageOf(machines, ALL);
+  const fresh = (nodeId: string) => coverage.filter((entry) => entry.node_id === nodeId).every((entry) => entry.status === "fresh");
+  const weighed = weigh(ALL, machines, fresh);
   return {
-    services: inView.filter((service) => query.system === 1 || !service.system).map((service) => ({ ...service })),
-    coverage: coverageOf(machines, inView),
-    totals: totalsOf(inView),
+    services: weighed.filter((service) => query.system === 1 || !service.system || service.declaration),
+    coverage,
+    totals: totalsOf(weighed),
+    baselines: machines.map((machine) => baselineOf(machine, weighed, coverage)),
+    pending: pendingRecords(ids),
   };
 }

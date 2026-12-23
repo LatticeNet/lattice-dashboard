@@ -32,6 +32,7 @@ function svc(id: string, over: Partial<FleetService> = {}): FleetService {
     ports: [],
     exposure: "none",
     ownership: "observed",
+    balance: "undeclared",
     observed_at: ago(40_000),
     links: [],
     ...over,
@@ -41,7 +42,7 @@ function svc(id: string, over: Partial<FleetService> = {}): FleetService {
 const APP = { node_id: "node_002", node_name: "app-2" };
 const GHOST = { node_id: "node_099", node_name: "db-1" };
 
-const nginx = svc("nginx", { title: "nginx", kind: "nginx", category: "web", exe: "nginx", enabled: "enabled", ports: ["tcp/0.0.0.0:80", "tcp/[::]:443"], exposure: "public", since: ago(30 * 24 * HOUR), ownership: "declared" });
+const nginx = svc("nginx", { title: "nginx", kind: "nginx", category: "web", exe: "nginx", enabled: "enabled", ports: ["tcp/0.0.0.0:80", "tcp/[::]:443"], exposure: "public", since: ago(30 * 24 * HOUR), ownership: "declared", balance: "drifted", drift: [{ field: "listen", declared: ["tcp/0.0.0.0:80"], observed: ["tcp/0.0.0.0:80", "tcp/[::]:443"] }] });
 const pool = svc("pool", { exe: "relayd", enabled: "disabled", ports: ["tcp/127.0.0.1:25300-26365"], exposure: "local", udp_high: ["udp/0.0.0.0:51820"], since: ago(2 * HOUR), restarts: 3 });
 const loop = svc("loop", { health: "flapping", restarts: 140_000, enabled: "static" });
 const postgres = svc("postgres", { ...APP, name: "shop-db-1", unit: undefined, title: "PostgreSQL", kind: "postgres", category: "database", supervisor: "compose", compose_project: "shop", image: "postgres:16", ports: ["tcp/10.0.0.4:5432"], exposure: "private", since: ago(HOUR / 2) });
@@ -59,6 +60,7 @@ const NODES = new Map<string, Node>([
 const FLEET = serviceQuerySchema({
   fleet: { nodeOf: (row) => NODES.get(row.node_id), groupName: (id) => ({ g1: "front doors" })[id] },
   incident: (row) => row === loop,
+  unexpected: (row) => row === croc,
 });
 const NODE_PAGE = serviceQuerySchema({ incident: () => false });
 
@@ -90,6 +92,8 @@ test("every field finds the rows whose printed facts say so", () => {
     ["runs:process", ["croc"]],
     ["state:restarting", ["loop"]],
     ["port:5432", ["postgres"]],
+    ["balance:changed", ["nginx"]],
+    ["drift:ports", ["nginx"]],
     ["exposure:private,local", ["pool", "postgres"]],
     ["exe:relayd", ["pool"]],
     ["image:postgres", ["postgres"]],
@@ -107,6 +111,9 @@ test("every field finds the rows whose printed facts say so", () => {
     ["is:loose", ["croc"]],
     ["is:declared", ["nginx"]],
     ["is:incident", ["loop"]],
+    ["is:drifted", ["nginx"]],
+    ["is:gone", []],
+    ["is:unexpected", ["croc"]],
     ["is:stale", ["quiet"]],
     ["tag:edge", ["nginx", "pool", "loop", "cron"]],
     ['group:"front doors"', ["nginx", "pool", "loop", "cron"]],
@@ -133,6 +140,33 @@ test("a port matches inside its range, and compares by the ends of the range", (
   assert.equal(errorOf("port:https")?.code, "badNumber");
   assert.deepEqual([find("port:25999.5"), find("port:=25999.5"), find("port:443.5,443")], [[], [], ["nginx"]], "no port has a fraction");
   assert.deepEqual(find("port>0 sort:port"), ["nginx", "postgres", "croc", "pool"]);
+});
+
+test("balance and drift take the server's words and the ones on screen, in both languages", () => {
+  const rows = [
+    svc("ok", { balance: "ok", ownership: "declared" }),
+    svc("port", { balance: "drifted", ownership: "declared", drift: [{ field: "listen", declared: [], observed: ["tcp/0.0.0.0:80"] }, { field: "image", declared: "a:1", observed: "a:2" }] }),
+    svc("gone", { balance: "gone", ownership: "declared", health: "stopped" }),
+    svc("back", { balance: "returned", ownership: "retired" }),
+    svc("new", { balance: "undeclared" }),
+    svc("quiet", { balance: "unknown", ownership: "declared", health: "unknown" }),
+  ];
+  const words: Record<string, string[]> = {
+    ok: ["ok", "signed", "已登记"],
+    port: ["drifted", "changed", "有变化"],
+    gone: ["gone", "missing", "不见了"],
+    back: ["returned", "back", "back-again", '"back again"', "又出现了"],
+    new: ["undeclared", "unsigned", "not-signed", "未登记"],
+    quiet: ["unknown", "not-known", "未知"],
+  };
+  for (const [id, list] of Object.entries(words)) for (const word of list) assert.deepEqual(find(`balance:${word}`, FLEET, rows), [id], word);
+  for (const word of ["ports", "listen", "image", "exe,ports"]) assert.deepEqual(find(`drift:${word}`, FLEET, rows), ["port"], word);
+  assert.deepEqual(find("drift:enabled", FLEET, rows), []);
+  assert.deepEqual(find("is:signed", FLEET, rows), ["ok", "port", "gone", "quiet"], "a signature stays one whatever happened since");
+  assert.deepEqual(find("is:missing", FLEET, rows), ["gone"]);
+  assert.deepEqual(find("balance:changed,missing,back sort:balance", FLEET, rows), ["port", "gone", "back"]);
+  // A service that is gone has no live state: neither stopped, nor failed or not, nor without a recent report.
+  for (const query of ["state:stopped", "failed:no", "is:stale"]) assert.equal(find(query, FLEET, rows).includes("gone"), false, query);
 });
 
 test("a uid is matched whole: user:0 is root and not every user with a zero", () => {
@@ -285,7 +319,7 @@ test("the reads a query depends on: nodes, group names, incidents", () => {
   };
   for (const query of ["tag:edge", "-tag:edge", "sort:region"]) assert.equal(needs(query), "nodes", query);
   for (const query of ["group:a", "-groups:a", "nginx sort:-group"]) assert.equal(needs(query), "nodes groups", query);
-  for (const query of ["is:incident", "-is:incident", "IS:failed,Incident", "incident:no"]) assert.equal(needs(query), "incidents", query);
+  for (const query of ["is:incident", "-is:incident", "IS:failed,Incident", "incident:no", "is:unexpected", "unexpected:no"]) assert.equal(needs(query), "incidents", query);
   for (const query of ["", "incident", "is:failed", "node:edge sort:node"]) assert.equal(needs(query), "", query);
 });
 

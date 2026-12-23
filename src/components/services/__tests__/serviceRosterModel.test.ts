@@ -5,6 +5,8 @@ import type { FleetService, ServiceCoverage } from "../../../lib/api/sovereignTy
 import {
   NO_SERVICE_FILTER,
   OTHER_GROUP,
+  balanceCounts,
+  balanceFilterCodec,
   categoriesOf,
   categoryCodec,
   filterServices,
@@ -20,7 +22,6 @@ import {
   parseListener,
   reachOfHost,
   realName,
-  registerRequest,
   revealStep,
   serviceGroupSummary,
   serviceListParams,
@@ -51,6 +52,7 @@ function svc(over: Partial<FleetService> = {}): FleetService {
     ports: [],
     exposure: "none",
     ownership: "observed",
+    balance: "undeclared",
     observed_at: "2026-12-22T08:30:00Z",
     links: [],
     ...over,
@@ -70,6 +72,32 @@ test("broken services lead: failed, flapping, unknown, running, stopped, then by
     svc({ title: "another", health: "failed" }),
   ];
   assert.deepEqual(sortServices(rows).map((row) => row.title), ["another", "oneshot", "loop", "u", "alpha", "zeta", "b"]);
+});
+
+test("what differs from its signature follows what is broken, and leads everything else", () => {
+  const rows = [
+    svc({ title: "ok", balance: "ok" }),
+    svc({ title: "quiet", health: "unknown", balance: "unknown" }),
+    svc({ title: "back", balance: "returned" }),
+    svc({ title: "missing", health: "stopped", balance: "gone" }),
+    svc({ title: "changed", balance: "drifted" }),
+    svc({ title: "changed and stopped", health: "stopped", balance: "drifted" }),
+    svc({ title: "loop", health: "flapping" }),
+    svc({ title: "failed and changed", health: "failed", balance: "drifted" }),
+  ];
+  assert.deepEqual(sortServices(rows).map((row) => row.title), ["failed and changed", "loop", "changed", "changed and stopped", "missing", "back", "quiet", "ok"]);
+});
+
+test("a service that is gone has no live state: no state counts it and no state filter shows it", () => {
+  const gone = svc({ health: "stopped", balance: "gone" });
+  const rows = [gone, svc({ health: "stopped" }), svc({ balance: "ok" })];
+  assert.equal(healthCounts(rows).stopped, 1);
+  assert.deepEqual(balanceCounts(rows), { ok: 1, drifted: 0, gone: 1, returned: 0, undeclared: 1, unknown: 0 });
+  assert.equal(filterServices(rows, { health: "stopped", category: "" }).includes(gone), false);
+  assert.deepEqual(filterServices(rows, { health: "all", category: "", balance: "gone" }), [gone]);
+  assert.deepEqual(filterServices(rows, { health: "stopped", category: "", balance: "undeclared" }), [rows[1]]);
+  assert.equal(isFiltering({ health: "all", category: "", balance: "ok" }), true);
+  assert.equal(isFiltering({ health: "all", category: "" }), false);
 });
 
 test("names sort the way a person reads them, and the machine then the id settle ties", () => {
@@ -378,9 +406,9 @@ test("a group row counts its services, its machines and what is broken", () => {
     svc({ node_id: "a", health: "failed" }),
     svc({ node_id: "b", health: "flapping" }),
     svc({ node_id: "c", health: "unknown" }),
-    svc({ node_id: "c", health: "stopped" }),
+    svc({ node_id: "c", health: "stopped", balance: "gone" }),
   ];
-  assert.deepEqual(serviceGroupSummary(rows), { services: 5, machines: 3, failed: 1, flapping: 1, unknown: 1 });
+  assert.deepEqual(serviceGroupSummary(rows), { services: 5, machines: 3, failed: 1, flapping: 1, unknown: 1, drifted: 0, gone: 1, returned: 0 });
 });
 
 /* ---------------------------- address keys --------------------------- */
@@ -389,6 +417,7 @@ test("the list's keys sit under the table's state key", () => {
   assert.deepEqual(serviceListParams("services"), {
     q: "services.q",
     health: "services.health",
+    balance: "services.balance",
     category: "services.category",
     system: "services.system",
     group: "services.group",
@@ -402,6 +431,9 @@ test("address values fall back to the default instead of filtering everything aw
   assert.equal(healthFilterCodec.parse("broken"), "all");
   assert.equal(healthFilterCodec.parse(["flapping", "failed"]), "flapping");
   assert.equal(healthFilterCodec.format("all"), undefined);
+  assert.equal(balanceFilterCodec.parse("drifted"), "drifted");
+  assert.equal(balanceFilterCodec.parse("changed"), "all");
+  assert.equal(balanceFilterCodec.format("all"), undefined);
   assert.equal(groupByCodec.parse("machine"), "machine");
   assert.equal(groupByCodec.parse("owner"), "none");
   assert.equal(groupByCodec.format("none"), undefined);
@@ -412,29 +444,7 @@ test("address values fall back to the default instead of filtering everything aw
   assert.equal(categoryCodec.format(""), undefined);
 });
 
-/* ----------------------------- registering --------------------------- */
-
-test("registering sends the name the server binds by, with the kind the server would suggest", () => {
-  assert.deepEqual(registerRequest(svc({ node_id: "n7", local_name: "bark-server.service", unit: "bark-server.service" })), {
-    node_id: "n7",
-    service_unit_name: "bark-server.service",
-    kind: "systemd",
-  });
-  assert.equal(registerRequest(svc({ supervisor: "compose", name: "shop-web-1", local_name: "shop/web" }))?.kind, "docker_compose");
-  assert.equal(registerRequest(svc({ supervisor: "compose", name: "shop-web-1", local_name: "shop/web" }))?.service_unit_name, "shop/web");
-  assert.equal(registerRequest(svc({ supervisor: "container", local_name: "cache" }))?.kind, "docker_compose");
-  assert.equal(registerRequest(svc({ kind: "caddy", local_name: "caddy.service" }))?.kind, "native_pages");
-  // The uid in front is part of the name the server binds by, and goes back unchanged.
-  assert.equal(registerRequest(svc({ supervisor: "systemd-user", unit: "sync.service", local_name: "1000/sync.service" }))?.service_unit_name, "1000/sync.service");
-  assert.equal(registerRequest(svc({ supervisor: "process", name: "croc", local_name: "0/croc" }))?.service_unit_name, "0/croc");
-});
-
-test("a row is not offered for registering when it has a record, is a system part, or has no name to bind by", () => {
-  assert.equal(registerRequest(svc({ ownership: "declared", local_name: "a.service" })), undefined);
-  assert.equal(registerRequest(svc({ system: true, local_name: "dbus.service" })), undefined);
-  // No guess from the unit or the container name: a wrong one stores a record the service never matches.
-  assert.equal(registerRequest(svc({ unit: "a.service", name: "a" })), undefined);
-});
+/* ------------------------------- linked ------------------------------ */
 
 test("a row opened by link is brought into view step by step, whatever hides it", () => {
   const shown = svc({ name: "nginx.service" });
@@ -452,6 +462,9 @@ test("a row opened by link is brought into view step by step, whatever hides it"
   assert.equal(revealStep(system.id, list), "showSystem");
   assert.equal(revealStep(system.id, { ...list, showSystem: true, current: false }), "wait");
   assert.equal(revealStep(system.id, withSystem), "mark");
+  // A signed part is in every read, so nothing has to be turned on for it.
+  const signed = svc({ name: "cron.service", system: true, balance: "ok", declaration: { name: "cron", state: "declared", version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z" } });
+  assert.equal(revealStep(signed.id, { ...list, report: { services: [shown, signed], totals } }), "mark");
   // Turned off again, its rows are still in the last read.
   assert.equal(revealStep(system.id, { ...withSystem, showSystem: false }), "showSystem");
 });

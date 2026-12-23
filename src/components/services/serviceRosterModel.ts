@@ -1,14 +1,14 @@
 /**
  * Pure model for the service list (design 35, slice S1): the order of the
  * rows, what a port list says and who can reach it, the facts behind a state
- * sentence, which machines report, grouping, the filters and their address
- * keys, and what registering a service sends.
+ * sentence, which machines report, grouping, and the filters and their address
+ * keys. What was signed, and how it compares, is in serviceBalanceModel.ts.
  *
  * Kept free of Vue so `node --test` covers it directly (house *Model.ts
  * pattern). The component only turns these answers into words.
  */
 import type { QueryParamCodec } from "@/composables/useQueryParam";
-import type { FleetService, ServiceCoverage, ServiceHealth, ServiceReport } from "@/lib/api/sovereignTypes";
+import type { FleetService, ServiceBalance, ServiceCoverage, ServiceHealth, ServiceReport } from "@/lib/api/sovereignTypes";
 
 /* ------------------------------------------------------------------ */
 /* Order                                                               */
@@ -34,10 +34,34 @@ export function healthOf(health: string): ServiceHealth {
 
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** Broken first, then by what the row is called, then by machine; the id settles ties so a poll never reshuffles. */
+/** The balances that ask for a decision, in the order the list shows them. */
+export const OFF_BALANCES = ["drifted", "gone", "returned"] as const satisfies readonly ServiceBalance[];
+export type OffBalance = (typeof OFF_BALANCES)[number];
+
+/** How the row differs from what was signed, when that asks for a decision. */
+export function offBalance(service: Pick<FleetService, "balance">): OffBalance | undefined {
+  return OFF_BALANCES.find((balance) => balance === service.balance);
+}
+
+/** A signed service its machine no longer has: a row without a live state, whatever `health` says. */
+export function isGone(service: Pick<FleetService, "balance">): boolean {
+  return service.balance === "gone";
+}
+
+const BROKEN = 2; // failed and flapping lead HEALTH_ORDER
+
+/** Broken first, then what differs from its signature, then the rest by health. */
+export function serviceRank(service: Pick<FleetService, "health" | "balance">): number {
+  const health = isGone(service) ? HEALTH_ORDER.length : healthRank(service.health);
+  if (health < BROKEN) return health;
+  const off = OFF_BALANCES.findIndex((balance) => balance === service.balance);
+  return off < 0 ? health + OFF_BALANCES.length : BROKEN + off;
+}
+
+/** By rank, then by what the row is called, then by machine; the id settles ties so a poll never reshuffles. */
 export function compareServices(a: FleetService, b: FleetService): number {
   return (
-    healthRank(a.health) - healthRank(b.health) ||
+    serviceRank(a) - serviceRank(b) ||
     byText.compare(a.title || a.name, b.title || b.name) ||
     byText.compare(a.node_name || a.node_id, b.node_name || b.node_id) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -50,7 +74,14 @@ export function sortServices(rows: readonly FleetService[]): FleetService[] {
 
 export function healthCounts(rows: readonly FleetService[]): Record<ServiceHealth, number> {
   const counts: Record<ServiceHealth, number> = { failed: 0, flapping: 0, unknown: 0, running: 0, stopped: 0 };
-  for (const row of rows) counts[healthOf(row.health)] += 1;
+  for (const row of rows) if (!isGone(row)) counts[healthOf(row.health)] += 1;
+  return counts;
+}
+
+/** How many rows there are of each balance. */
+export function balanceCounts(rows: readonly FleetService[]): Record<ServiceBalance, number> {
+  const counts: Record<ServiceBalance, number> = { ok: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0, unknown: 0 };
+  for (const row of rows) if (row.balance in counts) counts[row.balance] += 1;
   return counts;
 }
 
@@ -282,15 +313,18 @@ export function matchesServiceText(service: FleetService, text: string): boolean
 }
 
 export type HealthFilter = ServiceHealth | "all";
+export type BalanceFilter = ServiceBalance | "all";
 
 /** The controls beside the query (serviceQuery.ts): the state chips and the category. Both apply to what the query keeps. */
 export interface ServiceFilter {
   health: HealthFilter;
   /** "" for every category. */
   category: string;
+  /** Left out for every balance. The list offers it as one choice with the state; an address can still name both. */
+  balance?: BalanceFilter;
 }
 
-export const NO_SERVICE_FILTER: ServiceFilter = { health: "all", category: "" };
+export const NO_SERVICE_FILTER: ServiceFilter = { health: "all", category: "", balance: "all" };
 
 /** The category, without the state: what the state counts are counted over. */
 export function narrowServices(rows: readonly FleetService[], filter: Pick<ServiceFilter, "category">): FleetService[] {
@@ -299,11 +333,12 @@ export function narrowServices(rows: readonly FleetService[], filter: Pick<Servi
 
 export function filterServices(rows: readonly FleetService[], filter: ServiceFilter): FleetService[] {
   const narrowed = narrowServices(rows, filter);
-  return filter.health === "all" ? narrowed : narrowed.filter((row) => healthOf(row.health) === filter.health);
+  const { health, balance = "all" } = filter;
+  return narrowed.filter((row) => (health === "all" || (!isGone(row) && healthOf(row.health) === health)) && (balance === "all" || row.balance === balance));
 }
 
 export function isFiltering(filter: ServiceFilter): boolean {
-  return filter.health !== "all" || filter.category !== "";
+  return filter.health !== "all" || filter.category !== "" || (filter.balance ?? "all") !== "all";
 }
 
 /**
@@ -311,15 +346,22 @@ export function isFiltering(filter: ServiceFilter): boolean {
  * asked and always counts them, so a list without them can say so: `hidden`,
  * or asked for and not here yet (`reading`), or not here after the read
  * (`missing`). `none` when the machines have none, `here` when they are in
- * the list.
+ * the list. A signed system part is always in the list, so it says nothing
+ * about the others.
  */
 export type SystemParts = "none" | "here" | "hidden" | "reading" | "missing";
 
 export function systemParts(report: Pick<ServiceReport, "services" | "totals"> | undefined, asked: boolean, reading: boolean): SystemParts {
   if (!report?.totals.system) return "none";
   if (!asked) return "hidden";
-  if (report.services.some((service) => service.system)) return "here";
+  const parts = report.services.filter((service) => service.system && !isGone(service));
+  if (parts.length >= report.totals.system || parts.some((service) => !service.declaration)) return "here";
   return reading ? "reading" : "missing";
+}
+
+/** A system part that is left out of the list. A signed one stays: someone answers for it. */
+export function isHiddenPart(service: Pick<FleetService, "system" | "declaration">, showSystem: boolean): boolean {
+  return service.system && !service.declaration && !showSystem;
 }
 
 /** The categories present, by name, each with how many services it holds. */
@@ -511,16 +553,23 @@ export interface ServiceGroupSummary {
   failed: number;
   flapping: number;
   unknown: number;
+  drifted: number;
+  gone: number;
+  returned: number;
 }
 
 export function serviceGroupSummary(rows: readonly FleetService[]): ServiceGroupSummary {
   const counts = healthCounts(rows);
+  const { drifted, gone, returned } = balanceCounts(rows);
   return {
     services: rows.length,
     machines: new Set(rows.map((row) => row.node_id)).size,
     failed: counts.failed,
     flapping: counts.flapping,
     unknown: counts.unknown,
+    drifted,
+    gone,
+    returned,
   };
 }
 
@@ -535,7 +584,7 @@ export function serviceGroupSummary(rows: readonly FleetService[]): ServiceGroup
  */
 export function serviceListParams(stateKey: string) {
   const prefix = stateKey ? `${stateKey}.` : "";
-  return { q: `${prefix}q`, health: `${prefix}health`, category: `${prefix}category`, system: `${prefix}system`, group: `${prefix}group`, row: `${prefix}row` } as const;
+  return { q: `${prefix}q`, health: `${prefix}health`, balance: `${prefix}balance`, category: `${prefix}category`, system: `${prefix}system`, group: `${prefix}group`, row: `${prefix}row` } as const;
 }
 
 function firstString(raw: unknown): string {
@@ -552,6 +601,16 @@ export const healthFilterCodec: QueryParamCodec<HealthFilter> = {
   parse: (raw) => {
     const value = firstString(raw);
     return isServiceHealth(value) ? value : "all";
+  },
+  format: (value) => (value === "all" ? undefined : value),
+};
+
+const BALANCES: readonly string[] = ["ok", ...OFF_BALANCES, "undeclared", "unknown"] satisfies ServiceBalance[];
+
+export const balanceFilterCodec: QueryParamCodec<BalanceFilter> = {
+  parse: (raw) => {
+    const value = firstString(raw);
+    return BALANCES.includes(value) ? (value as ServiceBalance) : "all";
   },
   format: (value) => (value === "all" ? undefined : value),
 };
@@ -607,36 +666,6 @@ export function revealStep(
   if (!list.report || !list.current) return "wait";
   const row = list.report.services.find((service) => service.id === id);
   if (!row) return id.startsWith("service:") && !list.showSystem && list.report.totals.system > 0 ? "showSystem" : "missing";
-  if (row.system && !list.showSystem) return "showSystem";
+  if (isHiddenPart(row, list.showSystem)) return "showSystem";
   return list.keeps(row) ? "mark" : "clearFilters";
-}
-
-/* ------------------------------------------------------------------ */
-/* Registering                                                         */
-/* ------------------------------------------------------------------ */
-
-export interface RegisterRequest {
-  node_id: string;
-  service_unit_name: string;
-  kind: string;
-}
-
-/**
- * What POST /api/cloud/adopt takes for a row, or undefined when the row
- * cannot be registered: it already has a record, it is a system part, or the
- * server did not send the name it binds a record by. That name is never
- * guessed from the unit or the container: a wrong guess stores a record the
- * service does not match, and the row would offer to register again.
- *
- * The kind follows suggestedWorkloadKind on the server.
- */
-export function registerRequest(service: FleetService): RegisterRequest | undefined {
-  if (service.ownership !== "observed" || service.system || !service.local_name) return undefined;
-  const kind =
-    service.supervisor === "compose" || service.supervisor === "container"
-      ? "docker_compose"
-      : service.kind === "nginx" || service.kind === "caddy"
-        ? "native_pages"
-        : "systemd";
-  return { node_id: service.node_id, service_unit_name: service.local_name, kind };
 }

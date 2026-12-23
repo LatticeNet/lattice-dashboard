@@ -111,6 +111,81 @@ export interface WorkloadInspectReport {
 
 export type ServiceHealth = "running" | "failed" | "flapping" | "stopped" | "unknown";
 
+/**
+ * How what runs compares with what an operator signed (design 35, slice S3).
+ * "gone": signed, and the machine's whole list no longer has it. "returned":
+ * retired, and it runs. "unknown": signed, and the evidence is old, cut or
+ * missing, which is never a difference.
+ */
+export type ServiceBalance = "ok" | "drifted" | "gone" | "returned" | "undeclared" | "unknown";
+
+export type ServiceField = "supervisor" | "origin" | "enabled" | "exe" | "image" | "listen";
+
+/** One field that differs from what was signed. The values are strings, and port lists for "listen". */
+export interface ServiceDifference {
+  field: ServiceField | (string & {});
+  declared: string | string[] | null;
+  observed: string | string[] | null;
+}
+
+/** The signature on a service, without the values it covers. */
+export interface ServiceDeclaration {
+  name: string;
+  note?: string;
+  state: "declared" | "retired";
+  version: number;
+  signed_by: string;
+  signed_at: string;
+}
+
+/** The values a signature covers. `listen` is null when the agent had cut the list, so the ports are not compared. */
+export interface ServiceSnapshot {
+  supervisor: string;
+  origin?: string;
+  enabled?: string;
+  exe?: string;
+  image?: string;
+  listen: string[] | null;
+}
+
+/** One service to sign, with the hash of the values the operator was shown. */
+export interface ServiceSignItem {
+  id: string;
+  observed_hash: string;
+}
+
+/** The answer for one ServiceSignItem. A 409 "changed" carries what runs now. */
+export interface ServiceSignResult {
+  id: string;
+  status: number;
+  error?: string;
+  declaration?: ServiceDeclaration;
+  observed_hash?: string;
+  observed?: ServiceSnapshot;
+}
+
+/** The baseline of one node, and what a signature would accept now. */
+export interface ServiceBaseline {
+  node_id: string;
+  node_name: string;
+  signed_by?: string;
+  signed_at?: string;
+  /** Left out when nothing can be signed; `reason` then says why. */
+  hash?: string;
+  reason?: "no_current_evidence" | "list_cut" | (string & {});
+  /** How many services a signature would cover. */
+  services: number;
+}
+
+/** An old workload record that has not become a signature yet. */
+export interface PendingWorkload {
+  workload_id: string;
+  node_id: string;
+  name: string;
+  service_unit_name: string;
+  reason: string;
+}
+
 /** One service on one node, as GET /api/services reports it (design 35, slice S1). */
 export interface FleetService {
   id: string;
@@ -131,10 +206,8 @@ export interface FleetService {
   image?: string;
   compose_project?: string;
   /**
-   * The name POST /api/cloud/adopt binds a record by, unique on its node: a
-   * user unit and a loose process carry their uid in front
-   * ("1000/sync.service", "0/croc"). Sent back unchanged, never shown.
-   * Without it a row cannot be registered.
+   * What an operator calls it on its node, unique there: a user unit and a
+   * loose process carry their uid in front ("1000/sync.service", "0/croc").
    */
   local_name?: string;
   health: ServiceHealth;
@@ -156,11 +229,22 @@ export interface FleetService {
   /** The port lists were cut by the agent. */
   truncated?: boolean;
   exposure: "public" | "private" | "local" | "none" | "unknown";
-  ownership: "observed" | "declared";
+  ownership: "observed" | "declared" | "retired";
+  /** The old workload record that names this service. */
   workload_id?: string;
-  observed_at: string;
+  /**
+   * When the machine reported it. For a service that is gone, when the machine
+   * sent the list that no longer has it. Left out when neither is known.
+   */
+  observed_at?: string;
   expires_at?: string;
   links: Array<{ rel: string; to: string }>;
+  balance: ServiceBalance;
+  /** The compared fields that differ; only when `balance` is "drifted". */
+  drift?: ServiceDifference[];
+  declaration?: ServiceDeclaration;
+  /** Names what a signature would accept now. Left out when there is nothing current to sign. */
+  observed_hash?: string;
 }
 
 /** How far one source of one node can be trusted right now. */
@@ -185,12 +269,21 @@ export interface ServiceTotals {
   /** Running outside any unit or container. */
   loose: number;
   system: number;
+  /** The first four count every signature, also on a part of the system. A service that is gone is in no other number. */
+  declared: number;
+  drifted: number;
+  gone: number;
+  returned: number;
+  undeclared: number;
 }
 
 export interface ServiceReport {
   services: FleetService[];
   coverage: ServiceCoverage[];
   totals: ServiceTotals;
+  /** One for every node the caller reads. */
+  baselines: ServiceBaseline[];
+  pending: PendingWorkload[];
 }
 
 /** Something that looks left over on a node (GET /api/cleanup). Never a message. */

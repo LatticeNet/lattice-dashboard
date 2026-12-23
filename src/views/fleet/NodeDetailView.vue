@@ -381,9 +381,6 @@ const layerTabs = computed<LayerTab<NodeLayer>[]>(() => [
   { value: "settings", label: t("fleet.nodes.detail.layers.settings") },
 ]);
 
-/** Bumped when a service is registered, so the declared records under the list are read again. */
-const declaredVersion = ref(0);
-
 const HASH_LAYER: Readonly<Record<string, NodeLayer>> = {
   "#node-network": "network",
   "#node-nat-reachability": "network",
@@ -2105,9 +2102,8 @@ async function saveDebug(): Promise<void> {
       <!-- ───────────── Services: what the node reports running, then the records declared for it ───────────── -->
       <template v-else-if="layer === 'services'">
         <div id="node-services" class="scroll-mt-20 space-y-6">
-          <ServiceRoster :node-id="node.id" @registered="declaredVersion += 1" />
-          <!-- Keyed, so registering a service above reads the records again at once. -->
-          <NodeDeployedServicesCard :key="declaredVersion" :node="node" class="max-w-4xl" />
+          <ServiceRoster :node-id="node.id" />
+          <NodeDeployedServicesCard :node="node" class="max-w-4xl" />
         </div>
       </template>
 

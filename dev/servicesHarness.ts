@@ -1,5 +1,5 @@
 /**
- * Mounts the two pages that show the service list (design 35, slice S1)
+ * Mounts the two pages that show the service list (design 35, slices S1 to S3)
  * inside the app's own providers, against the in-memory API in
  * ./servicesFakeApi.ts.
  *
