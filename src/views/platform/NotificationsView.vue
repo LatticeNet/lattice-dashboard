@@ -45,7 +45,7 @@ import {
 import { useAuthStore } from "@/stores/auth";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { CRITICAL_ALERT_EVENTS, CRITICAL_NON_INCIDENT_EVENTS, ESCALATING_KINDS, eventKey, ruleIncidentReach, ruleRoutes } from "@/lib/incidentSeverity";
+import { CRITICAL_ALERT_EVENTS, CRITICAL_NON_INCIDENT_EVENTS, ESCALATING_KINDS, RAISED_KINDS, eventKey, reachEscalates, ruleIncidentReach, ruleRoutes, type IncidentKind } from "@/lib/incidentSeverity";
 import {
   buildConfig as buildConfigFor,
   channelDeleteImpact as channelDeleteImpactFor,
@@ -85,6 +85,7 @@ import {
   type SentOutcomeFilter,
 } from "./notifySentModel";
 import {
+  catalogueMatch,
   eventOptionGroups,
   notifyLabel,
   notifyTone,
@@ -408,8 +409,8 @@ function ruleIncidentLine(rule: NotifyRuleView): string | undefined {
   const summary = ruleIncidentSummary(rule);
   const parts: string[] = [];
   if (summary.quiet) parts.push(t("platform.notifications.incidents.quietLine", summary.quiet));
-  // A rule that routes no critical incident re-sends nothing, whatever its escalation says.
-  const escalates = ruleIncidentReach(rule.event_types ?? []).critical.length > 0;
+  // A rule none of whose incidents is or can become critical re-sends nothing, whatever its escalation says.
+  const escalates = reachEscalates(ruleIncidentReach(rule.event_types ?? []));
   if (escalates && summary.escalation === "off") parts.push(t("platform.notifications.incidents.escalationOffLine"));
   else if (escalates && typeof summary.escalation === "object") {
     parts.push(t("platform.notifications.incidents.escalationLine", { n: summary.escalation.minutes, level: barkLevelName(summary.escalation.level) }));
@@ -1041,16 +1042,20 @@ function knownTimeZone(zone: string): boolean {
     return false;
   }
 }
+/** Whether this server's catalogue has an incident kind; one from before design 35 S2 opens fewer. */
+function serverOpens(kind: IncidentKind): boolean {
+  return catalogueMatch(kind, catalogue.value).kind === "exact";
+}
 /** What this rule's events mean for incidents (lib/incidentSeverity): which it re-sends and which quiet hours hold. */
-const ruleReach = computed(() => ruleIncidentReach(parseRuleEvents(ruleEvents.value)));
+const ruleReach = computed(() => ruleIncidentReach(parseRuleEvents(ruleEvents.value), serverOpens));
 /** Escalation only ever re-sends a critical incident; a rule that routes none has nothing to re-send. */
-const ruleCanEscalate = computed(() => ruleReach.value.critical.length > 0);
+const ruleCanEscalate = computed(() => reachEscalates(ruleReach.value));
 /** Critical events this rule routes, which quiet hours never hold. */
 const ruleQuietAtOnce = computed(() => [
   ...ruleReach.value.critical,
   ...CRITICAL_NON_INCIDENT_EVENTS.filter((event) => ruleRoutes(parseRuleEvents(ruleEvents.value), event)),
 ]);
-const ruleQuietOnlyWarnings = computed(() => ruleIncident.value.quiet && ruleQuietAtOnce.value.length === 0 && ruleReach.value.warning.length > 0);
+const ruleQuietOnlyWarnings = computed(() => ruleIncident.value.quiet && ruleQuietAtOnce.value.length === 0 && ruleReach.value.raised.length === 0 && ruleReach.value.warning.length > 0);
 /** The draft as it is saved: escalation fields the rule cannot use keep what the rule held. */
 const ruleIncidentEffective = computed<RuleIncidentDraft>(() =>
   ruleCanEscalate.value
@@ -2128,10 +2133,11 @@ async function confirmDeleteRule(): Promise<void> {
             <div id="rule-escalate-reach" class="space-y-1 text-xs text-muted-foreground" data-testid="rule-escalate-reach">
               <template v-if="ruleCanEscalate">
                 <p>{{ $t('platform.notifications.incidents.escalateHint') }}</p>
-                <p>{{ $t('platform.notifications.incidents.escalateReach', { list: phraseList(ruleReach.critical.map(eventPhrase)) }) }}</p>
+                <p v-if="ruleReach.critical.length">{{ $t('platform.notifications.incidents.escalateReach', { list: phraseList(ruleReach.critical.map(eventPhrase)) }) }}</p>
+                <p v-if="ruleReach.raised.length">{{ $t('platform.notifications.incidents.escalateRaised', { list: phraseList(ruleReach.raised.map(eventPhrase)) }) }}</p>
                 <p v-if="ruleReach.warning.length">{{ $t('platform.notifications.incidents.escalateWarnings', { list: phraseList(ruleReach.warning.map(eventPhrase)) }) }}</p>
               </template>
-              <p v-else>{{ $t('platform.notifications.incidents.escalateNone', { list: phraseList(ESCALATING_KINDS.map(eventPhrase)) }) }}</p>
+              <p v-else>{{ $t('platform.notifications.incidents.escalateNone', { list: phraseList([...ESCALATING_KINDS, ...RAISED_KINDS].filter(serverOpens).map(eventPhrase)) }) }}</p>
             </div>
             <p v-if="ruleIncidentErrorList.includes('after')" class="text-xs text-destructive">
               {{ $t('platform.notifications.incidents.errors.after', { min: ESCALATE_MIN_MINUTES, max: ESCALATE_MAX_MINUTES }) }}
@@ -2169,6 +2175,7 @@ async function confirmDeleteRule(): Promise<void> {
             <div class="space-y-1 text-xs text-muted-foreground" data-testid="rule-quiet-reach">
               <p>{{ $t('platform.notifications.incidents.quietHint') }}</p>
               <p v-if="ruleQuietAtOnce.length">{{ $t('platform.notifications.incidents.quietAtOnce', { list: phraseList(ruleQuietAtOnce.map(eventPhrase)) }) }}</p>
+              <p v-if="ruleReach.raised.length">{{ $t('platform.notifications.incidents.quietRaised', { list: phraseList(ruleReach.raised.map(eventPhrase)) }) }}</p>
             </div>
             <p v-if="ruleQuietOnlyWarnings" class="flex items-start gap-1.5 text-xs text-warning-text" role="status" data-testid="rule-quiet-only-warnings">
               <TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

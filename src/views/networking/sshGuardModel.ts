@@ -15,7 +15,7 @@
  * Pure functions only: no i18n, no colors, no HTTP. The sequence rules are the
  * part worth testing, and they are testable without a browser.
  */
-import type { ApprovalView, SSHGuardKnockStateResponse } from "@/lib/api";
+import type { ApprovalView, SSHGuardKnockStateResponse, SSHGuardRetirement } from "@/lib/api";
 import { fieldNumber, fieldText, hasFieldText } from "@/lib/formValue";
 
 export const SSHGUARD_PLUGIN = "sshguard";
@@ -57,6 +57,13 @@ export interface NodeGuardState {
   actionableApprovalId?: string;
   arm?: ApprovalView;
   confirm?: ApprovalView;
+  /**
+   * The server's record that an operator gave this gate up on purpose. The
+   * approvals do not carry it, so the board adds it from the status row
+   * (sshGuardBoardModel.withRetirements), and gateRetired says whether it
+   * still holds.
+   */
+  retired?: SSHGuardRetirement;
 }
 
 export function isSSHGuardApproval(a: ApprovalView): boolean {

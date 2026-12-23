@@ -234,3 +234,19 @@ test("a write the router drops stops being the base", async () => {
   await settle(router);
   assert.deepEqual(page.query(), { status: "degraded" });
 });
+
+test("a page is unsettled from its write until the router confirms or drops it", async () => {
+  const router = await routerAt("/nodes?status=offline");
+  const page = owned(router);
+  assert.equal(page.settled(), true);
+  page.replace({});
+  assert.equal(page.settled(), false);
+  await settle(router);
+  assert.equal(page.settled(), true);
+  assert.deepEqual(router.currentRoute.value.query, {});
+
+  page.replace({ status: "online" });
+  await router.push("/tasks"); // cancels it
+  await settle(router);
+  assert.equal(page.settled(), true);
+});

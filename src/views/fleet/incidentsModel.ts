@@ -120,6 +120,8 @@ export interface IncidentQuery {
   filter: IncidentFilter;
   kind: string;
   search: string;
+  /** One incident by its id, whatever the filters say: a link led to it. */
+  id?: string;
 }
 
 /**
@@ -149,6 +151,7 @@ export function visibleIncidents(
   held?: readonly string[] | null,
   pinned?: ReadonlySet<string> | null,
 ): Incident[] {
+  if (query.id) return incidents.filter((incident) => incident.id === query.id);
   const needle = query.search.trim().toLowerCase();
   const sorted = incidents
     .filter((incident) => pinned?.has(incident.id) || matchesFilter(incident, query.filter, now))
@@ -262,6 +265,8 @@ export type PhoneState =
   /** A message was held and nothing holds it any more: the next check sends it. */
   | { key: "released"; by: "window" | "hold" }
   | { key: "owed" }
+  /** No enabled rule routes this kind, so the message waits for one. */
+  | { key: "unrouted" }
   | { key: "paged"; at: number; escalatedAt?: number; unacknowledged: boolean; noEscalate: boolean }
   | { key: "recoveryOwed" }
   | { key: "recoveryHeld" }
@@ -270,6 +275,8 @@ export type PhoneState =
 
 /** How lattice-server's incidentOpenHold begins the reason it records for a window's hold. */
 const WINDOW_HOLD_REASON = "held by maintenance window";
+/** The reason lattice-server records while no rule routes the kind (incidentUnrouted). */
+const UNROUTED_REASON = "waiting for an enabled rule that routes this event type";
 
 function earliest(values: Record<string, string> | undefined): number | undefined {
   let out: number | undefined;
@@ -297,7 +304,8 @@ export function phoneState(incident: Incident, now: number): PhoneState {
       return { key: "held", reason: "snoozed", until: Number.isNaN(until) ? undefined : until };
     }
     if (incident.flapping && incident.suppressed) return { key: "held", reason: "flapping" };
-    // The server holds an open message only for a window, a snooze or
+    if (incident.suppressed === UNROUTED_REASON) return { key: "unrouted" };
+    // The server otherwise holds an open message only for a window, a snooze or
     // flapping (incidentOpenHold). Held before and none of them now means
     // the hold lifted, most often a window that ended: the next check sends it.
     if (incident.suppressed && incident.suppressed_at) return { key: "released", by: incident.suppressed.startsWith(WINDOW_HOLD_REASON) ? "window" : "hold" };
@@ -313,6 +321,16 @@ export function phoneState(incident: Incident, now: number): PhoneState {
     };
   }
   return { key: "owed" };
+}
+
+/**
+ * The incident became critical after its first message, and the message that
+ * says so has not gone out. What was sent until then was the warning, so
+ * phoneState alone would read as if the phone knew. An acknowledgement of the
+ * warning does not settle it.
+ */
+export function criticalNoticeOwed(incident: Pick<Incident, "state" | "owed_raise">): boolean {
+  return isActive(incident) && !!incident.owed_raise;
 }
 
 /** How long the problem has lasted (ms), from when its condition began. */

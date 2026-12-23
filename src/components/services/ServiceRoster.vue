@@ -14,21 +14,29 @@
  * itself. Search, state, category and grouping are filtered here and kept in
  * the address under the state key; system parts are asked from the server.
  *
+ * A row that an open incident is about says so in words beside its name and
+ * leads to the incident. A link can name one row (`<state key>.row`): the
+ * list then opens whatever hides it, scrolls to it and marks it for a moment.
+ *
  * Registering a row only stores a record of it. Nothing on the machine
  * changes, and the dialog where the operator decides says so.
  */
-import { computed, ref, type Component } from "vue";
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { BookmarkPlus, CircleHelp, CircleX, Globe, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
 
-import { api, type FleetService, type ServiceHealth } from "@/lib/api";
+import { api, type FleetService, type Incident, type ServiceHealth } from "@/lib/api";
+import { useAsyncData } from "@/composables/useAsyncData";
+import { rowSelector } from "@/composables/routeOpenModel";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
+import { useProof } from "@/composables/useProof";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { formatAge, formatCount } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
+import { activeIncidentsQuery, marksNotice, serviceMarks, type ServiceMark } from "@/views/fleet/attentionModel";
 
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -64,6 +72,7 @@ import {
   registerRequest,
   serviceGroupSummary,
   serviceListParams,
+  serviceRowCodec,
   serviceSearchCodec,
   serviceState,
   serviceUser,
@@ -75,7 +84,8 @@ import {
   type PortSummary,
   type ServiceState,
 } from "./serviceRosterModel";
-import { useServiceReport, type ServiceReportSource } from "./useServiceReport";
+import { useLinkedRow } from "./useLinkedRow";
+import { SERVICE_POLL_MS, useServiceReport, type ServiceReportSource } from "./useServiceReport";
 
 const props = defineProps<{
   /** One node's services. Left out, the fleet's, with a machine column and grouping. */
@@ -149,6 +159,66 @@ function categoryLabel(value: string): string {
   const key = `fleet.services.category.names.${value}`;
   return te(key) ? t(key) : value;
 }
+
+/* -------------------------------- incidents -------------------------------- */
+
+const canReadIncidents = auth.can("monitor:read");
+const incidents = useAsyncData<Incident[]>(
+  (signal) => api.incidents.list(activeIncidentsQuery(props.nodeId), { signal }).then((answer) => answer.incidents ?? []),
+  { immediate: canReadIncidents, pollInterval: canReadIncidents ? SERVICE_POLL_MS : 0 },
+);
+const marks = computed(() => serviceMarks(incidents.data.value ?? []));
+const incidentsProof = useProof(incidents);
+/** The marks are an extra: a failed read costs one line and nothing else of the list. */
+const incidentsNotice = computed(() => {
+  const { state, error, observedAt } = incidentsProof.value;
+  const notice = marksNotice(state);
+  if (notice === "failed") return t("fleet.services.incident.failed", { reason: error ?? "" });
+  return notice === "stale" ? t("fleet.services.incident.stale", { age: formatAge(Date.now() - (observedAt ?? 0), locale.value) }) : "";
+});
+
+function markLabel(mark: ServiceMark): string {
+  if (mark.about === "certificate") return t("fleet.services.incident.certificate");
+  return mark.acknowledged ? t("fleet.services.incident.acknowledged") : t("fleet.services.incident.open");
+}
+
+/* --------------------------- a row opened by link --------------------------- */
+
+const MARKED_MS = 6_000;
+const linkedRow = bindQueryParam(owned, params.row, serviceRowCodec);
+const table = shallowRef<{ revealRow: (key: string) => boolean } | null>(null);
+const markedRow = ref<string | null>(null);
+let unmark: ReturnType<typeof setTimeout> | undefined;
+onScopeDispose(() => clearTimeout(unmark));
+
+/** The key leaves the address with the mark, so changing layers and coming back does not jump to the row again. */
+function endLink(): void {
+  clearTimeout(unmark);
+  markedRow.value = null;
+  linkedRow.value = "";
+}
+
+function closeLinkNote(): void {
+  linkNote.value = null;
+  endLink();
+  root.value?.querySelector<HTMLElement>("[data-testid=service-search]")?.focus();
+}
+
+async function showLinkedRow(id: string): Promise<void> {
+  await nextTick(); // the table has the rows now
+  if (!table.value?.revealRow(id)) return;
+  await nextTick(); // and the page the row is on
+  const row = root.value?.querySelector<HTMLElement>(rowSelector(id));
+  if (!row) return;
+  markedRow.value = id;
+  row.tabIndex = -1;
+  row.scrollIntoView({ block: "center" });
+  row.focus({ preventScroll: true });
+  clearTimeout(unmark);
+  unmark = setTimeout(endLink, MARKED_MS);
+}
+
+const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, filter, clearFilters, show: (id) => void showLinkedRow(id) });
 
 /* ---------------------------------- cells --------------------------------- */
 
@@ -397,7 +467,12 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 </script>
 
 <template>
-  <section ref="root" class="space-y-3" :aria-label="t('fleet.services.label')" data-testid="service-roster">
+  <section
+    ref="root"
+    class="space-y-3 [&_tr[data-active]>td]:shadow-[inset_0_2px_0_var(--ring),inset_0_-2px_0_var(--ring)]"
+    :aria-label="t('fleet.services.label')"
+    data-testid="service-roster"
+  >
     <template v-if="hasData">
       <!-- What is broken, and whether the list is whole. The counts are the state filter. -->
       <div class="space-y-2">
@@ -445,6 +520,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           </p>
         </div>
         <ServiceCoverageLine :coverage="coverage" :scope="fleet ? 'fleet' : 'node'" :confined="confined" :now="now" />
+        <p v-if="incidentsNotice" class="break-words text-xs text-muted-foreground" data-testid="service-incidents-notice">{{ incidentsNotice }}</p>
       </div>
 
       <!-- What the list shows. Every control is in the address. -->
@@ -509,8 +585,23 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </p>
     </template>
 
+    <p v-if="linkNote" class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground" role="status" data-testid="service-link-note">
+      <CircleHelp class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span class="min-w-0 flex-1">{{ t(`fleet.services.linked.${linkNote}`) }}</span>
+      <button
+        type="button"
+        class="touch-target rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        :aria-label="t('fleet.services.linked.dismiss')"
+        @click="closeLinkNote"
+      >
+        <X class="size-4" aria-hidden="true" />
+      </button>
+    </p>
+
     <DataTable
+      ref="table"
       v-model:collapsed-groups="collapsedGroups"
+      :active-row-id="markedRow"
       :state-key="source.stateKey"
       :columns="columns"
       :rows="rows"
@@ -580,6 +671,17 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
               </span>
             </p>
             <p v-if="view(row).realName" class="truncate font-mono text-xs text-muted-foreground" :title="view(row).realName">{{ view(row).realName }}</p>
+            <!-- Beside the name and not in the state column, which is off screen on a phone. -->
+            <RouterLink
+              v-for="mark in marks.get(row.id) ?? []"
+              :key="mark.incidentId"
+              :to="mark.to"
+              class="flex w-fit items-center rounded-sm py-0.5 text-xs font-medium text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              :aria-label="t('fleet.services.incident.label', { mark: markLabel(mark), name: view(row).name })"
+              data-testid="service-incident"
+            >
+              {{ markLabel(mark) }}
+            </RouterLink>
           </div>
         </div>
       </template>

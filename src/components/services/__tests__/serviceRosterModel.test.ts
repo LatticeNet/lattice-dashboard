@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { FleetService, ServiceCoverage } from "../../../lib/api/sovereignTypes.ts";
 import {
+  NO_SERVICE_FILTER,
   OTHER_GROUP,
   categoriesOf,
   categoryCodec,
@@ -20,6 +21,7 @@ import {
   reachOfHost,
   realName,
   registerRequest,
+  revealStep,
   serviceGroupSummary,
   serviceListParams,
   serviceState,
@@ -375,6 +377,7 @@ test("the list's keys sit under the table's state key", () => {
     category: "services.category",
     system: "services.system",
     group: "services.group",
+    row: "services.row",
   });
   assert.equal(serviceListParams("").q, "q");
 });
@@ -416,4 +419,32 @@ test("a row is not offered for registering when it has a record, is a system par
   assert.equal(registerRequest(svc({ system: true, local_name: "dbus.service" })), undefined);
   // No guess from the unit or the container name: a wrong one stores a record the service never matches.
   assert.equal(registerRequest(svc({ unit: "a.service", name: "a" })), undefined);
+});
+
+test("a row opened by link is brought into view step by step, whatever hides it", () => {
+  const shown = svc({ name: "nginx.service" });
+  const system = svc({ name: "cron.service", system: true });
+  const totals = { services: 1, running: 2, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 1 };
+  const list = { report: { services: [shown], totals }, current: true, showSystem: false, filter: NO_SERVICE_FILTER };
+  const withSystem = { ...list, showSystem: true, report: { services: [shown, system], totals } };
+
+  assert.equal(revealStep(shown.id, { ...list, report: undefined }), "wait");
+  assert.equal(revealStep(shown.id, list), "mark");
+  assert.equal(revealStep(shown.id, { ...list, filter: { ...NO_SERVICE_FILTER, health: "failed" } }), "clearFilters");
+  assert.equal(revealStep(shown.id, { ...list, filter: { ...NO_SERVICE_FILTER, text: "postgres" } }), "clearFilters");
+
+  // A system part is not in the read, only counted: ask for them, wait for the read that has them.
+  assert.equal(revealStep(system.id, list), "showSystem");
+  assert.equal(revealStep(system.id, { ...list, showSystem: true, current: false }), "wait");
+  assert.equal(revealStep(system.id, withSystem), "mark");
+  // Turned off again, its rows are still in the last read.
+  assert.equal(revealStep(system.id, { ...withSystem, showSystem: false }), "showSystem");
+});
+
+test("a link to a row that is gone ends, and one to a certificate does not go through the system parts", () => {
+  const totals = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 3 };
+  const list = { report: { services: [], totals }, current: true, showSystem: false, filter: NO_SERVICE_FILTER };
+  assert.equal(revealStep("service:n1/systemd/gone.service", { ...list, showSystem: true }), "missing");
+  assert.equal(revealStep("service:n1/systemd/gone.service", { ...list, report: { services: [], totals: { ...totals, system: 0 } } }), "missing");
+  assert.equal(revealStep("cert:n1/lineage/certbot/shop.example", list), "missing");
 });

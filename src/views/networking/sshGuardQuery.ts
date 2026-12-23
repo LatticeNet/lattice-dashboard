@@ -49,6 +49,7 @@ export const GUARD_STAGES: readonly BoardStage[] = [
   "armFailed",
   "reverted",
   "idle",
+  "retired",
   "confirmed",
 ];
 export const GUARD_SCOPES: readonly ScopeState[] = ["enrolled", "undecided", "excluded"];

@@ -80,6 +80,11 @@ export function groupedEntries<T>(
   return out;
 }
 
+/** The page, from 1, that holds the row at `index`; 1 when the table has no pages. */
+export function pageOfIndex(index: number, pageSize: number): number {
+  return pageSize > 0 && index >= 0 ? Math.floor(index / pageSize) + 1 : 1;
+}
+
 /** Flip one group between collapsed and open. */
 export function toggleGroup(collapsed: ReadonlySet<string>, key: string): Set<string> {
   const next = new Set(collapsed);

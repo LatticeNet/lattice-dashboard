@@ -7,13 +7,16 @@
  * row's severity and phone line. One table, so the console says one thing
  * about when the phone rings.
  *
- *   critical  node.offline, service.down (and ssh.compromise_suspected)
+ *   critical  node.offline, service.down, control.lost (and ssh.compromise_suspected)
  *             re-sent once when nobody acknowledges them, never held by
  *             quiet hours, and what a channel's fallback carries
- *   warning   monitor.down, agent.stalled, path.degraded (and every other event)
+ *   warning   monitor.down, agent.stalled, path.degraded, service.failed,
+ *             service.crash_loop, cert.renewal_failing (and every other event)
  *             never re-sent; quiet hours hold them
  *
- * A recovery has the severity of the incident it closes.
+ * A recovery has the severity of the incident it closes. A record can be worse
+ * than its kind: a certificate in use becomes critical five days before it
+ * expires, and incidentSeverity reads the record first.
  *
  * Kept free of Vue so `node --test` covers it directly.
  */
@@ -28,7 +31,19 @@ export const INCIDENT_KIND_TABLE = {
   "agent.stalled": { severity: "warning", recovery: "agent.recovered" },
   // Design 29 D13: a path set or check on down_and_degraded; quiet hours hold it, nothing escalates.
   "path.degraded": { severity: "warning", recovery: "path.recovered" },
+  // Design 35 S2: one incident per protection, unit or certificate of a node.
+  "control.lost": { severity: "critical", recovery: "control.restored" },
+  "service.failed": { severity: "warning", recovery: "service.fixed" },
+  "service.crash_loop": { severity: "warning", recovery: "service.stable" },
+  "cert.renewal_failing": { severity: "warning", recovery: "cert.renewed" },
 } as const satisfies Record<string, { severity: Severity; recovery: string }>;
+
+/**
+ * Kinds that open as a warning and can become critical later: a certificate in
+ * use, five days before it expires. The message that says so ignores quiet
+ * hours, and it is re-sent when nobody acknowledges it.
+ */
+const RAISED: ReadonlySet<string> = new Set(["cert.renewal_failing"]);
 
 export type IncidentKind = keyof typeof INCIDENT_KIND_TABLE;
 
@@ -54,8 +69,11 @@ export function eventSeverity(eventType: string): Severity {
 /** The incident kinds an unacknowledged incident is re-sent for: the critical ones. */
 export const ESCALATING_KINDS: IncidentKind[] = INCIDENT_KINDS.filter((kind) => INCIDENT_KIND_TABLE[kind].severity === "critical");
 
-/** The incident kinds quiet hours hold: the warnings. */
-export const HELD_KINDS: IncidentKind[] = INCIDENT_KINDS.filter((kind) => INCIDENT_KIND_TABLE[kind].severity === "warning");
+/** The incident kinds that can become critical while they are open. */
+export const RAISED_KINDS: IncidentKind[] = INCIDENT_KINDS.filter((kind) => RAISED.has(kind));
+
+/** The incident kinds quiet hours always hold: the warnings that stay one. */
+export const HELD_KINDS: IncidentKind[] = INCIDENT_KINDS.filter((kind) => INCIDENT_KIND_TABLE[kind].severity === "warning" && !RAISED.has(kind));
 
 /**
  * What a channel's critical fallback carries: the critical opening events,
@@ -80,15 +98,27 @@ export function ruleRoutes(eventTypes: readonly string[], eventType: string): bo
 export interface RuleIncidentReach {
   /** Re-sent when nobody acknowledges them; go out at once in quiet hours. */
   critical: IncidentKind[];
+  /** Warnings until they become critical, and then treated as such. */
+  raised: IncidentKind[];
   /** Never re-sent; held by quiet hours. */
   warning: IncidentKind[];
 }
 
-export function ruleIncidentReach(eventTypes: readonly string[]): RuleIncidentReach {
-  const routed = INCIDENT_KINDS.filter((kind) => ruleRoutes(eventTypes, kind));
+/** Whether a rule with this reach can ever re-send a message. */
+export function reachEscalates(reach: RuleIncidentReach): boolean {
+  return reach.critical.length > 0 || reach.raised.length > 0;
+}
+
+/**
+ * `opens` says whether the server at hand opens a kind at all: an older one
+ * knows fewer, and a hint must not promise a message it cannot send.
+ */
+export function ruleIncidentReach(eventTypes: readonly string[], opens: (kind: IncidentKind) => boolean = () => true): RuleIncidentReach {
+  const routed = INCIDENT_KINDS.filter((kind) => opens(kind) && ruleRoutes(eventTypes, kind));
   return {
-    critical: routed.filter((kind) => INCIDENT_KIND_TABLE[kind].severity === "critical"),
-    warning: routed.filter((kind) => INCIDENT_KIND_TABLE[kind].severity === "warning"),
+    critical: routed.filter((kind) => ESCALATING_KINDS.includes(kind)),
+    raised: routed.filter((kind) => RAISED_KINDS.includes(kind)),
+    warning: routed.filter((kind) => HELD_KINDS.includes(kind)),
   };
 }
 

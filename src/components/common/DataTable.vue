@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import DataState from "./DataState.vue";
 import { nextRowIndex } from "@/layout/keyboardShortcutsModel";
 import { tableSearchVisible } from "./chassisModel";
-import { groupedEntries, groupRows, toggleGroup, type GroupedEntry, type RowGroup } from "./tableGroupModel";
+import { groupedEntries, groupRows, pageOfIndex, toggleGroup, type GroupedEntry, type RowGroup } from "./tableGroupModel";
 import {
   readTableUrlState,
   tableStateParams,
@@ -704,6 +704,22 @@ const pagedRows = computed(() => {
   const start = (page.value - 1) * props.pageSize;
   return orderedRows.value.slice(start, start + props.pageSize);
 });
+
+/**
+ * Turn to the page that holds a row and open its group, for a link that names
+ * the row. False when no row has that key. The caller scrolls to it after the
+ * next render (`[data-row-key]`).
+ */
+function revealRow(key: string): boolean {
+  const index = orderedRows.value.findIndex((row) => props.rowKey(row) === key);
+  const row = orderedRows.value[index];
+  if (!row) return false;
+  const group = props.groupKey?.(row);
+  if (group !== undefined && collapsedGroups.value.has(group)) onToggleGroup(group);
+  page.value = pageOfIndex(index, props.pageSize);
+  return true;
+}
+defineExpose({ revealRow });
 
 /** The body: rows, with a group row before each group's first row on the page. */
 const bodyEntries = computed<GroupedEntry<T>[]>(() => {

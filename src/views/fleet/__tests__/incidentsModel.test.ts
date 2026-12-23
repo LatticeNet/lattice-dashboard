@@ -18,6 +18,7 @@ import {
   listedWindows,
   newWindowDraft,
   parseIncidentFilter,
+  criticalNoticeOwed,
   phoneState,
   quietMonitorIds,
   releasedAndPaged,
@@ -91,6 +92,14 @@ test("search matches subject, node and kind, and the kind filter narrows", () =>
   assert.deepEqual(kindsPresent([...INCIDENTS, incident({ kind: "line.down" })]), ["node.offline", "service.down", "monitor.down", "line.down"]);
 });
 
+test("a link to one incident shows that one, whatever the filters say, and nothing when it is gone", () => {
+  const one = INCIDENTS[0]!;
+  const query = { filter: "snoozed", kind: "no.such.kind", search: "nothing" } as const;
+  assert.deepEqual(visibleIncidents(INCIDENTS, query, NOW), []);
+  assert.deepEqual(visibleIncidents(INCIDENTS, { ...query, id: one.id }, NOW).map((i) => i.id), [one.id]);
+  assert.deepEqual(visibleIncidents(INCIDENTS, { filter: "all", kind: "", search: "", id: "gone" }, NOW), []);
+});
+
 test("tone: open critical is red, open warning amber, anything someone is handling goes quiet", () => {
   assert.equal(incidentTone(INCIDENTS[1]!, NOW), "danger");
   assert.equal(incidentTone(INCIDENTS[0]!, NOW), "warning");
@@ -106,12 +115,19 @@ test("the phone line says what was sent, what is owed and why a message is held"
   assert.deepEqual(phoneState(incident({ owed_open: true, snoozed_until: ahead(20) }), NOW), { key: "held", reason: "snoozed", until: NOW + 20 * 60_000 });
   assert.deepEqual(phoneState(incident({ owed_open: true, flapping: true, suppressed: "flapping (3 reopenings)" }), NOW), { key: "held", reason: "flapping" });
   assert.deepEqual(phoneState(incident({ owed_open: true }), NOW), { key: "owed" });
+  // No rule routes the kind: nothing was sent, and the next check will not send it either.
+  assert.deepEqual(phoneState(incident({ owed_open: true, suppressed: "waiting for an enabled rule that routes this event type", suppressed_at: ago(7) }), NOW), { key: "unrouted" });
   // Held before, nothing holding it now: the window ended (or another hold lifted) and the next check sends it.
   const windowHold = `held by maintenance window "kernel upgrade" until ${ahead(10)}`;
   assert.deepEqual(phoneState(incident({ owed_open: true, suppressed: windowHold, suppressed_at: ago(7) }), NOW), { key: "released", by: "window" });
   assert.deepEqual(phoneState(incident({ owed_open: true, suppressed: `snoozed until ${ago(1)}`, suppressed_at: ago(7) }), NOW), { key: "released", by: "hold" });
   // While the window still covers the node, it is held by that window.
   assert.deepEqual(phoneState(incident({ owed_open: true, suppressed: windowHold, suppressed_at: ago(7), maintenance: "kernel upgrade" }), NOW), { key: "held", reason: "maintenance", window: "kernel upgrade" });
+  // Critical since the message that was sent, and nobody has been told yet, also when the warning was acknowledged.
+  assert.equal(criticalNoticeOwed(incident({ notified: "open", owed_raise: true })), true);
+  assert.equal(criticalNoticeOwed(incident({ state: "acknowledged", owed_raise: true })), true);
+  assert.equal(criticalNoticeOwed(incident({ notified: "open" })), false);
+  assert.equal(criticalNoticeOwed(incident({ state: "resolved", owed_raise: true })), false);
   assert.deepEqual(phoneState(incident({ notified: "open", open_notified_at: ago(12) }), NOW), {
     key: "paged",
     at: NOW - 12 * 60_000,

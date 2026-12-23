@@ -7,6 +7,8 @@
  *   open http://127.0.0.1:5475/dev/services.html                     (Cloud Services, the "All services" layer)
  *   open http://127.0.0.1:5475/dev/services-node.html?id=node_024    (app-2's page: 2 of 3 replicas, a failed container)
  *   open http://127.0.0.1:5475/dev/services-node.html?id=node_013    (edge-13, which never reported)
+ *   open http://127.0.0.1:5475/dev/services-home.html                (Home, with the incidents)
+ *   open http://127.0.0.1:5475/dev/services-monitoring.html?view=incidents   (all of them)
  *
  * It stands on the fleet fake (dev/fleetFakeApi.ts), so the node page has
  * everything else it reads; nodes are renamed to the generic names of
@@ -20,11 +22,14 @@
  *   ?role=noread            no node:read: the list is not read at all
  *   ?confined=6             a session that reads the first 6 machines only
  *   ?slow=4000              every services read takes that long
+ *   ?attention=kinds|withheld|many|old|none   the incidents (attentionFixture.ts)
+ *   ?cleanup=some|many|empty|fail|fail:later|missing   the leftovers under All services
  *   ?theme=light|dark  ?lang=en|zh-CN        (dev/servicesSetup.js)
  */
 import { ApiError } from "@/lib/api/client";
-import type { CloudOverviewResponse, ManagedDatabase, Principal, PublishedRoute, SpendSummaryResponse, WorkloadUnit } from "@/lib/api/index";
+import type { CloudOverviewResponse, IncidentListQuery, ManagedDatabase, Principal, PublishedRoute, SpendSummaryResponse, WorkloadUnit } from "@/lib/api/index";
 
+import { changeIncident, listIncidents, readCleanup } from "./attentionFixture";
 import { api as fleetApi } from "./fleetFakeApi";
 import { MACHINES, markRegistered, serviceReport } from "./servicesFixture";
 
@@ -64,7 +69,17 @@ export const api = {
       return { nodes: nodes.map((node) => ({ ...node, name: names.get(node.id) ?? node.name, display_name: undefined })) };
     },
   },
+  incidents: {
+    list: async (query?: IncidentListQuery) => delay(listIncidents(query)),
+    ack: async (id: string) => delay(changeIncident(id, { state: "acknowledged", acked_by: "operator", acked_at: new Date().toISOString() })),
+    unack: async (id: string) => delay(changeIncident(id, { state: "open", acked_by: undefined, acked_at: undefined })),
+    snooze: async (id: string, minutes: number) => delay(changeIncident(id, { snoozed_until: minutes ? new Date(Date.now() + minutes * 60_000).toISOString() : undefined })),
+  },
   services: {
+    cleanup: async () => {
+      await delay(undefined, SLOW);
+      return readCleanup();
+    },
     list: async (query: { node_id?: string; system?: 1 } = {}) => {
       reads += 1;
       await delay(undefined, SLOW);

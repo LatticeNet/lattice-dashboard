@@ -8,6 +8,7 @@ import {
   armHistory,
   batchRefusal,
   boardStage,
+  canRetireGate,
   installsFirewall,
   isPostureFilter,
   filterByPosture,
@@ -22,6 +23,7 @@ import {
   describeSshdNow,
   filterByCoverage,
   foldReality,
+  gateAction,
   formatAge,
   formatCountdown,
   isCoverageFilter,
@@ -33,9 +35,12 @@ import {
   orderForBoard,
   proofCounts,
   realityDetailsToFetch,
+  retireNoteError,
   revertingNodes,
+  rowHistory,
   sshdPorts,
   summarizeBatch,
+  withRetirements,
   type BatchMember,
   type ScopeState,
   type SshPosture,
@@ -578,4 +583,78 @@ test("the board writes status as ink, never as the fill token: the light-scheme 
   for (const name of ["success", "warning", "info"]) {
     assert.match(theme, new RegExp(`--color-${name}-text:\\s*var\\(--${name}-text\\)`), `${name}-text is not a Tailwind colour`);
   }
+});
+
+const RETIRED = { note: "the provider's firewall does it now", by: "operator", at: "2026-09-02T02:45:00Z" };
+const retiredFleet = withRetirements(FLEET, new Map([["done", { retired: RETIRED }]]));
+const rowOf = (states: readonly NodeGuardState[], id: string) => states.find((s) => s.nodeId === id)!;
+
+test("a retired gate reads retired, counts as not armed and says who gave it up and why", () => {
+  assert.equal(boardStage(rowOf(FLEET, "done"), NOW), "confirmed");
+  assert.equal(boardStage(rowOf(retiredFleet, "done"), NOW), "retired");
+  assert.deepEqual(rowHistory(rowOf(retiredFleet, "done"), NOW), { retired: RETIRED, arm: { kind: "none" } });
+  assert.deepEqual(rowHistory(rowOf(FLEET, "done"), NOW), { retired: undefined, arm: { kind: "done" } });
+  const counts = coverageCounts(retiredFleet, scopeOf, NOW);
+  assert.deepEqual([counts.confirmed, counts.open, counts.all], [0, 2, 7]);
+  assert.equal(coverageBucket("retired", "excluded"), "excluded");
+  assert.equal(proofCounts(retiredFleet, NOW).confirmed, 0);
+});
+
+test("a later arm ends the retirement on the board, unless it failed; a running timer always shows", () => {
+  const armed = (over: Record<string, unknown>) =>
+    boardStage(
+      withRetirements(buildFleetStates([approval({ id: "a", node_id: "n", ...over })], [{ id: "n" }]), new Map([["n", { retired: RETIRED }]]))[0]!,
+      NOW,
+    );
+  assert.equal(armed({ status: "pending", created_at: "2026-09-02T03:00:00Z" }), "armPending");
+  assert.equal(armed({ status: "rejected", created_at: "2026-09-02T03:00:00Z" }), "retired");
+  assert.equal(armed({ status: "rejected", created_at: "2026-09-02T01:00:00Z" }), "retired");
+  // Applied before the retirement, not confirmed, and its window is still open.
+  assert.equal(armed({ status: "applied", created_at: "2026-09-02T02:40:00Z", updated_at: "2026-09-02T03:00:00Z" }), "awaitingConfirm");
+});
+
+test("only a confirmed gate can be retired, and only when the server says so", () => {
+  const status = (stage: string, knowledge: string, over: { confirmed?: boolean; gates_firewall?: boolean } = {}) =>
+    ({ stage, knock: { knowledge, confirmed: over.confirmed }, last_arm: { gates_firewall: over.gates_firewall } }) as never;
+  assert.equal(canRetireGate(undefined), false);
+  assert.equal(canRetireGate(status("confirmed", "installed", { confirmed: true })), true);
+  // Hardened again later: the older gate still governs.
+  assert.equal(canRetireGate(status("hardened", "installed", { confirmed: true })), true);
+  assert.equal(canRetireGate(status("confirmed", "installed_superseded", { confirmed: false })), true);
+  // A firewall without a knock is a gate too.
+  assert.equal(canRetireGate(status("confirmed", "no_knock", { gates_firewall: true })), true);
+  assert.equal(canRetireGate(status("awaiting_confirm", "installed", { confirmed: false, gates_firewall: true })), false);
+  assert.equal(canRetireGate(status("confirmed", "unknown", { gates_firewall: false })), false);
+  assert.equal(canRetireGate(status("idle", "unknown")), false);
+  assert.equal(canRetireGate(status("retired", "installed", { confirmed: true })), false);
+});
+
+test("the note is required and measured in bytes, as the server does", () => {
+  assert.equal(retireNoteError("  "), "required");
+  assert.equal(retireNoteError("replaced"), undefined);
+  assert.equal(retireNoteError(` ${"a".repeat(500)} `), undefined);
+  assert.equal(retireNoteError("a".repeat(501)), "long");
+  assert.equal(retireNoteError("\u6362".repeat(167)), "long");
+});
+
+test("a later arm that only hardened sshd leaves the gate retired: menu, note and line follow the server's record", () => {
+  // server_sshguard_status.go: the stage is the later arm's, and `retired` stays.
+  const status = { stage: "hardened", retired: RETIRED, knock: { knowledge: "installed", confirmed: true }, last_arm: { gates_firewall: false } } as never;
+  assert.equal(gateAction(status), "watch");
+  assert.equal(canRetireGate(status), false);
+  const plan = "stage: arm\ndurable: true\n";
+  const arm = approval({ id: "a", node_id: "n", status: "applied", plan, created_at: "2026-09-02T03:00:00Z", updated_at: "2026-09-02T03:00:00Z" });
+  const [row] = withRetirements(buildFleetStates([arm], [{ id: "n" }]), new Map([["n", { retired: RETIRED }]]));
+  assert.equal(boardStage(row!, NOW), "confirmed");
+  assert.deepEqual(rowHistory(row!, NOW), { retired: RETIRED, arm: { kind: "hardened" } });
+  // On its way: both are said.
+  const [pending] = withRetirements(buildFleetStates([approval({ id: "p", node_id: "n", status: "pending" })], [{ id: "n" }]), new Map([["n", { retired: RETIRED }]]));
+  assert.deepEqual(rowHistory(pending!, NOW), { retired: RETIRED, arm: { kind: "live", stage: "armPending" } });
+});
+
+test("without a retirement the menu offers one for a confirmed gate only", () => {
+  const status = (stage: string, confirmed: boolean) => ({ stage, knock: { knowledge: "installed", confirmed } }) as never;
+  assert.equal(gateAction(status("confirmed", true)), "retire");
+  assert.equal(gateAction(status("awaiting_confirm", false)), undefined);
+  assert.equal(gateAction(undefined), undefined);
 });

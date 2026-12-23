@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { groupedEntries, groupRows, toggleGroup } from "../tableGroupModel.ts";
+import { groupedEntries, groupRows, pageOfIndex, toggleGroup } from "../tableGroupModel.ts";
 
 interface Row {
   id: string;
@@ -62,4 +62,10 @@ test("toggling flips one group and leaves the rest", () => {
   const once = toggleGroup(new Set(["a"]), "b");
   assert.deepEqual([...once].sort(), ["a", "b"]);
   assert.deepEqual([...toggleGroup(once, "a")], ["b"]);
+});
+
+test("a row's page follows its place; a table without pages has one", () => {
+  assert.deepEqual([0, 99, 100, 250].map((index) => pageOfIndex(index, 100)), [1, 1, 2, 3]);
+  assert.equal(pageOfIndex(250, 0), 1);
+  assert.equal(pageOfIndex(-1, 100), 1);
 });

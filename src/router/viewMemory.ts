@@ -43,6 +43,8 @@ export type ViewQuery = Record<string, string | string[]>;
 export const TRANSIENT_VIEW_KEYS: ReadonlySet<string> = new Set([
   "open",
   "selected",
+  "services.row",
+  "incident",
   "create",
   "for",
   "share",

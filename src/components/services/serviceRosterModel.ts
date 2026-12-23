@@ -8,7 +8,7 @@
  * pattern). The component only turns these answers into words.
  */
 import type { QueryParamCodec } from "@/composables/useQueryParam";
-import type { FleetService, ServiceCoverage, ServiceHealth } from "@/lib/api/sovereignTypes";
+import type { FleetService, ServiceCoverage, ServiceHealth, ServiceReport } from "@/lib/api/sovereignTypes";
 
 /* ------------------------------------------------------------------ */
 /* Order                                                               */
@@ -514,7 +514,7 @@ export function serviceGroupSummary(rows: readonly FleetService[]): ServiceGroup
  */
 export function serviceListParams(stateKey: string) {
   const prefix = stateKey ? `${stateKey}.` : "";
-  return { q: `${prefix}q`, health: `${prefix}health`, category: `${prefix}category`, system: `${prefix}system`, group: `${prefix}group` } as const;
+  return { q: `${prefix}q`, health: `${prefix}health`, category: `${prefix}category`, system: `${prefix}system`, group: `${prefix}group`, row: `${prefix}row` } as const;
 }
 
 function firstString(raw: unknown): string {
@@ -553,6 +553,41 @@ export const groupByCodec: QueryParamCodec<ServiceGroupBy> = {
   },
   format: (value) => (value === "none" ? undefined : value),
 };
+
+/** The row a link leads to, by its id. */
+export const serviceRowCodec: QueryParamCodec<string> = {
+  parse: (raw) => firstString(raw).trim(),
+  format: (value) => value.trim() || undefined,
+};
+
+/* ------------------------------------------------------------------ */
+/* A row opened by link                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What to do next to show the row a link names. `wait`: the list has not been
+ * read, or not since the system parts were asked for. `showSystem` and
+ * `clearFilters` open what may hide it. `mark`: it is in the list now.
+ * `missing`: every part of the list was looked at.
+ */
+export type RevealStep = "wait" | "showSystem" | "clearFilters" | "mark" | "missing";
+
+export function revealStep(
+  id: string,
+  list: {
+    report: Pick<ServiceReport, "services" | "totals"> | undefined;
+    /** The report was read with the system switch as it stands now. */
+    current: boolean;
+    showSystem: boolean;
+    filter: ServiceFilter;
+  },
+): RevealStep {
+  if (!list.report || !list.current) return "wait";
+  const row = list.report.services.find((service) => service.id === id);
+  if (!row) return id.startsWith("service:") && !list.showSystem && list.report.totals.system > 0 ? "showSystem" : "missing";
+  if (row.system && !list.showSystem) return "showSystem";
+  return filterServices([row], list.filter).length > 0 ? "mark" : "clearFilters";
+}
 
 /* ------------------------------------------------------------------ */
 /* Registering                                                         */

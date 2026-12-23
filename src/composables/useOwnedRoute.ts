@@ -42,6 +42,12 @@ export interface OwnedRoute {
   owns(): boolean;
   /** This page's query: the live one while it owns the route, the last one it saw after. */
   query(): QueryRecord;
+  /**
+   * False while a write of this page is on its way to the router. Something
+   * that writes the address from the router's own query (DataTable) has to
+   * wait for it, or it puts the old query back. Reactive.
+   */
+  settled(): boolean;
   /** Replace this page's query. Does nothing once the router has moved on. */
   replace(query: LocationQueryRaw): void;
   /** Push a new entry with this query. Does nothing once the router has moved on. */
@@ -78,6 +84,7 @@ export function ownRoute(read: () => RouteView, router: QueryNavigator): OwnedRo
       last = current.query;
       return requested.value ?? last;
     },
+    settled: () => requested.value === null,
     replace(query) {
       write((to) => router.replace(to), query);
     },

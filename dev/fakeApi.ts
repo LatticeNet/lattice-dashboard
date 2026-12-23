@@ -8,7 +8,8 @@
  * loudly, so a new call path is noticed rather than silently fed nothing.
  *
  * Fixture switches on the page's query string: `?fail=nodes` makes the fleet
- * read answer 502 (a failed read shows no count); `?empty` serves no node.
+ * read answer 502 (a failed read shows no count); `?empty` serves no node;
+ * `?server=old` has no retire endpoints and no retired gate.
  */
 import { ApiError } from "@/lib/api/client";
 import type {
@@ -23,6 +24,7 @@ import type {
   SSHGuardPlanRequest,
   SSHGuardPlanResponse,
   SSHGuardPostureView,
+  SSHGuardRetirement,
   SSHGuardStatusResponse,
 } from "@/lib/api/index";
 
@@ -32,6 +34,7 @@ import { state } from "./fixtureState";
 const harnessFlags = new URLSearchParams(window.location.search);
 const FAIL_NODES = harnessFlags.get("fail") === "nodes";
 const NO_NODES = harnessFlags.has("empty");
+const OLD_SERVER = harnessFlags.get("server") === "old";
 
 export * from "@/lib/api/index";
 
@@ -41,6 +44,24 @@ const LATENCY_MS = 180;
 
 function delay<T>(value: T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value), LATENCY_MS));
+}
+
+/** Gates given up on purpose, by node id: one confirmed node starts that way, with a note that needs more than a line. */
+const retired = new Map<string, SSHGuardRetirement>();
+{
+  const node = state.nodes.filter((n) => n.stage === "confirmed")[3];
+  if (node && !OLD_SERVER) {
+    retired.set(node.id, {
+      note: "The provider's firewall limits SSH to the office and the jump host since 20 December, so the knock gate was removed by hand and is not coming back.",
+      by: "operator",
+      at: fixtureIso(-26 * 3_600_000),
+    });
+    const detail = state.details.get(node.id);
+    if (detail) detail.foreign_tables = (detail.foreign_tables ?? []).filter((table) => table !== "inet lattice_knock");
+  }
+  // Retired, and hardened again since: the later arm is the stage, the gate stays retired.
+  const rearmed = state.nodes.find((n) => n.rearmedHardeningOnly);
+  if (rearmed && !OLD_SERVER) retired.set(rearmed.id, { note: "Replaced by the tailnet.", by: "operator", at: fixtureIso(-5 * 86_400_000) });
 }
 
 function nodeByName(name: string) {
@@ -363,7 +384,8 @@ export const api = {
         const posture = derivePosture(detail?.sshd);
         const reverted = n.stage === "awaitingConfirm" && (n.revertInSec ?? 0) < 0;
         const stage =
-          n.stage === "confirmed" ? "confirmed"
+          retired.has(n.id) && !(Date.parse(arm?.created_at ?? "") > Date.parse(retired.get(n.id)!.at)) ? "retired"
+            : n.stage === "confirmed" ? "confirmed"
             : n.stage === "armFailed" ? "arm_failed"
               : n.stage === "armPending" ? "arm_pending"
                 : n.stage === "awaitingConfirm" ? (reverted ? "reverted" : "awaiting_confirm")
@@ -381,13 +403,26 @@ export const api = {
           stage_is_history: posture.state === "secured" && (stage === "arm_failed" || stage === "reverted"),
           revert_armed: stage === "awaiting_confirm",
           last_arm: arm
-            ? { approval_id: arm.id, status: arm.status, outcome: arm.stale_code ? "superseded" : arm.status, reason: arm.reason, created_at: arm.created_at ?? "", updated_at: arm.updated_at ?? arm.created_at ?? "", knock: /^knock: true$/m.test(arm.plan ?? "") }
+            ? { approval_id: arm.id, status: arm.status, outcome: arm.stale_code ? "superseded" : arm.status, reason: arm.reason, created_at: arm.created_at ?? "", updated_at: arm.updated_at ?? arm.created_at ?? "", knock: /^knock: true$/m.test(arm.plan ?? ""), gates_firewall: planKnocks(arm) }
             : undefined,
+          retired: retired.get(n.id),
           knock: { knowledge: knock.knowledge, revealable: knock.revealable, requires_step_up: true, interactive_only: true, note: knock.note, approval_id: knock.approval_id, confirmed: knock.confirmed },
         });
       }
       rows.sort((a, b) => (a.node_id < b.node_id ? -1 : 1));
       return { ok: true, nodes: rows };
+    },
+    retire: async (node_id: string, note: string) => {
+      await delay(undefined);
+      if (OLD_SERVER) throw new ApiError(404, "not_found", "404 page not found");
+      if (note.includes("fail")) throw new ApiError(500, "internal", "write state: no space left on device");
+      retired.set(node_id, { note, by: "operator", at: new Date().toISOString() });
+      return { ok: true, node: (await api.sshGuard.status([node_id])).nodes[0]! };
+    },
+    unretire: async (node_id: string) => {
+      await delay(undefined);
+      if (!retired.delete(node_id)) throw new ApiError(409, "conflict", "this node's gate is not retired");
+      return { ok: true, node: (await api.sshGuard.status([node_id])).nodes[0]! };
     },
     revealKnock: async (node_id: string, step_up_grant: string) => {
       await delay(undefined);

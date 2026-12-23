@@ -3,7 +3,7 @@
  * theme) against the in-memory API in ./fakeApi.ts.
  *
  *   pnpm exec vite --config vite.harness.ssh-guard.config.ts --port 5182
- *   open http://127.0.0.1:5182/dev/ssh-guard.html
+ *   open http://127.0.0.1:5182/dev/ssh-guard.html   (?theme=light|dark ?lang=en|zh-CN)
  *
  * The view is rendered in the same content measure the app layout gives it,
  * without the sidebar, so 1440 and 375 can be checked against a fixed,

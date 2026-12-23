@@ -130,6 +130,7 @@ export default {
         armReverted: "arm reverted on its own at {time}",
         armRevertedTitle: "The arm applied and nobody confirmed it within the window, so the node undid the change itself. The posture above is what sshd reports now.",
         armDidNotApply: "arm did not apply",
+        gateRetired: "gate retired by {who} on {time}",
         sshdNow: "SSHD now",
         password: "Password",
         knock: "Knock",
@@ -165,6 +166,21 @@ export default {
         reasonExpand: "Show the full reason",
         reasonCollapse: "Show one line",
         confirmReverted: "The window passed at {time} and the node reverted on its own. There is nothing left to confirm; arm it again.",
+      },
+      // A confirmed gate that was replaced or is not wanted any more. Bookkeeping, never a change on the node.
+      retire: {
+        action: "Retire the gate",
+        title: "Retire the gate on {name}?",
+        description: "This changes nothing on the machine: a gate that is still there stays. It only stops the alert that the gate is missing. Arming the node again ends it.",
+        note: "Why it is not needed any more",
+        notePlaceholder: "The provider's firewall limits SSH to the office since 20 December",
+        noteHint: "Shown on this page and kept in the audit log.",
+        noteLong: "Shorten the note. The server takes at most 500 bytes.",
+        confirm: "Retire",
+        done: "Gate on {name} retired. Nothing on the machine changed.",
+        unsupported: "This server cannot retire a gate yet. Update the server first; nothing was recorded.",
+        watchAgain: "Watch again",
+        watching: "The gate on {name} is watched again.",
       },
       knock: {
         column: "Knock",
@@ -275,6 +291,7 @@ export default {
         confirmed: "confirmed",
         armFailed: "arm failed",
         reverted: "reverted",
+        retired: "retired",
       },
       sheet: {
         titleOne: "Arm {name}",
@@ -294,6 +311,7 @@ export default {
         // plan installs no firewall, which is when the server's plan carries
         // durable: true and its apply skips the revert timer.
         durable: "The server reports a key path in on every node here and this plan installs no firewall, so the plan will carry durable: true. The sshd change stays on the node by itself and no confirm approval follows. The apply still checks the host for an authorized key first; if it finds none it arms the usual revert after all, the row says so, and that node then needs a confirm within {window}.",
+        knockCloudFirewall: "If the cloud provider has a firewall of its own, it must let the knock ports in as UDP.",
         firewallWindow: "This plan installs the knock firewall, which can lock you out, so it arms a revert. Confirm within {window} of the apply on each node, or the node undoes the firewall on its own.",
         hardening: "Hardening only, but the server has not attested a key path in on {count} of the {total} nodes here (no status row, or its sshd facts show none), so the arm keeps its revert timer. Confirm within {window} of the apply on each node, or the node undoes the hardening on its own. | Hardening only, but the server has not attested a key path in on {count} of the {total} nodes here (no status row, or their sshd facts show none), so the arm keeps its revert timer. Confirm within {window} of the apply on each node, or the node undoes the hardening on its own.",
         hardeningAll: "Hardening only, but the server has not attested a key path in on this node (no status row, or its sshd facts show none), so the arm keeps its revert timer. Confirm within {window} of the apply, or the node undoes the hardening on its own. | Hardening only, but the server has not attested a key path in on any of these {count} nodes (no status rows, or their sshd facts show none), so the arm keeps its revert timer. Confirm within {window} of the apply on each node, or the node undoes the hardening on its own.",
@@ -441,6 +459,7 @@ export default {
         confirmed: "Confirmed",
         armFailed: "Last arm did not go through",
         reverted: "Applied, then reverted on its own: the confirmation window closed with no confirm applied",
+        retired: "Given up on purpose",
       },
     },
     // Shared across the networking views (plan review dialog, etc.)
