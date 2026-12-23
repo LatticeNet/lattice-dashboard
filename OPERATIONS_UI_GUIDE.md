@@ -253,24 +253,77 @@ before the group is persisted.
 
 ## Fleet Map
 
-The map behaves like a small operations canvas, not a static image:
+The map shows where the machines are, what they provide and how they are
+linked. It is a picture for orientation, not a policy topology compiler, and
+no location on it is an identity, an authorization input or a firewall input.
 
-- pinch/`ctrl` wheel zooms around the cursor position
-- two-finger scroll pans the current viewport
-- click-drag pans the current viewport
-- `+`, `-`, and `reset` remain available for mouse-only operators
+### Space
 
-Region Rollup and Unlocated lists are constrained to internal scroll containers
-so a long region list does not stretch the main map card and leave a large empty
-column under the map. Marker hover cards use the transformed viewport
-coordinates, so tooltips stay attached to nodes while panning and zooming.
+The map takes the whole main region at every size and the page does not scroll.
+The world is never stretched: the smallest zoom covers the area, and on an area
+narrower than 2:1 a part of the world is a drag away. It repeats sideways
+without end. Each mark is drawn once, in the copy that is on screen.
 
-The Location Editor is collapsed by default. The compact strip shows the
-selected node, current coordinate summary, lookup IP, and source badge. `Use IP
-lookup` remains available without expanding the editor; the full latitude,
-longitude, country, region, city, provider, ASN, and AS organization fields are
-revealed only when the operator expands the editor. This keeps the map page
-focused on the canvas while preserving manual authoritative edits.
+The title, how fresh the node list is, the filters and the layers lie over the
+map. Regions, machines without a place, service totals, the legend and the list
+of cables are in one panel, which remembers whether it was closed (this browser
+only). On a phone it is a sheet from the bottom, closed at first. The map keeps
+its own view clear of whatever covers it. The full screen button hides the
+console around the map; Escape leaves it.
+
+### Moving
+
+- a drag pans, the wheel or a pinch zooms at the pointer, a double click zooms in (with Shift, out)
+- `+`, `-` and `0` zoom and fit the fleet; the arrow keys go from mark to mark and bring the next one into view
+- a region or a cable in the panel brings itself into view
+- until someone moves the map it follows the fleet, the filters and the panel; fitting it hands it back
+
+A finer coastline is loaded past 10 px per degree. The deepest zoom is 128 px
+per degree: a GeoIP location is a city's point, so more would show nothing true.
+
+### Marks
+
+A mark has the colour of its worst machine. A red circle counts the machines
+that are not reporting. The square badge counts services, as `1/7` on red when
+one of seven failed or keeps restarting. A click opens one machine, zooms into
+a group, or spreads machines on one spot around it. On a touch screen the first
+tap on a machine shows its card, and Open on the card opens the machine.
+
+The card names a machine's main services, broken ones first, each a link to its
+row on the node's Services tab. The numbers come from `GET /api/services`. A
+machine that never reported is said to have never reported, and a server without
+the route is said to be one; neither reads as zero.
+
+### Lines
+
+VPN lines between two marks are one line, thicker the more there are, with the
+machines and both directions on its card. Pointing at a line, or pointing at or
+focusing a mark, lights its lines and dims the rest. The legend counts the lines
+that are not drawn and says why. With Latency on, arcs from one source show the
+last hour's p50.
+
+A line is a straight connection between two points. It does not show the way
+the traffic takes.
+
+### Submarine cables
+
+A quiet layer for orientation, on from 768 px and off on a phone
+(`?cables=on|off` overrides both). The source is OpenStreetMap and incomplete;
+the panel says how much it holds. [docs/map-data.md](./docs/map-data.md) has the
+license and the gaps. The credit in the corner is required while the layer is
+on. The console does not know which cables any traffic uses, and no text may
+suggest that it does.
+
+### Address
+
+`mode=3d` (the globe), `owner`, `group`, `layer=latency`, `cables`, and
+`open=<node id>`.
+
+### Locations
+
+`NodeGeo` is operator-owned display metadata. A lookup can fill it and an
+operator can override it on the node's Settings tab, which each machine without
+a place links to.
 
 ## Services, incidents and leftovers
 
@@ -371,47 +424,6 @@ running until detach cleanup.
 
 This gives the convenience of tag-based bulk selection without converting every
 fleet tag into a persistent group automatically.
-
-## Fleet Map
-
-The Fleet Map is a geographic visibility tool. It is not a policy topology
-compiler.
-
-### Layout
-
-The map card and right-hand rollups are independent in height. The region and
-unlocated cards no longer stretch the map card, so the map does not accumulate a
-large blank area beneath the SVG.
-
-Top stat cards are intentionally compact:
-
-- coverage
-- online/offline
-- regions/countries
-- auto/manual location source split
-
-### Marker hover and zoom
-
-Map markers support hover and keyboard focus details:
-
-- node name/id
-- location label
-- online/offline
-- lookup IP
-- location source
-- coordinates
-
-The viewport is stateful (`scale`, `x`, and `y`). Pointer drag and two-finger
-scroll pan the canvas; pinch or `ctrl`/`cmd` wheel zooms around the cursor
-position instead of snapping back to the center. The map still uses bundled
-geometry and no external map tiles, so this remains lightweight and deterministic
-while behaving like an operations canvas.
-
-### Authoritative data
-
-`NodeGeo` is operator-owned display metadata. Auto lookup can fill it, and manual
-edits can override it. It must not be used as identity, authorization input, or
-firewall compilation input.
 
 ## Network Guard inputs dialog
 
