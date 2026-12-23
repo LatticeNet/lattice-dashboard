@@ -14,6 +14,7 @@ import type {
   NodeReachabilitySpec,
   PublishedRoute,
   ServiceReport,
+  CleanupReport,
   SpendSummaryResponse,
   WorkloadUnit,
 } from "./sovereignTypes";
@@ -1204,6 +1205,8 @@ export const api = {
     /** Without `system`, operating-system parts are left out and only counted. */
     list: (params?: { node_id?: string; system?: 1 }, opts?: RequestOptions) =>
       http.get<ServiceReport>("/api/services", params, opts),
+    /** What looks left over on the nodes the caller reads. 404 on a server from before design 35 S2. */
+    cleanup: (opts?: RequestOptions) => http.get<CleanupReport>("/api/cleanup", undefined, opts),
   },
 
   cloud: {

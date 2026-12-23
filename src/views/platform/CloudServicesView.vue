@@ -26,6 +26,7 @@ import ProofLine from "@/components/common/ProofLine.vue";
 import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
 import MetricStrip, { type Metric } from "@/components/common/MetricStrip.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import ServiceCleanup from "@/components/services/ServiceCleanup.vue";
 import ServiceRoster from "@/components/services/ServiceRoster.vue";
 import { useServiceReport } from "@/components/services/useServiceReport";
 import { Button } from "@/components/ui/button";
@@ -339,7 +340,10 @@ async function submitRoute() {
 
     <LayerTabs v-model="layer" :tabs="tabs" :label="$t('platform.cloud.tabsLabel')" />
 
-    <ServiceRoster v-if="layer === 'services'" :source="services" @registered="onServiceRegistered" />
+    <template v-if="layer === 'services'">
+      <ServiceRoster :source="services" @registered="onServiceRegistered" />
+      <ServiceCleanup />
+    </template>
 
     <section v-else-if="layer === 'workloads'" class="space-y-4">
       <form

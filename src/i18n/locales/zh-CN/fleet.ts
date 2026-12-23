@@ -163,6 +163,31 @@ export default {
         certificate: "没有看到这里有服务在用这张证书，而 Lattice 看不到所有用途。",
         dismiss: "关闭这条说明",
       },
+      cleanup: {
+        title: "可能的遗留物",
+        failed: "未读取到可能的遗留物：{reason}",
+        stale: "最近一次读取失败，这份列表可能已过期：{reason}",
+        kind: {
+          certificate: "已过期的证书",
+          container: "已退出的容器",
+          process: "不属于任何服务的进程",
+        },
+        note: {
+          certificate: "Lattice 看不到证书的所有用途。",
+        },
+        since: {
+          certificate: "{age}前过期",
+          container: "{age}前退出",
+          other: "已有 {age}",
+        },
+        detail: {
+          certificate: "已过期，未见使用",
+          container: "退出码 {code}，镜像 {image}",
+          containerBare: "退出码 {code}，镜像未知",
+          process: "监听 {ports}",
+          processMore: "监听 {ports}，另有 {n} 个",
+        },
+      },
       register: {
         action: "登记此服务",
         title: "登记 {name}？",

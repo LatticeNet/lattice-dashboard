@@ -11,6 +11,7 @@ import zhFleet from "../../../i18n/locales/zh-CN/fleet.ts";
 import zhPlatform from "../../../i18n/locales/zh-CN/platform.ts";
 import { INCIDENT_FILTERS, INCIDENT_KINDS, SNOOZE_MINUTES, type WindowDraftError, type WindowPhase } from "../incidentsModel.ts";
 import { ADVICE_CODES, ATTENTION_CLAIMS, CAPABILITIES } from "../attentionModel.ts";
+import { CLEANUP_KINDS } from "../../../components/services/serviceCleanupModel.ts";
 import { LOOP_STEP_ORDER } from "../loopHealthModel.ts";
 import { BARK_LEVELS, type RuleIncidentError } from "../../platform/notificationsModel.ts";
 import { SENT_OUTCOMES, type SentNoteKey, type SentState } from "../../platform/notifySentModel.ts";
@@ -36,6 +37,9 @@ const keys = [
   ...[...ADVICE_CODES, "unit_failedWith", "crash_loopCount"].map((advice) => `fleet.keepalive.advice.${advice}`),
   ...["join", "named", "more", "none", "unknown"].map((part) => `fleet.keepalive.affects.${part}`),
   ...[...CAPABILITIES.values()].map((capability) => `fleet.keepalive.capability.${capability}`),
+  ...CLEANUP_KINDS.map((kind) => `fleet.services.cleanup.kind.${kind}`),
+  ...["certificate", "container", "other"].map((kind) => `fleet.services.cleanup.since.${kind}`),
+  ...["certificate", "container", "containerBare", "process", "processMore"].map((detail) => `fleet.services.cleanup.detail.${detail}`),
   ...["missing", "certificate"].map((note) => `fleet.services.linked.${note}`),
   ...INCIDENT_FILTERS.map((filter) => `fleet.keepalive.filter.${filter}`),
   ...SNOOZE_MINUTES.map((minutes) => `fleet.keepalive.snooze.m${minutes}`),
@@ -67,8 +71,8 @@ test("no copy about certificates, leftovers or affects claims that something is 
     else if (node && typeof node === "object") Object.values(node).forEach(walk);
   };
   for (const messages of [en, zh]) {
-    for (const key of ["fleet.services.linked", "fleet.keepalive.affects", "fleet.keepalive.advice", "fleet.keepalive.claim"]) walk(lookup(messages, key));
+    for (const key of ["fleet.services.cleanup", "fleet.services.linked", "fleet.keepalive.affects", "fleet.keepalive.advice", "fleet.keepalive.claim"]) walk(lookup(messages, key));
   }
-  assert.ok(strings.length > 60, "the walk found the copy");
+  assert.ok(strings.length > 80, "the walk found the copy");
   assert.deepEqual(strings.filter((text) => /unused|not used|safe to|delete|remove|clean up|未使用|没有使用|没用|无用|可以删|删除|清理/i.test(text)), []);
 });

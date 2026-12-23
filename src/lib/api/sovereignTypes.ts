@@ -193,6 +193,22 @@ export interface ServiceReport {
   totals: ServiceTotals;
 }
 
+/** Something that looks left over on a node (GET /api/cleanup). Never a message. */
+export interface CleanupItem {
+  kind: "certificate" | "container" | "process" | (string & {});
+  node_id: string;
+  node_name: string;
+  id: string;
+  name: string;
+  /** When it expired or exited; left out for a process. */
+  since?: string;
+  detail: string;
+}
+
+export interface CleanupReport {
+  items: CleanupItem[];
+}
+
 export interface DiscoveredDNSCandidate {
   node_id: string;
   node_name: string;

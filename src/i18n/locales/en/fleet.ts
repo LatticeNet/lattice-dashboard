@@ -165,6 +165,31 @@ export default {
         certificate: "No service here was seen using this certificate, and Lattice cannot see every use.",
         dismiss: "Close this note",
       },
+      cleanup: {
+        title: "Possible leftovers",
+        failed: "Possible leftovers were not read: {reason}",
+        stale: "The last read failed, so this list may be out of date: {reason}",
+        kind: {
+          certificate: "Expired certificates",
+          container: "Exited containers",
+          process: "Processes outside any service",
+        },
+        note: {
+          certificate: "Lattice cannot see every use of a certificate.",
+        },
+        since: {
+          certificate: "expired {age} ago",
+          container: "exited {age} ago",
+          other: "since {age}",
+        },
+        detail: {
+          certificate: "Expired, no use seen",
+          container: "Exit code {code}, image {image}",
+          containerBare: "Exit code {code}, image not known",
+          process: "Listens on {ports}",
+          processMore: "Listens on {ports} and {n} more",
+        },
+      },
       register: {
         action: "Register this service",
         title: "Register {name}?",
