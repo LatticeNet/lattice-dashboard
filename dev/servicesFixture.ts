@@ -137,7 +137,7 @@ function servicesOf(machine: string): Draft[] {
         ? [
             // A one-shot unit that failed: no process, and nothing restarts it.
             known("certbot-renew.service", "Certbot renewal", "certbot", "web", { origin: "package", health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY), enabled: "static", exe: "certbot" }),
-            { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: ["tcp/0.0.0.0:8000", "udp/0.0.0.0:47123"], since: ago(96 * DAY), local_name: "0/python3" },
+            { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: SERVICE_SHAPE === "healthy" ? ["tcp/0.0.0.0:8000"] : ["tcp/0.0.0.0:8000", "udp/0.0.0.0:47123"], since: ago(96 * DAY), local_name: "0/python3" },
           ]
         : []),
       ...(n === 7 || n === 9 ? [known("knockd.service", "Port knocking", "knockd", "security", { health: "stopped", active: "inactive", sub: "dead", enabled: "disabled" })] : []),
