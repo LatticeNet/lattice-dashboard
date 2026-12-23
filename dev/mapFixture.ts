@@ -15,9 +15,10 @@
  *   pacific   the machines around the Pacific only, so the fit crosses it
  * `?services=` picks the services (servicesFixture.ts: prod, many, healthy,
  * never, empty) and `old` answers 404, as a server without GET /api/services.
- * `?links=606` draws that many links instead of 200, for the frame timer.
+ * `?topology=old` answers the topology read 404, so the lines come from the
+ * chains alone. `?links=606` draws that many links instead of 200, for the frame timer.
  */
-import type { GroupView, Node, NodeStatus, PathsResponse, PathView } from "@/lib/api/index";
+import type { GroupView, LineChainView, Node, NodeStatus, PathsResponse, PathView } from "@/lib/api/index";
 
 import { MACHINES } from "./servicesFixture";
 
@@ -118,9 +119,23 @@ export function mapEdges(): { from_node_id: string; to_node_id: string; line_cou
     const key = `${from.id}>${to.id}`;
     if (from === to || seen.has(key)) continue;
     seen.add(key);
-    out.push({ from_node_id: from.id, to_node_id: to.id, line_count: next(8) === 0 ? 4 + next(20) : 1 + next(2), kind: "vpn" });
+    out.push({ from_node_id: from.id, to_node_id: to.id, line_count: next(8) === 0 ? 4 + next(20) : 1 + next(2), kind: ["committed", "declared", "inferred"][out.length % 3]! });
   }
   return out;
+}
+export const TOPOLOGY_OLD = PARAMS.get("topology") === "old";
+
+/** A chain for every committed line, one of them failed and one drifted. */
+export function mapChains(): LineChainView[] {
+  return mapEdges()
+    .filter((edge) => edge.kind === "committed")
+    .flatMap((edge, index) =>
+      Array.from({ length: edge.line_count }, (_, line): LineChainView => {
+        const status = index === 1 && line === 0 ? "failed" : index === 4 && line === 0 ? "drifted" : "converged";
+        const id = `00000000-0000-4000-8000-${String(index * 100 + line).padStart(12, "0")}`;
+        return { source_line_uuid: id, source_node_id: edge.from_node_id, status, current: { target_node_id: edge.to_node_id, artifact_digest: "", status }, attempt: null };
+      }),
+    );
 }
 
 /** The last hour from one machine to every other: every band, a lossy path, a failing one and one nothing was heard from. */

@@ -94,7 +94,7 @@ import { lineChains } from "./topologyFixture";
 import { M2B, REPLANS, beaconShape, runsBeaconClient } from "./beaconShapes";
 import { appliedBeaconApproval, beaconReplansFor, beaconViewFor, planBeacon, rotateBeacon } from "./beaconFixture";
 import { FLEET_MESH_ID, GOLDEN, MIGRATED, PATHS_SHAPE, goldenMonitors, goldenNodes, goldenPaths, goldenPlan, goldenSeries, operatorChecks, pathsFor, resultsFor, saveSettings, seriesFor as pathSeriesFor, settingsFor } from "./pathsFixture";
-import { MAP_GROUPS, MAP_NODES, MAP_SHAPE, SERVICES_OLD, mapEdges, mapPaths } from "./mapFixture";
+import { MAP_GROUPS, MAP_NODES, MAP_SHAPE, SERVICES_OLD, TOPOLOGY_OLD, mapChains, mapEdges, mapPaths } from "./mapFixture";
 import { serviceReport } from "./servicesFixture";
 import { nodeHistory } from "./systemFixture";
 import { nodeNetworkFor } from "./nodeNetworkFixture";
@@ -1052,8 +1052,8 @@ export const api = {
   },
   // Monitoring's Topology reads the relay to exit routes (dev/topologyFixture.ts).
   proxy: {
-    lineChains: () => answer("chains", () => ({ chains: GOLDEN || MAP_SHAPE ? [] : lineChains() })),
-    topologyEdges: () => (MAP_SHAPE ? answer("edges", () => ({ edges: mapEdges() })) : missingRoute("/api/network/lines/topology")),
+    lineChains: () => answer("chains", () => ({ chains: GOLDEN ? [] : MAP_SHAPE ? mapChains() : lineChains() })),
+    topologyEdges: () => (MAP_SHAPE && !TOPOLOGY_OLD ? answer("edges", () => ({ edges: mapEdges() })) : missingRoute("/api/network/lines/topology")),
   },
   services: {
     list: (query: { node_id?: string; system?: 1 } = {}) =>
