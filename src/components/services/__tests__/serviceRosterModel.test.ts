@@ -30,6 +30,7 @@ import {
   summarizeCoverage,
   summarizePorts,
   systemCodec,
+  systemParts,
 } from "../serviceRosterModel.ts";
 
 let seq = 0;
@@ -87,7 +88,7 @@ test("a health the console does not know is counted and ranked as unknown, never
   assert.equal(rows[0], odd);
   assert.deepEqual(healthCounts(rows), { failed: 0, flapping: 0, unknown: 1, running: 1, stopped: 0 });
   assert.equal(serviceState(odd).health, "unknown");
-  assert.deepEqual(filterServices(rows, { text: "", health: "unknown", category: "" }), [odd]);
+  assert.deepEqual(filterServices(rows, { health: "unknown", category: "" }), [odd]);
 });
 
 test("sorting leaves the given rows alone", () => {
@@ -230,11 +231,25 @@ test("state counts are taken before the state filter, so the other states stay o
     svc({ title: "dns2", category: "dns" }),
     svc({ title: "web", category: "web" }),
   ];
-  const filter = { text: "", health: "failed" as const, category: "dns" };
+  const filter = { health: "failed" as const, category: "dns" };
   assert.deepEqual(healthCounts(narrowServices(rows, filter)), { failed: 1, flapping: 0, unknown: 0, running: 1, stopped: 0 });
   assert.deepEqual(filterServices(rows, filter).map((row) => row.title), ["dns"]);
   assert.equal(isFiltering(filter), true);
-  assert.equal(isFiltering({ text: "  ", health: "all", category: "" }), false);
+  assert.equal(isFiltering(NO_SERVICE_FILTER), false);
+});
+
+test("system parts: counted but left out, on their way, not delivered, or in the list", () => {
+  const totals = (system: number) => ({ services: 1, running: 1, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system });
+  const without = { services: [svc()], totals: totals(3) };
+  const withParts = { services: [svc(), svc({ system: true })], totals: totals(3) };
+  assert.equal(systemParts(undefined, true, true), "none");
+  assert.equal(systemParts({ ...without, totals: totals(0) }, false, false), "none");
+  assert.equal(systemParts(without, false, true), "hidden");
+  assert.equal(systemParts(without, true, true), "reading");
+  assert.equal(systemParts(without, true, false), "missing");
+  assert.equal(systemParts(withParts, true, false), "here");
+  // Turned off again: the last read still has them, the list does not.
+  assert.equal(systemParts(withParts, false, false), "hidden");
 });
 
 test("categories come with their counts, by name", () => {
@@ -425,13 +440,13 @@ test("a row opened by link is brought into view step by step, whatever hides it"
   const shown = svc({ name: "nginx.service" });
   const system = svc({ name: "cron.service", system: true });
   const totals = { services: 1, running: 2, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 1 };
-  const list = { report: { services: [shown], totals }, current: true, showSystem: false, filter: NO_SERVICE_FILTER };
+  const list = { report: { services: [shown], totals }, current: true, showSystem: false, keeps: () => true };
   const withSystem = { ...list, showSystem: true, report: { services: [shown, system], totals } };
 
   assert.equal(revealStep(shown.id, { ...list, report: undefined }), "wait");
   assert.equal(revealStep(shown.id, list), "mark");
-  assert.equal(revealStep(shown.id, { ...list, filter: { ...NO_SERVICE_FILTER, health: "failed" } }), "clearFilters");
-  assert.equal(revealStep(shown.id, { ...list, filter: { ...NO_SERVICE_FILTER, text: "postgres" } }), "clearFilters");
+  assert.equal(revealStep(shown.id, { ...list, keeps: (row) => filterServices([row], { ...NO_SERVICE_FILTER, health: "failed" }).length > 0 }), "clearFilters");
+  assert.equal(revealStep(shown.id, { ...list, keeps: (row) => matchesServiceText(row, "postgres") }), "clearFilters");
 
   // A system part is not in the read, only counted: ask for them, wait for the read that has them.
   assert.equal(revealStep(system.id, list), "showSystem");
@@ -443,7 +458,7 @@ test("a row opened by link is brought into view step by step, whatever hides it"
 
 test("a link to a row that is gone ends, and one to a certificate does not go through the system parts", () => {
   const totals = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 3 };
-  const list = { report: { services: [], totals }, current: true, showSystem: false, filter: NO_SERVICE_FILTER };
+  const list = { report: { services: [], totals }, current: true, showSystem: false, keeps: () => true };
   assert.equal(revealStep("service:n1/systemd/gone.service", { ...list, showSystem: true }), "missing");
   assert.equal(revealStep("service:n1/systemd/gone.service", { ...list, report: { services: [], totals: { ...totals, system: 0 } } }), "missing");
   assert.equal(revealStep("cert:n1/lineage/certbot/shop.example", list), "missing");

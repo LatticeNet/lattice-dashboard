@@ -24,6 +24,22 @@
  *   ?slow=4000              every services read takes that long
  *   ?attention=kinds|withheld|many|old|none   the incidents (attentionFixture.ts)
  *   ?cleanup=some|many|empty|fail|fail:later|missing   the leftovers under All services
+ *   ?fail=nodes | groups    the machines, or the group names, were not read
+ *
+ * The query field (services.q, spaces as + or %20), on either page:
+ *
+ *   ?services.q=name:nginx -node:edge sort:node    the operator's own question
+ *   ?services.q=tag:edge port:443,8080 -is:failed  a field of the node record; the last ten machines have none
+ *   ?services.q=port:26000                         inside the pool's range on relay-2
+ *   ?services.q=stte:failed                        an invalid query: the error, a suggestion, dimmed rows
+ *   ?services.q=node:edge kind:postgres            no match
+ *   ?services.q=node:edge&services.health=stopped&services.category=web   the query and the shortcuts leave nothing
+ *   ?services.q=is:system                          hidden system parts, with the action; &slow=4000 to see them on their way,
+ *                                                  &fail=services:later to see them not come
+ *   ?services.q=is:failed OR is:system             the same as a line above rows
+ *   ?services.q=postgres:16                        an old plain-text link, quoted on arrival
+ *   ?services=many&services.system=1               about 1,500 rows, to type over
+ *
  *   ?theme=light|dark  ?lang=en|zh-CN        (dev/servicesSetup.js)
  */
 import { ApiError } from "@/lib/api/client";
@@ -31,7 +47,7 @@ import type { CloudOverviewResponse, IncidentListQuery, ManagedDatabase, Princip
 
 import { changeIncident, listIncidents, readCleanup } from "./attentionFixture";
 import { api as fleetApi } from "./fleetFakeApi";
-import { MACHINES, markRegistered, serviceReport } from "./servicesFixture";
+import { MACHINES, machineFacts, markRegistered, serviceReport } from "./servicesFixture";
 
 export * from "@/lib/api/index";
 
@@ -44,6 +60,8 @@ const SLOW = Number(PARAMS.get("slow")) || 90;
 
 const allowlist = CONFINED > 0 ? MACHINES.slice(0, CONFINED).map((machine) => machine.id) : [];
 const names = new Map(MACHINES.map((machine) => [machine.id, machine.name]));
+/** Two groups by role, for `group:`. */
+const GROUP_NAMES = { grp_front: "front doors", grp_apps: "applications" } as const;
 
 function delay<T>(value: T, ms = 90): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value), ms));
@@ -66,7 +84,22 @@ export const api = {
     list: async () => {
       const answer = await fleetApi.nodes.list();
       const nodes = Array.isArray(answer) ? answer : answer.nodes;
-      return { nodes: nodes.map((node) => ({ ...node, name: names.get(node.id) ?? node.name, display_name: undefined })) };
+      return { nodes: nodes.map((node) => {
+        const name = names.get(node.id) ?? node.name;
+        const { tags, group, geo } = machineFacts(name);
+        return { ...node, name, display_name: undefined, tags, group_ids: group ? [group] : [], geo: { ...geo, source: "auto" as const } };
+      }) };
+    },
+  },
+  groups: {
+    ...fleetApi.groups,
+    list: async () => {
+      const answer = await fleetApi.groups.list();
+      const groups = Object.entries(GROUP_NAMES).map(([id, name]) => {
+        const members = MACHINES.filter((machine) => machineFacts(machine.name).group === id).map((machine) => machine.id);
+        return { ...answer.groups[0]!, id, name, slug: id, description: "", members, resolved_members: members };
+      });
+      return { ...answer, groups };
     },
   },
   incidents: {

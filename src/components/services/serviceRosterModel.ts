@@ -258,6 +258,11 @@ function listensOn(ports: readonly string[] | undefined, port: number): boolean 
 /* Filters                                                             */
 /* ------------------------------------------------------------------ */
 
+/** The names a search looks at. */
+export function serviceTexts(service: FleetService): string[] {
+  return [service.name, service.title, service.unit, service.exe, service.image].filter((text): text is string => !!text);
+}
+
 /**
  * Find a service by a part of its names or by a port, the way `q` does on
  * the server: ":7001" is only a port, "7001" can be either, and a port inside
@@ -273,23 +278,23 @@ export function matchesServiceText(service: FleetService, text: string): boolean
     if (listensOn(service.ports, port) || listensOn(service.udp_high, port)) return true;
   }
   if (onlyPort) return false;
-  return [service.name, service.title, service.unit, service.exe, service.image].some((field) => (field ?? "").toLowerCase().includes(needle));
+  return serviceTexts(service).some((text) => text.toLowerCase().includes(needle));
 }
 
 export type HealthFilter = ServiceHealth | "all";
 
+/** The controls beside the query (serviceQuery.ts): the state chips and the category. Both apply to what the query keeps. */
 export interface ServiceFilter {
-  text: string;
   health: HealthFilter;
   /** "" for every category. */
   category: string;
 }
 
-export const NO_SERVICE_FILTER: ServiceFilter = { text: "", health: "all", category: "" };
+export const NO_SERVICE_FILTER: ServiceFilter = { health: "all", category: "" };
 
-/** Text and category, without the state: what the state counts are counted over. */
-export function narrowServices(rows: readonly FleetService[], filter: Pick<ServiceFilter, "text" | "category">): FleetService[] {
-  return rows.filter((row) => (!filter.category || row.category === filter.category) && matchesServiceText(row, filter.text));
+/** The category, without the state: what the state counts are counted over. */
+export function narrowServices(rows: readonly FleetService[], filter: Pick<ServiceFilter, "category">): FleetService[] {
+  return filter.category ? rows.filter((row) => row.category === filter.category) : [...rows];
 }
 
 export function filterServices(rows: readonly FleetService[], filter: ServiceFilter): FleetService[] {
@@ -298,7 +303,23 @@ export function filterServices(rows: readonly FleetService[], filter: ServiceFil
 }
 
 export function isFiltering(filter: ServiceFilter): boolean {
-  return filter.text.trim() !== "" || filter.health !== "all" || filter.category !== "";
+  return filter.health !== "all" || filter.category !== "";
+}
+
+/**
+ * Where the system parts stand. The server leaves them out of the list unless
+ * asked and always counts them, so a list without them can say so: `hidden`,
+ * or asked for and not here yet (`reading`), or not here after the read
+ * (`missing`). `none` when the machines have none, `here` when they are in
+ * the list.
+ */
+export type SystemParts = "none" | "here" | "hidden" | "reading" | "missing";
+
+export function systemParts(report: Pick<ServiceReport, "services" | "totals"> | undefined, asked: boolean, reading: boolean): SystemParts {
+  if (!report?.totals.system) return "none";
+  if (!asked) return "hidden";
+  if (report.services.some((service) => service.system)) return "here";
+  return reading ? "reading" : "missing";
 }
 
 /** The categories present, by name, each with how many services it holds. */
@@ -579,14 +600,15 @@ export function revealStep(
     /** The report was read with the system switch as it stands now. */
     current: boolean;
     showSystem: boolean;
-    filter: ServiceFilter;
+    /** The query and the filters keep the row on screen. */
+    keeps: (row: FleetService) => boolean;
   },
 ): RevealStep {
   if (!list.report || !list.current) return "wait";
   const row = list.report.services.find((service) => service.id === id);
   if (!row) return id.startsWith("service:") && !list.showSystem && list.report.totals.system > 0 ? "showSystem" : "missing";
   if (row.system && !list.showSystem) return "showSystem";
-  return filterServices([row], list.filter).length > 0 ? "mark" : "clearFilters";
+  return list.keeps(row) ? "mark" : "clearFilters";
 }
 
 /* ------------------------------------------------------------------ */

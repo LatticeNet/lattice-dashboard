@@ -38,6 +38,22 @@ export interface ListQueryExample {
   note: string;
 }
 
+/**
+ * The parts of the help that name fields. The built-in ones are about nodes,
+ * so a page whose rows are something else gives its own: a sample that is an
+ * error on the page it is read on teaches the wrong thing.
+ */
+export interface ListQueryHelp {
+  /** Queries for the syntax table, by the key of the line they replace. */
+  samples?: Readonly<Record<string, string>>;
+  /** What a bare word finds, already translated. */
+  word?: string;
+  /** The sentence on OR and the space, already translated. */
+  precedence?: string;
+  /** The sentence on rows without a value, already translated. */
+  missing?: string;
+}
+
 const props = withDefaults(
   defineProps<{
     modelValue: string;
@@ -52,9 +68,11 @@ const props = withDefaults(
     storageKey: string;
     /** Queries worth showing in the help, for this page. */
     examples?: readonly ListQueryExample[];
+    /** This page's words where the help would speak of nodes. */
+    help?: ListQueryHelp;
     testid?: string;
   }>(),
-  { count: undefined, placeholder: undefined, examples: () => [], testid: "list-query" },
+  { count: undefined, placeholder: undefined, examples: () => [], help: () => ({}), testid: "list-query" },
 );
 
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
@@ -377,6 +395,14 @@ const SYNTAX: readonly { query: string; key: string }[] = [
   { query: '"two words"', key: "quote" },
 ];
 
+const syntax = computed(() =>
+  SYNTAX.map(({ query, key }) => ({
+    key,
+    query: props.help.samples?.[key] ?? query,
+    note: key === "word" && props.help.word ? props.help.word : t(`common.listQuery.help.syntax.${key}`),
+  })),
+);
+
 const helpFields = computed(() => fields.value.filter((field) => !field.flag));
 const helpFlags = computed(() => fields.value.filter((field) => field.flag).map((field) => field.key));
 
@@ -484,19 +510,20 @@ defineExpose({ focus: () => input.value?.focus() });
               </template>
 
               <p class="mt-3 text-xs font-medium text-muted-foreground">{{ t('common.listQuery.help.syntaxTitle') }}</p>
-              <dl class="mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-                <template v-for="row in SYNTAX" :key="row.key">
-                  <dt class="whitespace-pre font-mono text-foreground">{{ row.query }}</dt>
-                  <dd class="text-muted-foreground">{{ t(`common.listQuery.help.syntax.${row.key}`) }}</dd>
+              <!-- On a phone the explanation goes under its query: beside the longest one it had 65 px. -->
+              <dl class="mt-1 grid gap-x-3 text-xs max-sm:grid-cols-1 sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)] sm:gap-y-1">
+                <template v-for="row in syntax" :key="row.key">
+                  <dt class="whitespace-pre font-mono text-foreground max-sm:not-first:mt-1.5">{{ row.query }}</dt>
+                  <dd class="text-muted-foreground">{{ row.note }}</dd>
                 </template>
               </dl>
-              <p class="mt-2 text-xs text-muted-foreground">{{ t('common.listQuery.help.precedence') }}</p>
-              <p class="mt-1 text-xs text-muted-foreground">{{ t('common.listQuery.help.missing', { negated: '-cpu<50', plain: 'cpu>=50' }) }}</p>
+              <p class="mt-2 text-xs text-muted-foreground">{{ help.precedence ?? t('common.listQuery.help.precedence') }}</p>
+              <p class="mt-1 text-xs text-muted-foreground">{{ help.missing ?? t('common.listQuery.help.missing', { negated: '-cpu<50', plain: 'cpu>=50' }) }}</p>
 
               <p class="mt-3 text-xs font-medium text-muted-foreground">{{ t('common.listQuery.help.fields') }}</p>
-              <dl class="mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+              <dl class="mt-1 grid gap-x-3 text-xs max-sm:grid-cols-1 sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)] sm:gap-y-0.5">
                 <template v-for="field in helpFields" :key="field.key">
-                  <dt class="font-mono text-foreground">{{ fieldNames(field) }}</dt>
+                  <dt class="font-mono text-foreground max-sm:not-first:mt-1.5">{{ fieldNames(field) }}</dt>
                   <dd class="text-muted-foreground">{{ hintText({ hint: field.hint, type: field.type, kind: 'field' }) }}</dd>
                 </template>
               </dl>
