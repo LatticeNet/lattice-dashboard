@@ -4,10 +4,12 @@ import { test } from "node:test";
 import type { Incident, IncidentAffected } from "../../../lib/api/types.ts";
 import { TRANSIENT_VIEW_KEYS } from "../../../router/viewMemory.ts";
 import {
+  activeIncidentsQuery,
   affectsNames,
   attentionAdvice,
   attentionClaim,
   attentionTarget,
+  marksNotice,
   readAttention,
   serviceMarks,
   serviceRowTarget,
@@ -163,9 +165,21 @@ test("a row is marked while its incident is open, and by a certificate it uses",
     ["inc_5", "certificate", false],
   ]);
   assert.equal(marks.get("service:n1/systemd/db.service")![0]!.acknowledged, true);
-  assert.deepEqual(marks.get(NGINX)![0]!.to, { name: "monitoring", query: { view: "incidents", kind: "service.failed", q: "nginx.service on edge-1" } });
+  assert.deepEqual(marks.get(NGINX)![0]!.to, { name: "monitoring", query: { view: "incidents", incident: "inc_1" } });
+  assert.ok(TRANSIENT_VIEW_KEYS.has("incident"));
+});
 
-  const sync = "service:n1/systemd-user/1000/sync.service";
-  const [mark] = serviceMarks([incident({ subject: "1000/sync.service on edge-1", subject_id: sync })]).get(sync)!;
-  assert.equal(mark!.to.query.q, "sync.service on edge-1");
+test("two users' units of one name lead to their own incidents", () => {
+  const sync = (uid: number) => `service:n1/systemd-user/${uid}/sync.service`;
+  const marks = serviceMarks([1000, 1001].map((uid) => incident({ id: `inc_${uid}`, subject: `${uid}/sync.service on edge-1`, subject_id: sync(uid) })));
+  assert.deepEqual([1000, 1001].map((uid) => marks.get(sync(uid))![0]!.to.query.incident), ["inc_1000", "inc_1001"]);
+});
+
+test("the marks are read from every active incident, as many as the server returns", () => {
+  assert.deepEqual(activeIncidentsQuery("n1"), { state: "open,acknowledged", node_id: "n1", limit: 2000 });
+  assert.equal(activeIncidentsQuery().node_id, undefined);
+});
+
+test("a failed or old read of the incidents says so; one that is out or good says nothing", () => {
+  assert.deepEqual((["failed", "stale", "loading", "refreshing", "observed", "idle"] as const).map(marksNotice), ["failed", "stale", undefined, undefined, undefined, undefined]);
 });

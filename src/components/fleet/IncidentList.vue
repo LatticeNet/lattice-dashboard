@@ -31,6 +31,7 @@ import { incidentSeverity } from "@/lib/incidentSeverity";
 import { undoSlot } from "@/lib/actionHold";
 import {
   SNOOZE_MINUTES,
+  criticalNoticeOwed,
   incidentActions,
   incidentAge,
   incidentTone,
@@ -299,10 +300,10 @@ function adviceLine(incident: Incident, attention: Attention): string {
  * and moves every row below it.
  */
 function phoneLine(incident: Incident): string {
-  const line = phoneStateLine(incident);
-  if (incident.state !== "acknowledged") return line;
-  const by = t("fleet.keepalive.phone.acknowledgedBy", { who: incident.acked_by || "?", time: clock(Date.parse(incident.acked_at ?? "")) });
-  return line ? `${line} · ${by}` : by;
+  const parts = [phoneStateLine(incident)];
+  if (incident.state === "acknowledged") parts.push(t("fleet.keepalive.phone.acknowledgedBy", { who: incident.acked_by || "?", time: clock(Date.parse(incident.acked_at ?? "")) }));
+  if (criticalNoticeOwed(incident)) parts.push(t("fleet.keepalive.phone.criticalOwed"));
+  return parts.filter(Boolean).join(" · ");
 }
 
 function phoneStateLine(incident: Incident): string {

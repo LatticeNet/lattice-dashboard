@@ -416,6 +416,8 @@ export interface Incident {
   open_notified_at?: string;
   owed_open?: boolean;
   owed_recovery?: boolean;
+  /** The message that the incident became critical has not gone out (criticalNoticeOwed). */
+  owed_raise?: boolean;
   /** The last reason a message about it was held. */
   suppressed?: string;
   suppressed_at?: string;

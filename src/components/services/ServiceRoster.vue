@@ -30,12 +30,13 @@ import { api, type FleetService, type Incident, type ServiceHealth } from "@/lib
 import { useAsyncData } from "@/composables/useAsyncData";
 import { rowSelector } from "@/composables/routeOpenModel";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
+import { useProof } from "@/composables/useProof";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { formatAge, formatCount } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
-import { serviceMarks, type ServiceMark } from "@/views/fleet/attentionModel";
+import { activeIncidentsQuery, marksNotice, serviceMarks, type ServiceMark } from "@/views/fleet/attentionModel";
 
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -69,7 +70,6 @@ import {
   narrowServices,
   realName,
   registerRequest,
-  revealStep,
   serviceGroupSummary,
   serviceListParams,
   serviceRowCodec,
@@ -84,6 +84,7 @@ import {
   type PortSummary,
   type ServiceState,
 } from "./serviceRosterModel";
+import { useLinkedRow } from "./useLinkedRow";
 import { SERVICE_POLL_MS, useServiceReport, type ServiceReportSource } from "./useServiceReport";
 
 const props = defineProps<{
@@ -163,10 +164,18 @@ function categoryLabel(value: string): string {
 
 const canReadIncidents = auth.can("monitor:read");
 const incidents = useAsyncData<Incident[]>(
-  (signal) => api.incidents.list({ state: "open,acknowledged", node_id: props.nodeId }, { signal }).then((answer) => answer.incidents ?? []),
+  (signal) => api.incidents.list(activeIncidentsQuery(props.nodeId), { signal }).then((answer) => answer.incidents ?? []),
   { immediate: canReadIncidents, pollInterval: canReadIncidents ? SERVICE_POLL_MS : 0 },
 );
 const marks = computed(() => serviceMarks(incidents.data.value ?? []));
+const incidentsProof = useProof(incidents);
+/** The marks are an extra: a failed read costs one line and nothing else of the list. */
+const incidentsNotice = computed(() => {
+  const { state, error, observedAt } = incidentsProof.value;
+  const notice = marksNotice(state);
+  if (notice === "failed") return t("fleet.services.incident.failed", { reason: error ?? "" });
+  return notice === "stale" ? t("fleet.services.incident.stale", { age: formatAge(Date.now() - (observedAt ?? 0), locale.value) }) : "";
+});
 
 function markLabel(mark: ServiceMark): string {
   if (mark.about === "certificate") return t("fleet.services.incident.certificate");
@@ -179,12 +188,6 @@ const MARKED_MS = 6_000;
 const linkedRow = bindQueryParam(owned, params.row, serviceRowCodec);
 const table = shallowRef<{ revealRow: (key: string) => boolean } | null>(null);
 const markedRow = ref<string | null>(null);
-/** Why the row a link names is not here. */
-const linkNote = ref<"missing" | "certificate" | null>(null);
-/** Whether this link turned the system parts on, and whether the read that has them is still out. */
-let systemParts: "untouched" | "asked" | "read" = "untouched";
-let askedAt: number | undefined;
-let shownLink = "";
 let unmark: ReturnType<typeof setTimeout> | undefined;
 onScopeDispose(() => clearTimeout(unmark));
 
@@ -215,35 +218,7 @@ async function showLinkedRow(id: string): Promise<void> {
   unmark = setTimeout(endLink, MARKED_MS);
 }
 
-watch(
-  [linkedRow, report.data, showSystem, filter],
-  ([id]) => {
-    if (!id || id === shownLink) {
-      if (!id) {
-        shownLink = "";
-        systemParts = "untouched";
-      }
-      return;
-    }
-    if (systemParts === "asked" && report.lastUpdated.value !== askedAt) systemParts = "read";
-    const step = revealStep(id, { report: report.data.value, current: systemParts !== "asked", showSystem: showSystem.value, filter: filter.value });
-    if (step === "showSystem") {
-      systemParts = "asked";
-      askedAt = report.lastUpdated.value;
-      showSystem.value = true;
-    } else if (step === "clearFilters") clearFilters();
-    else if (step === "mark") {
-      shownLink = id;
-      linkNote.value = null;
-      void showLinkedRow(id);
-    } else if (step === "missing") {
-      shownLink = id;
-      linkNote.value = id.startsWith("cert:") ? "certificate" : "missing";
-      if (systemParts === "read") showSystem.value = false;
-    }
-  },
-  { immediate: true, flush: "post" },
-);
+const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, filter, clearFilters, show: (id) => void showLinkedRow(id) });
 
 /* ---------------------------------- cells --------------------------------- */
 
@@ -545,6 +520,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           </p>
         </div>
         <ServiceCoverageLine :coverage="coverage" :scope="fleet ? 'fleet' : 'node'" :confined="confined" :now="now" />
+        <p v-if="incidentsNotice" class="break-words text-xs text-muted-foreground" data-testid="service-incidents-notice">{{ incidentsNotice }}</p>
       </div>
 
       <!-- What the list shows. Every control is in the address. -->

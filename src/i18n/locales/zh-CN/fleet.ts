@@ -157,10 +157,12 @@ export default {
         acknowledged: "事件已确认",
         certificate: "证书事件",
         label: "{mark}：{name}",
+        failed: "未读取到未处理的事件，所以没有标出相关的行：{reason}",
+        stale: "事件最后一次读取在 {age}前，标记可能已过期。",
       },
       linked: {
         missing: "这个链接指向的服务已不在列表里。",
-        certificate: "没有看到这里有服务在用这张证书，而 Lattice 看不到所有用途。",
+        certificate: "证书在这份列表里没有对应的行，已知的使用情况写在它的事件里。",
         dismiss: "关闭这条说明",
       },
       cleanup: {
@@ -3535,6 +3537,11 @@ export default {
       notDurable: "当前服务端只在内存里保存事件：重启后事件和确认记录都会丢失。",
       pendingNote: "{n} 个待定：问题持续就会转为事件。 | {n} 个待定：问题持续就会转为事件。",
       showPending: "查看待定",
+      linked: {
+        one: "只显示这个链接指向的事件。",
+        gone: "这个链接指向的事件已不在列表里。",
+        all: "显示列表",
+      },
       arrivals: {
         critical: "{n} 个新的严重事件 | {n} 个新的严重事件",
         mixed: "{n} 个新事件，其中 {c} 个严重 | {n} 个新事件，其中 {c} 个严重",
@@ -3645,6 +3652,7 @@ export default {
         holdLifted: "暂不发送的原因已解除：下次检查时通知",
         owed: "通知排队中",
         unrouted: "未发送：没有启用的通知规则覆盖这类事件",
+        criticalOwed: "严重通知尚未发出",
         paged: "{time} 已通知",
         escalated: "{time} 已重发提醒",
         unacknowledged: "尚未确认",

@@ -59,6 +59,9 @@ const retired = new Map<string, SSHGuardRetirement>();
     const detail = state.details.get(node.id);
     if (detail) detail.foreign_tables = (detail.foreign_tables ?? []).filter((table) => table !== "inet lattice_knock");
   }
+  // Retired, and hardened again since: the later arm is the stage, the gate stays retired.
+  const rearmed = state.nodes.find((n) => n.rearmedHardeningOnly);
+  if (rearmed && !OLD_SERVER) retired.set(rearmed.id, { note: "Replaced by the tailnet.", by: "operator", at: fixtureIso(-5 * 86_400_000) });
 }
 
 function nodeByName(name: string) {
@@ -381,7 +384,7 @@ export const api = {
         const posture = derivePosture(detail?.sshd);
         const reverted = n.stage === "awaitingConfirm" && (n.revertInSec ?? 0) < 0;
         const stage =
-          retired.has(n.id) ? "retired"
+          retired.has(n.id) && !(Date.parse(arm?.created_at ?? "") > Date.parse(retired.get(n.id)!.at)) ? "retired"
             : n.stage === "confirmed" ? "confirmed"
             : n.stage === "armFailed" ? "arm_failed"
               : n.stage === "armPending" ? "arm_pending"

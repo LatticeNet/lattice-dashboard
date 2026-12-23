@@ -76,3 +76,7 @@ test("no copy about certificates, leftovers or affects claims that something is 
   assert.ok(strings.length > 80, "the walk found the copy");
   assert.deepEqual(strings.filter((text) => /unused|not used|safe to|delete|remove|clean up|未使用|没有使用|没用|无用|可以删|删除|清理/i.test(text)), []);
 });
+
+test("a certificate without a row is not said to be without a use", () => {
+  for (const messages of [en, zh]) assert.doesNotMatch(String(lookup(messages, "fleet.services.linked.certificate")), /seen|see every|没有看到|未见|看不到/);
+});

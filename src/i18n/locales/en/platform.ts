@@ -1645,6 +1645,7 @@ export default {
         escalateHint: "Once per incident, through this rule's channels, when nobody acknowledged it in time. The level applies to Bark channels.",
         escalateReach: "Re-sent from this rule: {list}.",
         escalateWarnings: "Never re-sent, because they are warnings: {list}.",
+        escalateRaised: "Opens as a warning and is re-sent only once it has become critical: {list}.",
         escalateNone: "This rule routes no critical incident ({list}), so nothing it sends is re-sent.",
         quiet: "Quiet hours",
         from: "From",
@@ -1652,6 +1653,7 @@ export default {
         zone: "Time zone",
         quietHint: "Holds this rule's messages until quiet hours end, then sends them. Critical ones still go out at once.",
         quietAtOnce: "Still sent at once from this rule: {list}.",
+        quietRaised: "Held while it is a warning, sent at once when it becomes critical: {list}.",
         quietOnlyWarnings: "Every incident this rule routes is a warning ({list}), so quiet hours hold all of them until {end}.",
         errors: {
           after: "Re-send after {min} to {max} minutes.",

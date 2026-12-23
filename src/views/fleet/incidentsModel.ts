@@ -120,6 +120,8 @@ export interface IncidentQuery {
   filter: IncidentFilter;
   kind: string;
   search: string;
+  /** One incident by its id, whatever the filters say: a link led to it. */
+  id?: string;
 }
 
 /**
@@ -149,6 +151,7 @@ export function visibleIncidents(
   held?: readonly string[] | null,
   pinned?: ReadonlySet<string> | null,
 ): Incident[] {
+  if (query.id) return incidents.filter((incident) => incident.id === query.id);
   const needle = query.search.trim().toLowerCase();
   const sorted = incidents
     .filter((incident) => pinned?.has(incident.id) || matchesFilter(incident, query.filter, now))
@@ -318,6 +321,16 @@ export function phoneState(incident: Incident, now: number): PhoneState {
     };
   }
   return { key: "owed" };
+}
+
+/**
+ * The incident became critical after its first message, and the message that
+ * says so has not gone out. What was sent until then was the warning, so
+ * phoneState alone would read as if the phone knew. An acknowledgement of the
+ * warning does not settle it.
+ */
+export function criticalNoticeOwed(incident: Pick<Incident, "state" | "owed_raise">): boolean {
+  return isActive(incident) && !!incident.owed_raise;
 }
 
 /** How long the problem has lasted (ms), from when its condition began. */

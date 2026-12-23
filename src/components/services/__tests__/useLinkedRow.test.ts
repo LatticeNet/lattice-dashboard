@@ -1,0 +1,137 @@
+/**
+ * A link to a row that a filter hides and that sits on the table's second
+ * page, driven through a real memory router. The table stands in as DataTable
+ * mirrors its page: a watcher that writes the page into the query the router
+ * has confirmed, and one that reads it back.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { computed, effectScope, ref, shallowRef, watch } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { bindQueryParam } from "../../../composables/useQueryParam.ts";
+import { ownRoute } from "../../../composables/useOwnedRoute.ts";
+import type { FleetService, ServiceReport } from "../../../lib/api/sovereignTypes.ts";
+import { pageOfIndex } from "../../common/tableGroupModel.ts";
+import { categoryCodec, filterServices, healthFilterCodec, serviceRowCodec, serviceSearchCodec, systemCodec } from "../serviceRosterModel.ts";
+import { useLinkedRow } from "../useLinkedRow.ts";
+
+const PAGE_SIZE = 100;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+const row = (n: number, over: Partial<FleetService> = {}) =>
+  ({ id: `service:n1/systemd/s${n}.service`, node_id: "n1", name: `s${n}.service`, title: `s${n}.service`, category: "other", health: "running", system: false, ports: [], ...over }) as FleetService;
+
+async function open(query: string, rows: FleetService[], options: { restoreFilter?: boolean; system?: number } = {}) {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/list", component: { render: () => null } }] });
+  await router.push(`/list?${query}`);
+  let navigations = 0;
+  router.beforeEach((to) => {
+    navigations += 1;
+    if (options.restoreFilter && to.query.health !== "stopped") return { path: "/list", query: { ...to.query, health: "stopped" }, replace: true };
+    return true;
+  });
+  const route = router.currentRoute;
+  const owned = ownRoute(() => route.value, router);
+  const report = { data: shallowRef<ServiceReport | undefined>(), lastUpdated: ref<number | undefined>() };
+  const shown: { id: string; page: number; visible: boolean }[] = [];
+  const page = ref(Number(route.value.query.page ?? 1));
+  const scope = effectScope();
+  const link = scope.run(() => {
+    const text = bindQueryParam(owned, "q", serviceSearchCodec);
+    const health = bindQueryParam(owned, "health", healthFilterCodec);
+    const category = bindQueryParam(owned, "category", categoryCodec);
+    const showSystem = bindQueryParam(owned, "system", systemCodec);
+    const filter = computed(() => ({ text: text.value, health: health.value, category: category.value }));
+    const visible = computed(() => filterServices(report.data.value?.services ?? [], filter.value));
+
+    watch(page, (value) => {
+      if (String(value) === (route.value.query.page ?? "1")) return;
+      router.replace({ query: { ...route.value.query, page: value === 1 ? undefined : String(value) } }).catch(() => {});
+    });
+    watch(
+      () => route.value.query,
+      (now) => (page.value = Number(now.page ?? 1)),
+    );
+    return useLinkedRow({
+      owned,
+      id: bindQueryParam(owned, "row", serviceRowCodec),
+      report,
+      showSystem,
+      filter,
+      clearFilters: () => {
+        text.value = "";
+        health.value = "all";
+        category.value = "";
+      },
+      show: (id) => {
+        page.value = pageOfIndex(visible.value.findIndex((service) => service.id === id), PAGE_SIZE);
+        shown.push({ id, page: page.value, visible: visible.value.some((service) => service.id === id) });
+      },
+    });
+  })!;
+  async function read(services: FleetService[], system = 0): Promise<void> {
+    report.lastUpdated.value = (report.lastUpdated.value ?? 0) + 1;
+    report.data.value = { services, coverage: [], totals: { services: services.length, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system } };
+    await settle();
+  }
+  await read(rows, options.system);
+  return { route, shown, page, link, read, navigations: () => navigations, stop: () => scope.stop() };
+}
+
+const ROWS = Array.from({ length: 150 }, (_, i) => row(i));
+const FAR = ROWS[120]!.id;
+
+test("a filtered link to a row on the second page removes the filter for good, turns the page and settles", async () => {
+  const list = await open(`row=${FAR}&health=stopped&q=nothing&category=dns`, ROWS);
+  assert.deepEqual(list.shown, [{ id: FAR, page: 2, visible: true }]);
+  assert.deepEqual({ ...list.route.value.query }, { row: FAR, page: "2" });
+  assert.equal(list.page.value, 2);
+
+  // Nothing is left that writes the address, and later polls do not show it again.
+  const after = list.navigations();
+  assert.ok(after <= 4, `${after} navigations`);
+  await list.read(ROWS);
+  await list.read([...ROWS]);
+  assert.equal(list.navigations(), after);
+  assert.equal(list.shown.length, 1);
+  list.stop();
+});
+
+test("an old page number in the address does not bring the filter back", async () => {
+  const list = await open(`row=${FAR}&health=stopped&page=3`, ROWS);
+  assert.deepEqual({ ...list.route.value.query }, { row: FAR, page: "2" });
+  assert.deepEqual(list.shown.map((entry) => entry.page), [2]);
+  list.stop();
+});
+
+test("a filter that something keeps putting back ends the link instead of looping", async () => {
+  const list = await open(`row=${FAR}&health=stopped`, ROWS, { restoreFilter: true });
+  const after = list.navigations();
+  assert.ok(after <= 6, `${after} navigations`);
+  await list.read([...ROWS]);
+  assert.equal(list.navigations(), after);
+  assert.deepEqual(list.shown, []);
+  list.stop();
+});
+
+test("a hidden system part waits for the read that has it; a certificate gets its own note", async () => {
+  const cron = row(500, { system: true });
+  const list = await open(`row=${cron.id}&health=stopped`, ROWS, { system: 1 });
+  assert.deepEqual([list.route.value.query.system, list.shown.length, list.link.note.value], ["1", 0, null]);
+  await list.read([...ROWS, cron], 1);
+  assert.deepEqual(list.shown, [{ id: cron.id, page: 2, visible: true }]);
+  assert.deepEqual({ ...list.route.value.query }, { row: cron.id, system: "1", page: "2" });
+  list.stop();
+
+  // Not even among the system parts: they are turned off again.
+  const gone = await open("row=service:n1/systemd/gone.service", ROWS, { system: 1 });
+  await gone.read([...ROWS, cron], 1);
+  assert.deepEqual([gone.link.note.value, gone.route.value.query.system], ["missing", undefined]);
+  gone.stop();
+
+  const certificate = await open("row=cert:n1/lineage/certbot/shop.example", ROWS);
+  assert.equal(certificate.link.note.value, "certificate");
+  certificate.stop();
+});

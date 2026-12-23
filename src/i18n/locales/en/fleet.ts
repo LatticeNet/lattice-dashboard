@@ -159,10 +159,12 @@ export default {
         acknowledged: "Acknowledged incident",
         certificate: "Certificate incident",
         label: "{mark}: {name}",
+        failed: "Open incidents were not read, so rows are not marked: {reason}",
+        stale: "Open incidents were last read {age} ago, so marks may be out of date.",
       },
       linked: {
         missing: "The service this link leads to is not in this list any more.",
-        certificate: "No service here was seen using this certificate, and Lattice cannot see every use.",
+        certificate: "A certificate has no row in this list. Its incident names what is known about its use.",
         dismiss: "Close this note",
       },
       cleanup: {
@@ -3577,6 +3579,11 @@ export default {
       notDurable: "This server keeps incidents in memory only: a restart forgets them and their acknowledgements.",
       pendingNote: "{n} pending: it becomes an incident if the problem lasts. | {n} pending: each becomes an incident if its problem lasts.",
       showPending: "Show pending",
+      linked: {
+        one: "Only the incident of this link is shown.",
+        gone: "The incident of this link is not in the list any more.",
+        all: "Show the list",
+      },
       // While rows are held in place, incidents that belong above them wait below; this says so.
       arrivals: {
         critical: "{n} new critical incident | {n} new critical incidents",
@@ -3691,6 +3698,7 @@ export default {
         holdLifted: "Hold lifted: notifies on the next check",
         owed: "Notification queued",
         unrouted: "Not sent: no enabled notification rule covers this kind",
+        criticalOwed: "critical notice not sent yet",
         paged: "Paged {time}",
         escalated: "reminder re-sent {time}",
         unacknowledged: "not acknowledged",

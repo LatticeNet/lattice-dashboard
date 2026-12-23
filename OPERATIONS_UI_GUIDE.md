@@ -277,7 +277,7 @@ focused on the canvas while preserving manual authoritative edits.
 An incident about a service, a certificate or a protection says what it affects
 and has one link. A service opens its row in the node's Services tab. A
 certificate opens a service that was seen using it; without one, the list says
-that none was seen. The SSH gate opens SSH Guard with only that node listed, and
+that a certificate has no row there. The SSH gate opens SSH Guard with only that node listed, and
 the inbound firewall opens the node's network tab. "What depends on it is not
 known" is not "nothing depends on it": only the server says the second. An
 account that may not read the node's services sees that something is wrong, and

@@ -19,6 +19,7 @@ import type {
   Node,
   SSHGuardKnockStateResponse,
   SSHGuardNodeStatus,
+  SSHGuardRetirement,
 } from "@/lib/api";
 
 // Through the alias, not "./": the node test runner resolves only `@/`, and this
@@ -87,11 +88,22 @@ export function gateRetired(state: NodeGuardState, now: number): boolean {
  * superseded later. Hardening alone installs no gate. A server without status
  * rows says nothing, and then nothing is offered.
  */
-export function canRetireGate(status: Pick<SSHGuardNodeStatus, "stage" | "knock" | "last_arm"> | undefined): boolean {
-  if (!status || status.stage === "retired") return false;
+export function canRetireGate(status: Pick<SSHGuardNodeStatus, "stage" | "retired" | "knock" | "last_arm"> | undefined): boolean {
+  if (!status || status.retired || status.stage === "retired") return false;
   const { knowledge, confirmed } = status.knock;
   if (knowledge === "installed_superseded" || (knowledge === "installed" && confirmed === true)) return true;
   return status.stage === "confirmed" && status.last_arm?.gates_firewall === true;
+}
+
+/**
+ * What the row menu offers for the gate. The retirement the server reports
+ * decides and not the stage: a later arm that only hardened sshd, or one still
+ * on its way, is the row's stage while the gate stays given up, and the server
+ * refuses to retire it twice.
+ */
+export function gateAction(status: Parameters<typeof canRetireGate>[0]): "watch" | "retire" | undefined {
+  if (status?.retired) return "watch";
+  return canRetireGate(status) ? "retire" : undefined;
 }
 
 /** The server counts the note in bytes. */
@@ -641,15 +653,14 @@ export function postureTone(posture: SshPosture): PostureTone {
  * `live` covers every stage where something is still in motion (an arm or
  * confirm awaiting approval, a revert timer running) and keeps the stage
  * word so the operator's next move is still on the row; `done` is a
- * confirmed arm; `none` is a node nothing was ever planned for.
+ * confirmed arm; `none` is a node nothing was ever planned for, or whose gate
+ * was given up since.
  */
 export type ArmHistory =
   | { kind: "none" }
   | { kind: "done" }
   /** A durable hardening-only arm applied: permanent, nothing to confirm. */
   | { kind: "hardened" }
-  /** The gate was given up on purpose; Lattice no longer reports it missing. */
-  | { kind: "retired"; note: string; by: string; at: string }
   | { kind: "live"; stage: Exclude<GuardStage, "idle" | "confirmed" | "armFailed"> }
   /** The window closed with no confirm; the box undid the arm at `at`. */
   | { kind: "reverted"; at: number }
@@ -664,8 +675,7 @@ export type ArmHistory =
 
 export function armHistory(state: NodeGuardState, now: number): ArmHistory {
   const stage = boardStage(state, now);
-  if (stage === "retired") return { kind: "retired", ...state.retired! };
-  if (stage === "idle") return { kind: "none" };
+  if (stage === "retired" || stage === "idle") return { kind: "none" };
   if (stage === "confirmed") return state.durable ? { kind: "hardened" } : { kind: "done" };
   if (stage === "reverted") return { kind: "reverted", at: revertDeadline(state)!.at };
   if (stage !== "armFailed") return { kind: "live", stage };
@@ -676,6 +686,11 @@ export function armHistory(state: NodeGuardState, now: number): ArmHistory {
   const failure = armFailureText(state);
   if (failure) return { kind: "failed", line: failure.line, full: failure.full };
   return { kind: "failedNoReason" };
+}
+
+/** The lines under the badge: the retirement while the server reports one, and what became of the last arm when that is news beside it. */
+export function rowHistory(state: NodeGuardState, now: number): { retired?: SSHGuardRetirement; arm: ArmHistory } {
+  return { retired: state.retired, arm: armHistory(state, now) };
 }
 
 // ── the reveal affordance ───────────────────────────────────────────────────

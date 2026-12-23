@@ -76,15 +76,26 @@ const auth = useAuthStore();
 const canAdmin = computed(() => auth.can("monitor:admin"));
 const confined = computed(() => (auth.principal?.server_allowlist ?? []).some((id) => id !== "*") && !(auth.principal?.server_allowlist ?? []).includes("*"));
 
+/** One incident a link led to. Choosing a filter goes back to the list. */
+const linkedIncident = bindQueryParam<string>(props.owned, "incident", {
+  parse: (raw) => (typeof raw === "string" ? raw : ""),
+  format: (value) => value || undefined,
+});
+const alongside = (query: Record<string, unknown>): void => {
+  delete query.incident;
+};
 const filter = bindQueryParam<IncidentFilter>(props.owned, "state", {
+  alongside,
   parse: (raw) => parseIncidentFilter(raw),
   format: (value) => (value === "active" ? undefined : value),
 });
 const kind = bindQueryParam<string>(props.owned, "kind", {
+  alongside,
   parse: (raw) => (typeof raw === "string" ? raw : ""),
   format: (value) => value || undefined,
 });
 const search = bindQueryParam<string>(props.owned, "q", {
+  alongside,
   parse: (raw) => (typeof raw === "string" ? raw : ""),
   format: (value) => value || undefined,
 });
@@ -103,7 +114,7 @@ const root = ref<HTMLElement | null>(null);
 // an ended banner line that went on its own clock would move the list under
 // a resting pointer as surely as a row leaving it.
 const actions = useIncidentActions(() => emit("refresh"), { zone: () => root.value, rows: () => incidents.value });
-const rows = computed(() => visibleIncidents(incidents.value, { filter: filter.value, kind: kind.value, search: search.value }, props.now, actions.held.value, actions.pinned.value));
+const rows = computed(() => visibleIncidents(incidents.value, { filter: filter.value, kind: kind.value, search: search.value, id: linkedIncident.value }, props.now, actions.held.value, actions.pinned.value));
 
 // The hold has no end while the pointer rests on the layer, so it never
 // hides what arrives meanwhile: rows held below their place are named above
@@ -137,7 +148,7 @@ function onListKey(event: KeyboardEvent): void {
 }
 
 // A changed filter or search is a new view: rows held for the old one go.
-watch([filter, kind, search], () => actions.release());
+watch([filter, kind, search, linkedIncident], () => actions.release());
 
 // When the last row leaves the list (its hold ended under Open, or End
 // snooze under Snoozed), the list goes with the focus it had: the line that
@@ -467,6 +478,10 @@ function coverageText(window: MaintenanceWindow): string {
         </div>
         <p v-else-if="!response && loading" class="px-4 py-6 text-sm text-muted-foreground">{{ $t('fleet.keepalive.reading') }}</p>
         <template v-else>
+          <p v-if="linkedIncident" class="flex flex-wrap items-center gap-x-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground" data-testid="incidents-linked">
+            <span>{{ rows.length ? $t('fleet.keepalive.linked.one') : $t('fleet.keepalive.linked.gone') }}</span>
+            <Button variant="link" size="sm" type="button" class="h-auto px-0 py-1 text-xs pointer-coarse:min-h-11" @click="linkedIncident = ''">{{ $t('fleet.keepalive.linked.all') }}</Button>
+          </p>
           <IncidentList
             v-if="rows.length"
             :incidents="rows"
@@ -485,12 +500,12 @@ function coverageText(window: MaintenanceWindow): string {
             @snooze="actions.snooze"
             @focused="actions.focusDone"
           />
-          <div v-else tabindex="-1" class="space-y-1 px-4 py-6 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" data-incidents-empty>
+          <div v-else-if="!linkedIncident" tabindex="-1" class="space-y-1 px-4 py-6 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" data-incidents-empty>
             <p class="text-sm">{{ filter === 'active' && !kind && !search ? $t('fleet.keepalive.empty.active') : $t('fleet.keepalive.empty.filtered') }}</p>
             <p v-if="filter === 'active'" class="text-xs text-muted-foreground">{{ degraded ? $t('fleet.keepalive.empty.explainDegraded') : $t('fleet.keepalive.empty.explain') }}</p>
           </div>
           <!-- Pending conditions are not incidents yet, so Active leaves them out; say how many and offer them. -->
-          <p v-if="response && filter === 'active' && counts.pending > 0" class="flex flex-wrap items-center gap-x-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground" data-testid="incidents-pending-note">
+          <p v-if="response && filter === 'active' && !linkedIncident && counts.pending > 0" class="flex flex-wrap items-center gap-x-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground" data-testid="incidents-pending-note">
             <span>{{ $t('fleet.keepalive.pendingNote', { n: counts.pending }, counts.pending) }}</span>
             <Button variant="link" size="sm" type="button" class="h-auto px-0 py-1 text-xs pointer-coarse:min-h-11" @click="filter = 'pending'">{{ $t('fleet.keepalive.showPending') }}</Button>
           </p>

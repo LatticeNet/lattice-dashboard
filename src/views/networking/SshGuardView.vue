@@ -110,16 +110,15 @@ import {
   COVERAGE_FILTERS,
   POSTURE_FILTERS,
   armCommitment,
-  armHistory,
   batchRefusal,
   boardStage,
-  canRetireGate,
   controlPlaneNodeIds,
   coverageBucket,
   coverageCounts,
   filterByCoverage,
   filterByPosture,
   foldReality,
+  gateAction,
   formatAge,
   formatCountdown,
   isCoverageFilter,
@@ -137,6 +136,7 @@ import {
   realityDetailsToFetch,
   revealAffordance,
   revertingNodes,
+  rowHistory,
   sshPosture,
   summarizeBatch,
   timerRunning,
@@ -907,16 +907,17 @@ async function watchGateAgain(nodeId: string): Promise<void> {
 
 function rowMenu(state: NodeGuardState): RowMenuItem[] {
   if (!canAdmin.value) return [];
-  if (stageOf(state) === "retired") {
+  const action = gateAction(statusById.value.get(state.nodeId));
+  if (action === "watch") {
     return [{ key: "watch", label: t("networking.sshGuard.retire.watchAgain"), icon: Eye, disabled: unretiring.value !== "", run: () => void watchGateAgain(state.nodeId) }];
   }
-  if (!canRetireGate(statusById.value.get(state.nodeId))) return [];
+  if (action !== "retire") return [];
   return [{ key: "retire", label: t("networking.sshGuard.retire.action"), icon: Archive, run: () => (retireTarget.value = { id: state.nodeId, name: state.name || state.nodeId }) }];
 }
 
 /** The history line under the badge, in words; the reason toggle prints a failure's text itself. */
 function historyOf(state: NodeGuardState) {
-  return armHistory(state, now.value);
+  return rowHistory(state, now.value).arm;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1688,9 +1689,9 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                      move stays on the row; a reverted, refused, retired or
                      failed arm is stated as a fact with its moment, never as
                      a colour. -->
-                <template v-if="historyOf(state).kind === 'retired'">
+                <template v-if="state.retired">
                   <p class="mt-1 text-[11px] text-muted-foreground" :title="$t('networking.sshGuard.stage.retired')" data-history="retired">
-                    {{ $t('networking.sshGuard.table.gateRetired', { who: state.retired!.by, time: formatDateTime(state.retired!.at) }) }}
+                    {{ $t('networking.sshGuard.table.gateRetired', { who: state.retired.by, time: formatDateTime(state.retired.at) }) }}
                   </p>
                   <button
                     type="button"
@@ -1699,10 +1700,10 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                     :aria-expanded="expandedReasons.has(`row:${state.nodeId}`)"
                     :title="expandedReasons.has(`row:${state.nodeId}`) ? $t('networking.sshGuard.table.reasonCollapse') : $t('networking.sshGuard.table.reasonExpand')"
                     @click="toggleReason(`row:${state.nodeId}`)"
-                  >{{ state.retired!.note }}</button>
+                  >{{ state.retired.note }}</button>
                 </template>
                 <p
-                  v-else-if="historyOf(state).kind === 'done'"
+                  v-if="historyOf(state).kind === 'done'"
                   class="mt-1 text-[11px] text-muted-foreground max-sm:truncate"
                   :title="$t('networking.sshGuard.stage.confirmed')"
                   data-history="done"

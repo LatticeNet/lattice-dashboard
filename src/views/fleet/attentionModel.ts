@@ -17,7 +17,8 @@
  *
  * Kept free of Vue so `node --test` covers it directly.
  */
-import type { Incident, IncidentAffected } from "@/lib/api/types";
+import type { Incident, IncidentAffected, IncidentListQuery } from "@/lib/api/types";
+import type { ProofState } from "@/components/common/proofModel";
 import { FAILURE_RESULTS, serviceListParams, type FailureReason, type FailureResult } from "@/components/services/serviceRosterModel";
 import { isActive } from "@/views/fleet/incidentsModel";
 
@@ -228,8 +229,9 @@ export function serviceRowTarget(nodeId: string, id: string): AttentionTarget {
 
 /**
  * The incident's one link. A certificate has no row of its own, so it opens
- * the service that was seen using it; without one the list says that it saw
- * none. The SSH gate opens SSH Guard with only its node listed. SSH Guard does
+ * the service that was seen using it. Without one, or when the server's list
+ * of names was too long to hold it, the list says that a certificate has no
+ * row there. The SSH gate opens SSH Guard with only its node listed. SSH Guard does
  * not know the inbound firewall, so that one opens the node's network tab.
  */
 export function attentionTarget(attention: Attention, nodeId: string | undefined): AttentionTarget | undefined {
@@ -266,19 +268,26 @@ export function serviceMarks(incidents: readonly Incident[]): Map<string, Servic
     const attention = isActive(incident) ? readAttention(incident) : undefined;
     if (!attention || attention.kind === "control") continue;
     const about = attention.kind;
-    const mark: ServiceMark = { incidentId: incident.id, about, acknowledged: incident.state === "acknowledged", to: incidentTarget(incident, attention) };
+    const mark: ServiceMark = { incidentId: incident.id, about, acknowledged: incident.state === "acknowledged", to: incidentTarget(incident) };
     for (const id of about === "service" ? [attention.id] : servicesUsing(attention)) marks.set(id, [...(marks.get(id) ?? []), mark]);
   }
   return marks;
 }
 
-/**
- * Monitoring's incident list narrowed to one incident: its kind and its
- * subject name it. The search matches any part of the subject, so the uid in
- * front of a user's service stays out of the search box.
- */
-function incidentTarget(incident: Incident, attention: Attention): AttentionTarget {
-  const subject = incident.subject || incident.node_name || "";
-  const q = attention.uid === undefined ? subject : subject.replace(`${attention.uid}/`, "");
-  return { name: "monitoring", query: { view: "incidents", kind: incident.kind, q } };
+/** Monitoring's incident list with this one incident in it. A name would match the same unit of another user. */
+function incidentTarget(incident: Incident): AttentionTarget {
+  return { name: "monitoring", query: { view: "incidents", incident: incident.id } };
+}
+
+/** The most incidents the server returns; it refuses a larger limit, and without one it stops at 500. */
+const INCIDENT_LIST_MAX = 2000;
+
+/** The read behind the marks: every active incident, of one node or of all. */
+export function activeIncidentsQuery(nodeId?: string): IncidentListQuery {
+  return { state: "open,acknowledged", node_id: nodeId, limit: INCIDENT_LIST_MAX };
+}
+
+/** What to say about the marks: that there are none because the read failed, or that they are old. */
+export function marksNotice(state: ProofState): "failed" | "stale" | undefined {
+  return state === "failed" || state === "stale" ? state : undefined;
 }

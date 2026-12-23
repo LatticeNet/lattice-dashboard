@@ -216,7 +216,7 @@ function servicesOf(machine: string): Draft[] {
   return [
     ...base,
     known("tailscaled.service", "Tailscale", "tailscale", "network", { origin: "package", ports: ["udp/0.0.0.0:41641"], since: ago(14 * DAY) }),
-    ...(machine === "home-nas" ? [{ name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1000/syncthing.service", ports: ["tcp/192.168.1.20:8384", "tcp/0.0.0.0:22000"], since: ago(14 * DAY) } as Draft] : []),
+    ...(machine === "home-nas" ? [{ name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1000/syncthing.service", ports: ["tcp/192.168.1.20:8384", "tcp/0.0.0.0:22000"], since: ago(14 * DAY) } as Draft, { name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1001/syncthing.service", since: ago(14 * DAY) } as Draft] : []),
     ...(machine === "office-gw" ? [known("AdGuardHome.service", "AdGuard Home", "adguardhome", "dns", { ports: ["udp/192.168.8.1:53", "tcp/192.168.8.1:53", "tcp/192.168.8.1:3000"], since: ago(14 * DAY) })] : []),
   ];
 }

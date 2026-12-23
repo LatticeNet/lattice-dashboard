@@ -6,8 +6,10 @@ import {
   ESCALATING_KINDS,
   HELD_KINDS,
   INCIDENT_KINDS,
+  RAISED_KINDS,
   eventSeverity,
   incidentSeverity,
+  reachEscalates,
   ruleIncidentReach,
   ruleRoutes,
 } from "../incidentSeverity.ts";
@@ -30,14 +32,15 @@ test("the table mirrors the server's incident kinds", () => {
     "cert.renewal_failing",
   ]);
   assert.deepEqual(ESCALATING_KINDS, ["node.offline", "service.down", "control.lost"]);
-  assert.deepEqual(HELD_KINDS, ["monitor.down", "agent.stalled", "path.degraded", "service.failed", "service.crash_loop", "cert.renewal_failing"]);
+  assert.deepEqual(HELD_KINDS, ["monitor.down", "agent.stalled", "path.degraded", "service.failed", "service.crash_loop"]);
+  assert.deepEqual(RAISED_KINDS, ["cert.renewal_failing"]);
 });
 
 test("path.degraded is a warning quiet hours hold; its recovery takes its severity; nothing reaches a fallback (D13)", () => {
   assert.equal(eventSeverity("path.degraded"), "warning");
   assert.equal(eventSeverity("path.recovered"), "warning");
   assert.equal(CRITICAL_ALERT_EVENTS.includes("path.degraded"), false);
-  assert.deepEqual(ruleIncidentReach(["path.degraded", "path.recovered"]), { critical: [], warning: ["path.degraded"] });
+  assert.deepEqual(ruleIncidentReach(["path.degraded", "path.recovered"]), { critical: [], raised: [], warning: ["path.degraded"] });
 });
 
 test("a recovery takes its incident's severity, and other events are warnings", () => {
@@ -63,17 +66,17 @@ test("rule routing matches the server: empty and * route everything", () => {
 });
 
 test("a rule's reach splits what it re-sends from what quiet hours hold", () => {
-  assert.deepEqual(ruleIncidentReach(["monitor.down", "node.offline", "inventory.renewal"]), { critical: ["node.offline"], warning: ["monitor.down"] });
-  assert.deepEqual(ruleIncidentReach(["monitor.down", "monitor.recovered"]), { critical: [], warning: ["monitor.down"] });
-  assert.deepEqual(ruleIncidentReach(["*"]), { critical: ESCALATING_KINDS, warning: HELD_KINDS });
-  assert.deepEqual(ruleIncidentReach(["ssh.login"]), { critical: [], warning: [] });
+  assert.deepEqual(ruleIncidentReach(["monitor.down", "node.offline", "inventory.renewal"]), { critical: ["node.offline"], raised: [], warning: ["monitor.down"] });
+  assert.deepEqual(ruleIncidentReach(["monitor.down", "monitor.recovered"]), { critical: [], raised: [], warning: ["monitor.down"] });
+  assert.deepEqual(ruleIncidentReach(["*"]), { critical: ESCALATING_KINDS, raised: RAISED_KINDS, warning: HELD_KINDS });
+  assert.deepEqual(ruleIncidentReach(["ssh.login"]), { critical: [], raised: [], warning: [] });
 });
 
 test("a server that opens fewer kinds is promised no message for the others", () => {
   const older = new Set(["node.offline", "service.down", "monitor.down", "agent.stalled", "path.degraded"]);
   assert.deepEqual(
     ruleIncidentReach(["*"], (kind) => older.has(kind)),
-    { critical: ["node.offline", "service.down"], warning: ["monitor.down", "agent.stalled", "path.degraded"] },
+    { critical: ["node.offline", "service.down"], raised: [], warning: ["monitor.down", "agent.stalled", "path.degraded"] },
   );
 });
 
@@ -83,4 +86,14 @@ test("an incident's severity is its record's, else its kind's", () => {
   assert.equal(incidentSeverity({ kind: "agent.stalled", severity: "info" }), "warning");
   // A certificate in use, close to its end, on a kind that opens as a warning.
   assert.equal(incidentSeverity({ kind: "cert.renewal_failing", severity: "critical" }), "critical");
+});
+
+// incidents.go: a certificate in use turns critical five days before it
+// expires. That message ignores quiet hours, and it is re-sent.
+test("a rule for certificates can re-send, and is not promised that quiet hours hold everything", () => {
+  const certificates = ruleIncidentReach(["cert.renewal_failing"]);
+  assert.deepEqual(certificates, { critical: [], raised: ["cert.renewal_failing"], warning: [] });
+  assert.equal(reachEscalates(certificates), true);
+  assert.equal(reachEscalates(ruleIncidentReach(["node.offline"])), true);
+  assert.equal(reachEscalates(ruleIncidentReach(["service.failed", "monitor.down"])), false);
 });

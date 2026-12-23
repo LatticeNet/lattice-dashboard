@@ -1518,6 +1518,7 @@ export default {
         escalateHint: "每个事件只重发一次，走这条规则的渠道，前提是到时仍没人确认。级别只对 Bark 渠道生效。",
         escalateReach: "这条规则会重发：{list}。",
         escalateWarnings: "属于警告，不会重发：{list}。",
+        escalateRaised: "先按警告发出，变为严重后才会重发：{list}。",
         escalateNone: "这条规则不发送任何严重事件（{list}），所以没有可重发的消息。",
         quiet: "免打扰时段",
         from: "从",
@@ -1525,6 +1526,7 @@ export default {
         zone: "时区",
         quietHint: "这条规则的消息会留到免打扰时段结束后再发出，严重消息仍会立即发出。",
         quietAtOnce: "这条规则中仍会立即发出：{list}。",
+        quietRaised: "属于警告时留到时段结束再发，变为严重时立即发出：{list}。",
         quietOnlyWarnings: "这条规则发送的事件都属于警告（{list}），免打扰时段内全部留到 {end} 再发。",
         errors: {
           after: "重发等待时间为 {min} 到 {max} 分钟。",

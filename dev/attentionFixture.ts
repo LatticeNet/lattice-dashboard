@@ -17,6 +17,9 @@
  *
  * `?cleanup=` picks the leftovers: some (default), many, empty, fail (502),
  * fail:later (the first read lands), missing (404).
+ *
+ * `?fail=incidents` fails every incident read, `?fail=incidents:later` all but
+ * the first.
  */
 import { ApiError } from "@/lib/api/client";
 import type { CleanupItem, CleanupReport, Incident, IncidentAffected, IncidentListQuery, IncidentListResponse } from "@/lib/api/index";
@@ -115,6 +118,8 @@ function kinds(): Incident[] {
     service("service.crash_loop", "batch-1", "worker.service", 9 * DAY, { restarts: 140000, result: "exit-code" }),
     service("service.failed", "app-2", "legacy-importer", 26 * HOUR, { result: "exit status 137", affects: { status: "none", items: [] }, state: "acknowledged", acked_by: "operator", acked_at: ago(25 * HOUR) }, "container"),
     service("service.failed", "home-nas", "1000/syncthing.service", 41 * MINUTE, { result: "exit-code" }, "systemd-user"),
+    // The same unit of another user: each mark leads to its own incident.
+    service("service.failed", "home-nas", "1001/syncthing.service", 40 * MINUTE, { result: "exit-code" }, "systemd-user"),
     service("service.failed", "build-1", RUNNER, 14 * MINUTE, {
       result: "",
       owed_open: true,
@@ -138,7 +143,7 @@ function kinds(): Incident[] {
       affects: named(capability("proxy connections", "sing-box")),
     }),
     certificate("edge-06", "old.example.org", 12 * DAY, { advice: "renewal_overdue", days_left: 18 }),
-    certificate("edge-09", "mail.example.org", 30 * DAY, { affects: named({ kind: "service", name: "nginx.service", id: unit("edge-09", "nginx.service") }), advice: "renewal_not_scheduled", days_left: 0, severity: "critical" }),
+    certificate("edge-09", "mail.example.org", 30 * DAY, { affects: named({ kind: "service", name: "nginx.service", id: unit("edge-09", "nginx.service") }), advice: "renewal_not_scheduled", days_left: 0, severity: "critical", owed_raise: true }),
     certificate("db-1", "db.example.org", 31 * DAY, { advice: "renewal_failed", days_left: -2 }),
     service("service.failed", "db-2", "redis-server.service", 5 * MINUTE, { advice: "disk_full", detail: "redis-server.service on db-2 failed: the disk that holds its data is full." }),
     service("service.failed", "edge-07", "gone.service", 8 * MINUTE, { affects: named(capability("print jobs", "cups")) }),
@@ -172,11 +177,15 @@ function build(): Incident[] {
 }
 
 let incidents = build();
+const FAIL = PARAMS.get("fail");
+let incidentReads = 0;
 
 export function listIncidents(query: IncidentListQuery = {}): IncidentListResponse {
+  incidentReads += 1;
+  if (FAIL === "incidents" || (FAIL === "incidents:later" && incidentReads > 1)) throw new ApiError(502, "bad_gateway", "incidents read failed: upstream timed out after 10s");
   const states = query.state?.split(",");
   return {
-    incidents: incidents.filter((incident) => (!states || states.includes(incident.state)) && (!query.node_id || incident.node_id === query.node_id)).map((incident) => ({ ...incident })),
+    incidents: incidents.filter((incident) => (!states || states.includes(incident.state)) && (!query.node_id || incident.node_id === query.node_id)).slice(0, query.limit ?? 500).map((incident) => ({ ...incident })),
     windows: [],
     durable: true,
     now: new Date().toISOString(),
