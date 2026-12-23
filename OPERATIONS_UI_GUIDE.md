@@ -261,13 +261,18 @@ no location on it is an identity, an authorization input or a firewall input.
 
 The map takes the whole main region at every size and the page does not scroll.
 The flat map is Web Mercator from 78 N to 58 S; an area taller than that shows
-ocean past it, never an empty band. The world repeats sideways without end. Each
-mark is drawn once, in the copy that is on screen and beside the panel.
+ocean past it, never an empty band. A machine farther north or south can still be
+brought into the clear part of the map; its surroundings are then ocean. The
+small map on Home cannot be moved: it draws such a machine at its edge and says
+so in the mark's name. The world repeats sideways without end. Each mark is drawn
+once, in the copy that is on screen and beside the panel, and a line ends at its
+marks or at the edge of the map.
 
 The opening view, and "Show the whole fleet", hold every machine that has a
 place in the part of the map the title and the panel leave free. The widest
 stretch of longitude without a machine becomes the edge, so what lies under the
-panel is ocean or a second copy of the world. A phone is too narrow for a fleet
+panel is ocean or a second copy of the world. In a small window beside the panel
+the map zooms out further than elsewhere to hold them all. A phone is too narrow for a fleet
 on every side of the world: it opens on the stretch that holds the most.
 
 The title, how fresh the node list is, the filters and the layers lie over the
@@ -305,7 +310,8 @@ left out; machines that need a hand are placed first. The agent, SSH and
 exporters are never named there.
 
 A click opens one machine, zooms into
-a group, or spreads machines on one spot around it. On a touch screen the first
+a group, or spreads machines on one spot around it. A group on the globe that no
+zoom can part opens its list at the first click. On a touch screen the first
 tap on a machine shows its card, and Open on the card opens the machine.
 
 The card names a machine's main services: broken ones first, then proxies
@@ -338,8 +344,9 @@ the traffic takes.
 
 The title says how fresh the node list is. Services, incidents, latency and VPN
 lines are read apart from it. When a newer read of one fails or is overdue, its
-last answer stays on the map, and a line over the map names it with its age, the
-reason and a retry; the card and the panel give the age again beside the
+last answer stays on the map, and a line over the map names it with its age and
+the reason. Reads of the same age and reason share a line, others have their own,
+and one retry covers them all; the card and the panel give the age again beside the
 numbers.
 
 Whether a machine's service list is whole is the service list's own judgement. A
