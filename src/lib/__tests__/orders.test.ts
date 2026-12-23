@@ -3,7 +3,8 @@ import { afterEach, test } from "node:test";
 
 import { api } from "../api/index.ts";
 import { ApiError, clearGetCache } from "../api/client.ts";
-import { beginOrder, dropOrderGrant, endOrders, isOrderNotSent, setOrderPrompt } from "../api/orders.ts";
+import { beginOrder, dropOrderGrant, endOrders, isOrderNotSent, leavePage, pageOrderOrigin, setOrderPrompt } from "../api/orders.ts";
+import { runWithConcurrency } from "@/views/operations/approvalsModel";
 
 interface Sent {
   method: string;
@@ -190,7 +191,8 @@ test("orders refused at the same time share one dialog, whichever refusal comes 
 
 /** What ends an order before it goes out: the page is left, or another person or nobody is signed in. */
 const ENDINGS: [string, () => void][] = [
-  ["the page is left", () => endOrders()],
+  ["the page is left", () => leavePage()],
+  ["cancel is pressed", () => endOrders()],
   ["the session ends", () => dropOrderGrant()],
 ];
 for (const [name, end] of ENDINGS) {
@@ -362,4 +364,76 @@ test("stopping orders sends the scope and the reason, and never asks for the sec
     ["DELETE", { scope: "node", node_id: "n1" }],
   ]);
   assert.equal(asked, 0);
+});
+
+/** An order of the session: given in the command palette, say. */
+const approveFromPalette = (id: string) => api.approvals.approve(id, true, "sha", { origin: "session" });
+
+test("a batch that belongs to no page goes on when the page changes, and ends with cancel and with the session", async () => {
+  for (const [name, end, goes] of [["page", leavePage, 12], ["cancel", endOrders, 4], ["session", dropOrderGrant, 4]] as const) {
+    const sent = serve(() => json(200, {}));
+    const order = beginOrder("session");
+    const plans = Array.from({ length: 12 }, (_, i) => `a${i}`);
+    let ended = false;
+    await runWithConcurrency(plans, 4, async (id) => {
+      order.check();
+      await approveFromPalette(id);
+      if (!ended) end();
+      ended = true;
+    }, undefined, isOrderNotSent);
+    assert.equal(sent.length, goes, name);
+  }
+});
+
+test("the open dialog outlives the page for an order of the session, and an order of the page that waits with it does not", async () => {
+  const { sent, answers } = serveByHand();
+  const dialog = control<string>();
+  promptWith(() => dialog.promise);
+  const page = api.tasks.rerun("t1");
+  const palette = approveFromPalette("a1");
+  answers[0]!.resolve(stepUpNeeded());
+  answers[1]!.resolve(stepUpNeeded());
+  await settle();
+  leavePage();
+  await assert.rejects(page, notSent);
+  dialog.resolve("g1");
+  await settle();
+  assert.equal(asked, 1);
+  assert.deepEqual(sent.slice(2).map((r) => [r.path, r.body!.step_up_grant]), [["/api/network/approvals/approve", "g1"]]);
+  answers[2]!.resolve(json(200, {}));
+  await palette;
+});
+
+test("a check given for an order of the session still covers the next ones when the page was left meanwhile", async () => {
+  const { sent, answers } = serveByHand();
+  promptWith(async () => (await api.security.stepUp("1")).grant);
+  const first = approveFromPalette("a1");
+  answers[0]!.resolve(stepUpNeeded());
+  await settle();
+  leavePage();
+  answers[1]!.resolve(json(200, { grant: "g1", expires_at: inTenMinutes(), order_expires_at: inTenMinutes() }));
+  await settle();
+  answers[2]!.resolve(json(200, {}));
+  await first;
+  void approveFromPalette("a2");
+  assert.equal(sent.at(-1)!.body!.step_up_grant, "g1");
+  assert.equal(asked, 1);
+  answers.at(-1)!.resolve(json(200, {}));
+});
+
+test("an order that ended because its page was left says that, not that a check was missing", () => {
+  setOrderPrompt({ ask: async () => "g1", notSent: () => "not confirmed", refusedAgain: () => "", left: () => "you left the page" });
+  const left = beginOrder();
+  leavePage();
+  assert.throws(() => left.check(), (error: unknown) => isOrderNotSent(error) && error.message === "you left the page");
+  const cancelled = beginOrder();
+  endOrders();
+  assert.throws(() => cancelled.check(), /not confirmed/);
+});
+
+test("a server that asks nobody sends what a page started, whether the page is still there or not", () => {
+  assert.equal(pageOrderOrigin(undefined), "session");
+  assert.equal(pageOrderOrigin({}), "session");
+  assert.equal(pageOrderOrigin({ order_step_up: "required" }), "page");
+  assert.equal(pageOrderOrigin({ order_step_up: "no_second_factor" }), "page");
 });

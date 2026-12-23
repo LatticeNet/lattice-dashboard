@@ -107,3 +107,9 @@ test("a machine with its own switch on is named where its tasks go on waiting", 
   const { text } = await view.render(CHOICE, { props: { waiting: 5, keep: true, held: ["edge-01", "edge-02"] } });
   assert.match(text, /edge-01, edge-02.*go on waiting/);
 });
+
+test("while the choice is on its way it cannot be changed", async () => {
+  const { html } = await view.render(CHOICE, { props: { waiting: 5, keep: true, disabled: true } });
+  assert.match(html, /<fieldset[^>]*\sdisabled[\s>]/);
+  assert.doesNotMatch((await view.render(CHOICE, { props: { waiting: 5, keep: true } })).html, /<fieldset[^>]*\sdisabled[\s>]/);
+});

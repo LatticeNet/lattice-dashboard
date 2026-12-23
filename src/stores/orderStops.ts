@@ -12,7 +12,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
 
-import { ApiError, api, serverBoundsOrders, type OrdersLifted, type OrderStop, type OrderStopped, type OrderStops, type OrderStopScope } from "@/lib/api";
+import { ApiError, api, isOrderNotSent, serverBoundsOrders, type OrdersLifted, type OrderStop, type OrderStopped, type OrderStops, type OrderStopScope } from "@/lib/api";
 import { clearGetCache } from "@/lib/api/client";
 import { asStops, holdOn, liftQuestion, stopOutcome, switchState, type StopHold, type StopOutcome, type StopState } from "@/components/security/orderStopModel";
 import { useAuthStore } from "@/stores/auth";
@@ -120,11 +120,24 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
     return liftQuestion(ownOf(scope), sure.value);
   }
 
-  /** Turn a switch off. `keep` lets the waiting tasks run; left out when there was nothing to choose. */
+  /**
+   * Turn a switch off. `keep` lets the waiting tasks run; left out when there
+   * was nothing to choose. The server may have done it and still answer with an
+   * error, or the answer gets lost, so after a failure confirmedState says what
+   * it came to: until a read succeeds, nothing is known.
+   */
   async function turnOff(scope: OrderStopScope, keep?: boolean): Promise<OrdersLifted> {
-    const answer = await api.security.orderStops.off(scope, keep);
-    take(answer);
-    return answer;
+    try {
+      const answer = await api.security.orderStops.off(scope, keep);
+      take(answer);
+      return answer;
+    } catch (error) {
+      if (!isOrderNotSent(error)) {
+        failed.value = true;
+        await read(true);
+      }
+      throw error;
+    }
   }
 
   /** The operator has read it. */
@@ -132,33 +145,36 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
     failure.value = null;
   }
 
-  // Another principal reads other machines, and none reads nothing.
-  watch(
-    () => auth.principal?.actor_id,
-    () => {
-      latest += 1;
-      clearTimeout(ageing);
-      stops.value = undefined;
-      failed.value = false;
-      old.value = false;
-      failure.value = null;
-      asking.value = null;
-    },
-  );
+  function forget(): void {
+    latest += 1;
+    clearTimeout(ageing);
+    stops.value = undefined;
+    failed.value = false;
+    old.value = false;
+    failure.value = null;
+    asking.value = null;
+  }
 
-  // A server that has the switches since its upgrade: read them now, not at the next poll.
+  // Another principal reads other machines, and none reads nothing.
+  watch(() => auth.principal?.actor_id, forget);
+
+  // A server that has the switches since its upgrade: read them now, not at the
+  // next poll. One without them since a rollback sends orders: nothing holds.
   watch(known, (now) => {
     if (now) void read(true);
+    else forget();
   });
 
   const fleet = computed<OrderStop | null>(() => stops.value?.fleet ?? null);
   const nodeStop = (nodeId: string): OrderStop | null => stops.value?.nodes.find((stop) => stop.node_id === nodeId) ?? null;
   const stateOf = (nodeId?: string): StopState => switchState(stops.value, sure.value, nodeId);
+  /** What the last read says, for a claim that must be true now: a switch that was on and could not be read since is not known. */
+  const confirmedState = (nodeId?: string): StopState => (sure.value ? stateOf(nodeId) : "unknown");
   const hold = (nodeId?: string): StopHold | null => holdOn(stops.value, nodeId);
 
   function ask(scope: OrderStopScope, name?: string): void {
     asking.value = { scope, name };
   }
 
-  return { stops, failed, sure, stateOf, failure, turnOn, beforeLift, turnOff, dismiss, known, readable, canStopFleet, canStopNode, fleet, nodeStop, hold, read, take, asking, ask };
+  return { stops, failed, sure, stateOf, confirmedState, failure, turnOn, beforeLift, turnOff, dismiss, known, readable, canStopFleet, canStopNode, fleet, nodeStop, hold, read, take, asking, ask };
 });

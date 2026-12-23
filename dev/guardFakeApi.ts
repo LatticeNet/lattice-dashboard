@@ -24,6 +24,7 @@
  *   ?waiting=some|none|unknown    the server counts the tasks that wait (3 for edge-02, 2 for edge-01), and refuses
  *                           settings while orders are stopped; left out, it does neither
  *   ?save=fail|refused|lost turning the switch on: on but not saved, refused, or no answer at all
+ *   ?lift=lost|refused|unread  turning it off: done with the answer lost, not done, or lost and unread after it
  *   ?level=frozen|observe|private|less|all   edge-01's own level; all sets it on edge-01 to edge-04
  *   ?accept=conflict        edge-01 withholds more by the time it is accepted
  *   ?theme=light|dark  ?lang=en|zh-CN
@@ -124,7 +125,7 @@ const overlay: Record<string, Namespace> = {
     totpDisable: real.auth.totpDisable,
     logout: () => Promise.resolve(),
   },
-  security: { ...real.security, webauthn: { ...real.security.webauthn, list: () => Promise.resolve({ credentials: [] }) } },
+  security: { ...real.security, webauthn: { ...real.security.webauthn, list: () => Promise.resolve({ credentials: FLAGS.get("factor") === "passkey" ? [{ id: "key_harness", name: "Harness key", created_at: new Date().toISOString() }] : [] }) } },
   tasks: { create: real.tasks.create, rerun: real.tasks.rerun, rerunNode: real.tasks.rerunNode },
   terminal: { create: real.terminal.create },
   approvals: {

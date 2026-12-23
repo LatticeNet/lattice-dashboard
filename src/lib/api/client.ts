@@ -11,7 +11,7 @@
 // keeps the raw text for views that render request_id separately.
 
 import { ApiError, type ApiErrorBody } from "./errors";
-import { withSecondFactor } from "./orders";
+import { withSecondFactor, type OrderOrigin } from "./orders";
 
 export { ApiError, type ApiErrorBody };
 
@@ -59,10 +59,13 @@ export interface ChangeOptions extends RequestOptions {
    * Sent once whatever the server answers, and its answer handed back as it
    * is. Every other change is sent a second time after a second factor check
    * (withSecondFactor), so a new endpoint needs nothing here. For what must
-   * not be repeated: signing in and out, the check itself, keystrokes in
-   * their order, and calls whose page asks in its own words.
+   * not be repeated: signing in and out, the check itself, a change that
+   * carries a code of its own, keystrokes in their order, and calls whose
+   * page asks in its own words.
    */
   once?: boolean;
+  /** What the order belongs to; the page it was given on unless the caller says otherwise. */
+  origin?: OrderOrigin;
   /** A refusal because orders are stopped keeps the server's words: for the switch itself. */
   ownRefusal?: boolean;
 }

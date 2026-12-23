@@ -307,7 +307,7 @@ onScopeDispose(onOrdersEnded(() => answerConfirm(false)));
 
 const stepUpForFrame = promptsInTurn(async (request: PluginStepUpRequest): Promise<string> => {
   const fresh = frameStepUp.peek();
-  stepUpAsk.value = { plugin: props.pluginName, service: request.service, method: request.method, words: pluginStepUpWords(request.method, serverBoundsOrders(auth.principal)), confirm: !!fresh };
+  stepUpAsk.value = { plugin: props.pluginName, service: request.service, method: request.method, words: pluginStepUpWords(props.interfaces, request.service, request.method, serverBoundsOrders(auth.principal)), confirm: !!fresh };
   const onAbort = () => {
     if (stepUpAsk.value?.confirm) answerConfirm(false);
     else frameStepUp.abandon();

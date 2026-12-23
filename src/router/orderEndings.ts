@@ -2,9 +2,9 @@ import type { Router } from "vue-router";
 
 /**
  * An order belongs to the page it was given on. When that page is left, what
- * still waits for the second factor is over (lib/api/orders, endOrders): it
+ * still waits for the second factor is over (lib/api/orders, leavePage): it
  * must not go out from a page the operator no longer sees, and its answer
- * would have nowhere to appear.
+ * would have nowhere to appear. An order given outside every page goes on.
  *
  * A changed query is the same page: lists write their filters there. The
  * browser's own back and forward are the exception, because they close the

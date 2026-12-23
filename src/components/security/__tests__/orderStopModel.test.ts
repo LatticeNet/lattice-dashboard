@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { OrderStop } from "../../../lib/api/orders.ts";
-import { asStops, canLiftHere, endedParts, holdOn, liftQuestion, liftedParts, stopOrigin, stopReason } from "../orderStopModel.ts";
+import { asStops, canLiftHere, endedParts, holdOn, liftFailureKey, liftQuestion, liftedParts, liftedTitle, stopOrigin, stopReason } from "../orderStopModel.ts";
 
 const stop = (over: Partial<OrderStop> = {}): OrderStop => ({ source: "api", reason: "copying a disk", at: "2026-01-01T00:00:00Z", ...over });
 
@@ -67,5 +67,24 @@ test("the result says how many were cancelled or run, what is not known, and who
   assert.deepEqual(liftedParts(lifted({ nodes: own, tasks_cancelled: 0, tasks_released: 3 }), fleet, true), [{ key: "released", n: 3 }, { key: "stillWaiting", nodes: ["n1", "n3"] }]);
   assert.deepEqual(liftedParts(lifted({ nodes: own, tasks_cancelled: 0, tasks_released: 0 }), fleet, true), [{ key: "stillWaiting", nodes: ["n1", "n3"] }], "all of them wait there: not 'no task was left'");
   assert.deepEqual(liftedParts(lifted({ nodes: own, tasks_cancelled: 5, tasks_released: 0 }), fleet, false), [{ key: "cancelled", n: 5 }]);
-  assert.deepEqual(liftedParts(lifted({ fleet: stop({ waiting_tasks: 9 }), tasks_cancelled: 0, tasks_released: 0 }), node, true), [{ key: "stillStopped" }], "the switch for all machines still holds this one");
+  const under = { fleet: stop({ waiting_tasks: 9 }) };
+  for (const keep of [true, false, undefined]) assert.deepEqual(liftedParts(lifted({ ...under, tasks_cancelled: 0, tasks_released: 0 }), node, keep), [{ key: "stillStopped" }], `the switch for all machines still holds this one, choice ${keep}`);
+  assert.deepEqual(liftedParts(lifted({ ...under, tasks_cancelled: 2, tasks_released: 0 }), node, false), [{ key: "cancelled", n: 2 }, { key: "stillStopped" }]);
+  assert.deepEqual(liftedParts(lifted({ ...under, tasks_cancelled: null, tasks_released: null }), node, true), [{ key: "stillStopped" }], "nothing runs under it");
+  assert.deepEqual(liftedParts(lifted(under), node, undefined), [{ key: "stillStopped" }], "a server without the counts");
+});
+
+test("orders are said to go out again only where they do", () => {
+  const node = { scope: "node", node_id: "n1" } as const;
+  assert.equal(liftedTitle({ scope: "fleet" }, null), "lifted");
+  assert.equal(liftedTitle(node, null), "liftedNode");
+  assert.equal(liftedTitle(node, stop()), "liftedNodeOwn");
+});
+
+test("the sentence after a failed lift follows the state, not the error", () => {
+  assert.equal(liftFailureKey("on", stop(), false), "liftFailed");
+  assert.equal(liftFailureKey("on", stop({ source: "file" }), false), "heldByFile");
+  assert.equal(liftFailureKey("on", stop(), true), "heldByFile", "the server said a file holds it");
+  assert.equal(liftFailureKey("unknown", stop(), true), "liftUnknown");
+  assert.equal(liftFailureKey("off", null, true), null);
 });

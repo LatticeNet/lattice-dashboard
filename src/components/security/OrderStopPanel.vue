@@ -9,18 +9,18 @@
  * Three states: on, off, not known. Stopping is offered in each but one, a
  * switch that is on for certain, because not knowing is no reason to wait.
  */
-import { computed, ref } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { CircleHelp, OctagonPause, Play, RefreshCw } from "lucide-vue-next";
 
-import { api, beginOrder, isCutoffActive, isOrderNotSent, unwrap, type OrderStopScope } from "@/lib/api";
+import { api, beginOrder, isCutoffActive, isOrderNotSent, unwrap, type OrderStop, type OrderStopScope } from "@/lib/api";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/auth";
 import { useOrderStopsStore } from "@/stores/orderStops";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
-import { canLiftHere, heldApart, liftedParts, stopOrigin, stopReason, type LiftedPart } from "./orderStopModel";
+import { canLiftHere, heldApart, liftFailureKey, liftedParts, liftedTitle, stopOrigin, stopReason, type LiftedPart } from "./orderStopModel";
 import { usePersonName } from "./usePersonName";
 import WaitingTasksChoice from "./WaitingTasksChoice.vue";
 
@@ -30,7 +30,6 @@ const { t } = useI18n();
 const auth = useAuthStore();
 const stops = useOrderStopsStore();
 const lifting = ref(false);
-const problem = ref("");
 
 const scope = computed<OrderStopScope>(() => (props.nodeId ? { scope: "node", node_id: props.nodeId } : { scope: "fleet" }));
 /** This panel's own switch; a machine's stays its own while the one for all machines is on. */
@@ -74,7 +73,8 @@ async function askLift(): Promise<void> {
   if (lifting.value) return;
   const order = beginOrder();
   lifting.value = true;
-  problem.value = "";
+  notSent.value = "";
+  failure.value = null;
   try {
     const asked = await stops.beforeLift(scope.value);
     const held = asked && !props.nodeId ? await namesOf(heldApart(stops.stops)) : [];
@@ -97,21 +97,45 @@ async function resultText(parts: LiftedPart[]): Promise<string> {
   return out.join(" ");
 }
 
+/** A lift that failed. What is said about it follows the switch as it is read from then on. */
+const failure = shallowRef<{ reason: string; held: boolean; asked: boolean } | null>(null);
+const notSent = ref("");
+const problem = computed(() => {
+  if (notSent.value) return notSent.value;
+  const key = failure.value && liftFailureKey(stops.confirmedState(props.nodeId), own.value, failure.value.held);
+  return key ? t(`orders.stop.${key}`, { reason: failure.value!.reason }) : "";
+});
+const titleOf = (fleet: OrderStop | null) => t(`orders.stop.${liftedTitle(scope.value, fleet)}`, { name: props.nodeName || props.nodeId || "" });
+
+// Off all the same: the server did it and its answer was an error, or got lost.
+watch(
+  () => !!failure.value && stops.confirmedState(props.nodeId) === "off",
+  (off) => {
+    if (!off || !failure.value) return;
+    const { reason, asked } = failure.value;
+    failure.value = null;
+    question.value = null;
+    const said = [t("orders.stop.liftedAfterError", { reason })];
+    if (asked) said.unshift(t("orders.stop.waiting.fateUnknown"));
+    if (heldByFleet.value) said.unshift(t("orders.stop.waiting.stillStopped"));
+    toast.warning(titleOf(stops.fleet), { description: said.join(" ") });
+  },
+);
+
 async function lift(): Promise<void> {
   if (lifting.value) return;
   lifting.value = true;
-  problem.value = "";
+  notSent.value = "";
+  failure.value = null;
   const choice = question.value ? keep.value : undefined;
   try {
     const answer = await stops.turnOff(scope.value, choice);
     question.value = null;
     const description = await resultText(liftedParts(answer, scope.value, choice));
-    toast.success(props.nodeId ? t("orders.stop.liftedNode", { name: props.nodeName || props.nodeId }) : t("orders.stop.lifted"), description ? { description } : undefined);
+    toast.success(titleOf(answer.fleet), description ? { description } : undefined);
   } catch (error) {
-    if (isOrderNotSent(error)) problem.value = error.message;
-    else if (isCutoffActive(error)) problem.value = t("orders.stop.heldByFile");
-    else problem.value = t("orders.stop.liftFailed", { reason: error instanceof Error ? error.message : "" });
-    if (!isOrderNotSent(error)) void stops.read(true);
+    if (isOrderNotSent(error)) notSent.value = error.message;
+    else failure.value = { reason: error instanceof Error ? error.message : "", held: isCutoffActive(error), asked: choice !== undefined };
   } finally {
     lifting.value = false;
   }
@@ -187,7 +211,7 @@ async function lift(): Promise<void> {
       @update:open="(open) => { if (!open) question = null; }"
       @confirm="lift"
     >
-      <WaitingTasksChoice v-if="question" v-model:keep="keep" :waiting="question.waiting" :held="question.held" />
+      <WaitingTasksChoice v-if="question" v-model:keep="keep" :waiting="question.waiting" :held="question.held" :disabled="lifting" />
       <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
     </ConfirmDialog>
   </div>

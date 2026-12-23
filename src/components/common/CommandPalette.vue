@@ -669,7 +669,8 @@ async function runApproveSystemEvents(): Promise<void> {
   // Re-read before firing: the 30s probe cache keeps ⌘K instant, but a batch
   // decision must bind fresh membership. An item dispositioned elsewhere
   // since the probe would otherwise be toasted as this batch's success.
-  const order = beginOrder();
+  // The palette is on no page, so the batch goes on when the operator opens another one.
+  const order = beginOrder("session");
   const fresh = await api.approvals.list({ status: "pending" }).then((r) => unwrap(r, "approvals"));
   const actionable = filterPendingSystemApprovals(fresh).filter(isActionablePendingApproval);
   const targets = sendable(actionable);
@@ -688,7 +689,7 @@ async function runApproveSystemEvents(): Promise<void> {
       // read without plan text now, so it is the hash.
       const digest = await approvalDigest(item, { hashPlan: (row) => sha256Hex(row.plan || ""), fetchFull: api.approvals.get });
       order.check();
-      await api.approvals.approve(item.id, true, digest);
+      await api.approvals.approve(item.id, true, digest, { origin: "session" });
     }, undefined, isOrderNotSent);
     const notSent = notSentReason(results);
     const { succeeded, failed } = partitionBatchResults(targets, results);

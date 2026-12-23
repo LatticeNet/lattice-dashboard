@@ -93,22 +93,22 @@ async function rereadPrincipal(): Promise<void> {
   if (auth.principal?.order_step_up) await auth.bootstrap();
 }
 
-/* The banner on every page links here, to #stop-orders. */
+/* The banner on every page links here, to #stop-orders, and an order that needs a second factor the account does not have to #second-factor. */
 const stops = useOrderStopsStore();
 const route = useRoute();
 const stopSection = ref<HTMLElement | null>(null);
+const totpCard = ref<HTMLElement | null>(null);
 watch(
-  () => [route.hash, !!stopSection.value] as const,
-  async ([hash, there]) => {
-    if (hash !== "#stop-orders" || !there) return;
+  () => ({ "#stop-orders": stopSection.value, "#second-factor": totpCard.value })[route.hash],
+  async (section) => {
+    if (!section) return;
     await nextTick();
-    stopSection.value?.scrollIntoView({ block: "start" });
-    stopSection.value?.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+    section.focus({ preventScroll: true });
   },
   { immediate: true, flush: "post" },
 );
 
-const totpCard = ref<HTMLElement | null>(null);
 /** From the notice to the enrolment itself, started and in view. */
 async function enrollFromNotice(): Promise<void> {
   if (!enrollment.value) await startEnrollment();
@@ -659,7 +659,7 @@ onMounted(loadPasskeys);
       </Card>
     </div>
 
-    <div ref="totpCard" class="scroll-mt-4">
+    <div id="second-factor" ref="totpCard" tabindex="-1" class="scroll-mt-4 rounded-xl outline-none">
     <Card>
       <CardHeader>
         <CardTitle class="flex items-center gap-2">

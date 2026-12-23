@@ -6,7 +6,7 @@ import { createI18n } from "vue-i18n";
 
 import { api } from "@/lib/api/index";
 import { clearGetCache } from "@/lib/api/client";
-import { dropOrderGrant, endOrders } from "@/lib/api/orders";
+import { dropOrderGrant, endOrders, leavePage, setOrderPrompt } from "@/lib/api/orders";
 import { useStepUp } from "@/composables/useStepUp";
 
 const realFetch = globalThis.fetch;
@@ -35,11 +35,11 @@ const settle = async () => {
 };
 
 /** The composable as a component gets it. */
-async function mounted(): Promise<ReturnType<typeof useStepUp>> {
+async function mounted(options?: Parameters<typeof useStepUp>[1]): Promise<ReturnType<typeof useStepUp>> {
   let got!: ReturnType<typeof useStepUp>;
   const app = createSSRApp({
     setup() {
-      got = useStepUp({ required: "Nothing was sent.", failed: "failed", passkeyFailed: "passkey failed" });
+      got = useStepUp({ required: "Nothing was sent.", failed: "failed", passkeyFailed: "passkey failed" }, options);
       return () => null;
     },
   });
@@ -100,7 +100,7 @@ test("the late refusal of a cancelled check writes no error under the next one",
 });
 
 test("leaving the page or ending the session closes the dialog", async () => {
-  for (const end of [endOrders, dropOrderGrant]) {
+  for (const end of [leavePage, endOrders, dropOrderGrant]) {
     const check = await mounted();
     const waiting = check.request();
     end();
@@ -135,4 +135,35 @@ test("a passkey prompt that outlives its dialog is not sent to the server", asyn
     delete g.PublicKeyCredential;
     if (had.navigator) Object.defineProperty(globalThis, "navigator", had.navigator);
   }
+});
+
+test("the shared dialog stays for an order of the session when the page is left, and its answer counts", async () => {
+  const shared = await mounted({ ofSession: true });
+  const other = await mounted();
+  setOrderPrompt({ ask: () => shared.request(), notSent: () => "Nothing was sent.", refusedAgain: () => "" });
+  const order = api.approvals.approve("a1", true, "sha", { origin: "session" });
+  answers[0]!(new Response(JSON.stringify({ error: { code: "step_up_required", message: "x" } }), { status: 403 }));
+  await settle();
+  const reveal = other.request();
+  shared.code.value = "123456";
+  const submit = shared.submitTotp();
+  leavePage();
+  await assert.rejects(reveal);
+  assert.equal(other.open.value, false, "a dialog of the page goes with the page");
+  assert.equal(shared.open.value, true);
+  answers[1]!(granted("g1"));
+  await submit;
+  await settle();
+  assert.equal(sent.at(-1)!.body.step_up_grant, "g1");
+  answers.at(-1)!(new Response("{}"));
+  await order;
+  setOrderPrompt(undefined);
+});
+
+test("the shared dialog closes with the page when nothing of the session waits for it", async () => {
+  const shared = await mounted({ ofSession: true });
+  const waiting = shared.request();
+  leavePage();
+  await assert.rejects(waiting);
+  assert.equal(shared.open.value, false);
 });

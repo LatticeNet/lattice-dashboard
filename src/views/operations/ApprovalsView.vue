@@ -38,6 +38,7 @@ import {
   api,
   APPROVAL_STALE_AGENT_UPDATE_POLICY_CHANGED,
   beginOrder,
+  pageOrderOrigin,
   isActionablePendingApproval,
   isAgentUpdateNoopError,
   isApprovalStaleError,
@@ -754,7 +755,7 @@ async function approve(approval: ApprovalView, queueApply: boolean): Promise<voi
   }
   pending.value = approval.id;
   decisionError.value = null;
-  const order = beginOrder();
+  const order = beginOrder(pageOrderOrigin(auth.principal));
   try {
     const digest = await decisionDigest(approval);
     order.check();
@@ -1079,7 +1080,7 @@ async function performBatch(
   }
   batches.value = { ...batches.value, [group.key]: { running: true, done: 0, total: targets.length, failed: 0, error: "" } };
   // One order for the whole batch: leaving the page or pressing cancel ends what is left of it.
-  const order = beginOrder();
+  const order = beginOrder(pageOrderOrigin(auth.principal));
   const results = await runWithConcurrency(
     targets,
     4,

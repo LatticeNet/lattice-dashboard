@@ -68,7 +68,6 @@ test("the calls the server begins to ask for", async () => {
   const calls: [string, () => Promise<unknown>][] = [
     ["enroll", () => api.auth.totpEnroll()],
     ["activate", () => api.auth.totpActivate("123456")],
-    ["disable", () => api.auth.totpDisable("123456")],
     ["passkey begin", () => api.security.webauthn.registerBegin()],
     ["passkey finish", () => api.security.webauthn.registerFinish({ challenge_id: "c", credential: {} as never, step_up_grant: undefined })],
     ["passkey removal", () => api.security.webauthn.delete("k1")],
@@ -96,6 +95,7 @@ test("what must not be sent twice is not: signing in and out, the check itself, 
     ["the check", () => api.security.stepUp("123456")],
     ["the check by passkey", () => api.security.stepUpWebAuthnBegin()],
     ["the check by passkey, finish", () => api.security.stepUpWebAuthnFinish("c", {} as never)],
+    ["turning the authenticator off, whose code is the check", () => api.auth.totpDisable("123456")],
     ["keystrokes", () => api.terminal.input("s1", "ls")],
     ["window size", () => api.terminal.resize("s1", 80, 24)],
     ["a plugin's call", () => api.plugins.call("p", "s", "m", {})],
@@ -176,4 +176,35 @@ test("a change held back by the switch reads in the console's words, whoever sen
   ];
   for (const send of calls) await assert.rejects(send(), (error: unknown) => (error as Error).message === "Orders are stopped." && (error as ApiError).code === "cutoff_active");
   await assert.rejects(api.security.orderStops.off({ scope: "fleet" }), (error: unknown) => (error as ApiError).serverMessage === "server words");
+});
+
+test("a server rolled back a moment ago could not read a body with the held answer: it goes out without, once", async () => {
+  await check("g1");
+  await http.post("/api/asks", { a: 1 });
+  sent = [];
+  answer = (request) => ("step_up_grant" in (request.body ?? {}) ? json(400, { error: { code: "bad_request", message: "invalid request body" } }) : json(200, {}));
+  await http.post("/api/asks", { a: 1 });
+  assert.deepEqual(sent.map((r) => r.body), [{ a: 1, step_up_grant: "g1" }, { a: 1 }]);
+  sent = [];
+  await http.post("/api/asks", { a: 1 });
+  assert.deepEqual(sent.map((r) => r.body), [{ a: 1 }], "and the field stays away");
+  assert.equal(asked, 0);
+});
+
+test("any other 400 is final, and so is an unreadable body without the held answer", async () => {
+  await check("g1");
+  await http.post("/api/asks", {});
+  for (const [code, message] of [["bad_request", "name is required"], ["conflict", "invalid request body"]] as const) {
+    sent = [];
+    answer = () => json(400, { error: { code, message } });
+    await assert.rejects(http.post("/api/asks", {}));
+    assert.equal(sent.length, 1, message);
+  }
+  sent = [];
+  answer = () => json(400, { error: { code: "bad_request", message: "invalid request body" } });
+  await assert.rejects(http.post("/api/plain", {}));
+  assert.equal(sent.length, 1);
+  sent = [];
+  await assert.rejects(http.post("/api/asks", {}));
+  assert.equal(sent.length, 2, "never a third time");
 });

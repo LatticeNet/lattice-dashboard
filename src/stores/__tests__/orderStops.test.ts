@@ -249,3 +249,72 @@ test("a server without the field: no question, no second read, and the request o
   await stops.turnOff({ scope: "fleet" });
   assert.deepEqual(server.bodies, [{ scope: "fleet" }]);
 });
+
+test("a failed lift reads the switch again, and what is said follows: still on, off now, or not known", async () => {
+  const fleet = { scope: "fleet" } as const;
+  const node = { scope: "node", node_id: "n1" } as const;
+  const cases: [typeof fleet | typeof node, () => Response, () => Response, string, string][] = [
+    [fleet, lost, () => json(200, OFF), "off", "the answer was lost, the switch is off"],
+    [fleet, says(500, "disk"), () => json(200, OFF), "off", "an error after the write"],
+    [fleet, says(500, "disk"), () => json(200, FLEET), "on", "still on"],
+    [fleet, says(409, "held"), () => json(200, FLEET), "on", "refused"],
+    [fleet, lost, lost, "unknown", "nothing is known"],
+    [fleet, lost, says(403, "no"), "unknown", "the read is refused"],
+    [node, lost, () => json(200, FLEET), "off", "its own is off, the one for all is on"],
+  ];
+  for (const [scope, del, get, expected, name] of cases) {
+    setActivePinia(createPinia());
+    signIn();
+    const stops = useOrderStopsStore();
+    answer = () => json(200, { ...FLEET, nodes: [nodeStop("n1")] });
+    await stops.read(true);
+    globalThis.fetch = (async (_path: string, init?: RequestInit) => (init?.method === "DELETE" ? del() : get())) as typeof fetch;
+    await assert.rejects(stops.turnOff(scope, true), name);
+    assert.equal(stops.confirmedState(scope.scope === "node" ? scope.node_id : undefined), expected, name);
+  }
+});
+
+test("a failed lift is not called still on because a poll overtook its read", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  await stops.read(true);
+  const reads: ((response: Response) => void)[] = [];
+  globalThis.fetch = (async (_path: string, init?: RequestInit) => (init?.method === "DELETE" ? lost() : new Promise<Response>((resolve) => reads.push(resolve)))) as typeof fetch;
+  const lift = assert.rejects(stops.turnOff({ scope: "fleet" }));
+  while (!reads.length) await new Promise((resolve) => setImmediate(resolve));
+  const poll = stops.read(true);
+  while (reads.length < 2) await new Promise((resolve) => setImmediate(resolve));
+  reads[0]!(json(200, FLEET));
+  await lift;
+  assert.equal(stops.confirmedState(), "unknown");
+  reads[1]!(json(200, OFF));
+  await poll;
+  assert.equal(stops.confirmedState(), "off");
+});
+
+test("a server rolled back during a stop holds nothing: it has no switch, and it sends", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  await stops.read(true);
+  stops.ask({ scope: "fleet" });
+  assert.equal(stops.hold("n1"), "fleet");
+  signIn({ order_step_up: undefined });
+  await nextTick();
+  assert.equal(stops.hold("n1"), null);
+  assert.equal(stops.fleet, null);
+  assert.equal(stops.asking, null);
+  assert.equal(stops.failed, false);
+});
+
+test("a read on its way when the server was rolled back brings nothing", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  let arrive!: (response: Response) => void;
+  globalThis.fetch = (() => new Promise<Response>((resolve) => (arrive = resolve))) as typeof fetch;
+  const read = stops.read(true);
+  signIn({ order_step_up: undefined });
+  await nextTick();
+  arrive(json(200, FLEET));
+  await read;
+  assert.equal(stops.hold("n1"), null);
+});

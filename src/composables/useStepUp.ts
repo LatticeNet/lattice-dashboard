@@ -1,7 +1,7 @@
 import { getCurrentScope, nextTick, onScopeDispose, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { api } from "@/lib/api";
-import { beginOrder, endOrders, onOrdersEnded } from "@/lib/api/orders";
+import { endOrders, onOrdersEnded } from "@/lib/api/orders";
 import { formatClock } from "@/lib/format";
 import { stepUpRefusalText } from "@/lib/stepUpRefusal";
 import {
@@ -29,7 +29,12 @@ async function refocusCode(form: HTMLFormElement | null | undefined): Promise<vo
   input?.select();
 }
 
-export function useStepUp(copy: StepUpCopy) {
+export interface StepUpOptions {
+  /** The shared dialog: it stays when a page is left, while an order of the session waits for it. */
+  ofSession?: boolean;
+}
+
+export function useStepUp(copy: StepUpCopy, options: StepUpOptions = {}) {
   const { t } = useI18n();
   const open = ref(false);
   const code = ref("");
@@ -53,13 +58,14 @@ export function useStepUp(copy: StepUpCopy) {
     resolveGrant = undefined;
     rejectGrant = undefined;
   }
-  /** One submitted code or passkey: over with the orders, or when this dialog has moved on without it. */
-  function beginCheck() {
-    const order = beginOrder();
+  /** One submitted code or passkey: over when the dialog was closed since, by whatever ended the orders too. */
+  function beginAttempt() {
     const mine = attempt;
-    return { over: () => order.over() || mine !== attempt };
+    return { over: () => mine !== attempt };
   }
-  const stopListening = onOrdersEnded(close);
+  const stopListening = onOrdersEnded((sessionWaits) => {
+    if (!(options.ofSession && sessionWaits)) close();
+  });
   if (getCurrentScope()) {
     onScopeDispose(() => {
       if (open.value) endOrders();
@@ -98,7 +104,7 @@ export function useStepUp(copy: StepUpCopy) {
     if (!trimmed || pending.value) return;
     // The form being submitted: the focused field or button sits inside it.
     const form = typeof document === "undefined" ? null : document.activeElement?.closest("form");
-    const check = beginCheck();
+    const check = beginAttempt();
     pending.value = "totp";
     error.value = "";
     try {
@@ -117,7 +123,7 @@ export function useStepUp(copy: StepUpCopy) {
 
   async function submitPasskey() {
     if (!supportsPasskey || pending.value) return;
-    const check = beginCheck();
+    const check = beginAttempt();
     pending.value = "passkey";
     error.value = "";
     try {

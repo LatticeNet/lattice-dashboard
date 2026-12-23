@@ -125,16 +125,30 @@ export type LiftedPart =
 
 /** What to say after a switch was turned off. `keep` is the choice, undefined when none was offered. */
 export function liftedParts(answer: OrdersLifted, scope: OrderStopScope, keep: boolean | undefined): LiftedPart[] {
+  const held = scope.scope === "node" && !!answer.fleet;
   const n = keep ? answer.tasks_released : answer.tasks_cancelled;
   const word = keep ? "released" : "cancelled";
   const out: LiftedPart[] = [];
   if (n) out.push({ key: word, n });
-  else if (n === null && keep !== undefined) out.push({ key: `${word}Unknown` });
+  else if (n === null && keep !== undefined && !(keep && held)) out.push({ key: `${word}Unknown` });
   if (keep && scope.scope === "fleet") {
     const nodes = heldApart(answer);
     if (nodes.length) out.push({ key: "stillWaiting", nodes });
   }
-  if (keep && scope.scope === "node" && answer.fleet) out.push({ key: "stillStopped" });
+  if (held) out.push({ key: "stillStopped" });
   if (n === 0 && keep !== undefined && !out.length) out.push({ key: "noneLeft" });
   return out;
+}
+
+/** The heading after a switch was turned off, a key of orders.stop. A machine under the switch for all gets no orders yet. */
+export function liftedTitle(scope: OrderStopScope, fleet: OrderStop | null): "lifted" | "liftedNode" | "liftedNodeOwn" {
+  if (scope.scope === "fleet") return "lifted";
+  return fleet ? "liftedNodeOwn" : "liftedNode";
+}
+
+/** The sentence after a lift that failed, a key of orders.stop, by the state read since; null when the switch is off all the same. `held`: the server said that it can only be lifted there. */
+export function liftFailureKey(state: StopState, stop: OrderStop | null, held: boolean): "liftFailed" | "heldByFile" | "liftUnknown" | null {
+  if (state === "off") return null;
+  if (state === "unknown") return "liftUnknown";
+  return held || (stop && !canLiftHere(stop)) ? "heldByFile" : "liftFailed";
 }

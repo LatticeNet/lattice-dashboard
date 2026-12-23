@@ -353,11 +353,15 @@ class StepUpCancelled extends Error {
 
 /**
  * Where the dialog's words for a plugin's call are. Revealing a secret was the
- * only thing the server asked for; one that asks before orders too gets here
- * with calls that show nothing, which must not be announced as a reveal.
+ * only thing the server asked for, and one that asks before orders too gets
+ * here with calls that show nothing. A call is announced as an order only when
+ * its contract says that it changes or plans something; a reveal says so too,
+ * because it is recorded, and is known by its name.
  */
-export function pluginStepUpWords(method: string, boundsOrders: boolean): "pluginViews.stepUp" | "orders.plugin" {
-  return boundsOrders && !/reveal/i.test(method) ? "orders.plugin" : "pluginViews.stepUp";
+export function pluginStepUpWords(interfaces: readonly BridgeInterfaceContract[], service: string, method: string, boundsOrders: boolean): "pluginViews.stepUp" | "orders.plugin" {
+  const contract = interfaces.filter((entry) => entry.service === service).flatMap((entry) => entry.methods).find((entry) => typeof entry !== "string" && entry.name === method);
+  const changes = typeof contract === "object" && ["write", "plan"].includes(contract.effect);
+  return boundsOrders && changes && !/reveal/i.test(method) ? "orders.plugin" : "pluginViews.stepUp";
 }
 
 /**

@@ -33,25 +33,32 @@ machine token, an address script, a user, a console token.
 ### Second factor
 
 When the server answers an order `step_up_required`, one dialog asks for the
-passkey or a code and the same request goes out again, once. No other answer is
-ever followed by a second request. The shared client (`src/lib/api/client.ts`)
+passkey or a code and the same request goes out again, once. Only one other
+answer is followed by a second request: a body the server could not read because
+it carried the remembered check, which a server rolled back meanwhile does not
+know; it goes out once without. The shared client (`src/lib/api/client.ts`)
 does this for every request that changes something, so a new endpoint needs
 nothing in the console. The exceptions are marked `once` in
-`src/lib/api/index.ts`: signing in and out, the check itself, terminal keystrokes
-and size, and the two calls whose page asks in its own words (plugin calls and
+`src/lib/api/index.ts`: signing in and out, the check itself, turning the
+authenticator off (its code works once), terminal keystrokes and size, and the two calls whose page asks in its own words (plugin calls and
 the sign-in provider). The answer to the dialog covers further
 orders until `order_expires_at`, in the memory of this tab only. Closing the
 dialog leaves the form as it was and says that nothing was sent.
 
-An order goes out only while the page it was given on is there, the same person
-is signed in and nobody pressed cancel. Cancel ends every order that waits, and
-an answer that arrives later is thrown away. Leaving the page, the browser's
-back button and signing out do the same. A batch stops where it is. Pages do not
+An order goes out only while the same person is signed in and nobody pressed
+cancel, and one given on a page only while that page is there. Cancel and signing
+out end every order that waits, and an answer that arrives later is thrown away.
+Leaving the page and the browser's back button end the orders of that page, and a
+batch stops where it is. What is given outside every page belongs to the session
+(`origin: "session"`) and goes on: the batch the command palette starts, and
+turning the switch on. On a server that does not ask before orders, a batch of
+the Approvals page goes on as well. Pages do not
 handle any of this: `src/lib/api/orders.ts` does, and a plugin page gets it from
 the host without seeing the answer.
 
 An account without a second factor is not asked. The Security page says so and
-leads to enrolling one.
+leads to enrolling one. An older server asks for a few things all the same; the
+console then says what is missing and leads there.
 
 ### Stop all orders
 
@@ -75,7 +82,8 @@ The page says on, off or not known. Off needs a read that succeeded in the last
 75 seconds; without one the state is not known, a retry is offered, and stopping
 stays possible. Turning the switch on is judged by the state read afterwards, not
 by the answer alone, and one that did not work stays on every page until it is
-retried or closed.
+retried or closed. Turning it off is judged the same way after an error: still
+on, off all the same, or not known.
 
 `src/lib/orderTarget.ts` decides whether an order can go to a machine: the switch
 for all, the switch of the machine, orders stopped on the machine, and its level.

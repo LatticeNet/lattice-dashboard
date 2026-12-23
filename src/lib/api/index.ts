@@ -1,4 +1,4 @@
-import { ApiError, http, type RequestOptions } from "./client";
+import { ApiError, http, type ChangeOptions, type RequestOptions } from "./client";
 import { keepingOrderGrant, type OrdersLifted, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
 import { unwrapApproval, unwrapApprovalCounts } from "./approvalsEnvelope";
 import { afterReferenceChange } from "@/lib/referenceChanges";
@@ -254,7 +254,8 @@ export function isAgentUpdateNoopError(error: unknown): error is ApiError {
 
 /**
  * Not repeated after a second factor check (client.ts, ChangeOptions.once).
- * Signing in and out and the check itself would ask for themselves; keystrokes
+ * Signing in and out and the check itself would ask for themselves; turning the
+ * authenticator off carries a code that works once; keystrokes
  * would arrive out of order; a plugin's call and a sign-in provider have a
  * dialog of their own that names what it is for.
  */
@@ -290,7 +291,7 @@ export const api = {
       http.post<AccountTokens | undefined>("/api/auth/password", { current_password, new_password, ...(revoke_tokens ? { revoke_tokens } : {}) }),
     totpEnroll: () => http.post<TOTPEnrollResponse>("/api/2fa/totp/enroll", {}),
     totpActivate: (code: string) => http.post<void>("/api/2fa/totp/activate", { code }),
-    totpDisable: (code: string) => http.post<void>("/api/2fa/totp/disable", { code }),
+    totpDisable: (code: string) => http.post<void>("/api/2fa/totp/disable", { code }, ONCE),
     logout: () => http.post<void>("/api/logout", undefined, ONCE),
     // The server returns {providers:[...]}; unwrap it so the declared
     // SSOProvider[] is true at runtime (the LoginView guards with
@@ -313,7 +314,7 @@ export const api = {
     // on is never held up by a second factor; turning it off is an order.
     orderStops: {
       get: (opts?: RequestOptions) => http.get<OrderStops>("/api/security/cutoff", undefined, opts),
-      on: (scope: OrderStopScope, reason: string) => http.post<OrderStopped>("/api/security/cutoff", { ...scope, reason }),
+      on: (scope: OrderStopScope, reason: string) => http.post<OrderStopped>("/api/security/cutoff", { ...scope, reason }, { origin: "session" }),
       // keep_waiting only for a server that counts the waiting tasks: an older one refuses the field.
       off: (scope: OrderStopScope, keep_waiting?: boolean) => http.del<OrdersLifted>("/api/security/cutoff", { ownRefusal: true }, { ...scope, ...(keep_waiting === undefined ? {} : { keep_waiting }) }),
     },
@@ -608,8 +609,8 @@ export const api = {
       http
         .get<{ approval: ApprovalView } | ApprovalView>("/api/network/approvals", { id }, opts)
         .then((r) => unwrapApproval(r)),
-    approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string) =>
-      http.post<void>("/api/network/approvals/approve", { approval_id, queue_apply, plan_sha256 }),
+    approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string, opts?: Pick<ChangeOptions, "origin">) =>
+      http.post<void>("/api/network/approvals/approve", { approval_id, queue_apply, plan_sha256 }, opts),
     reject: (approval_id: string) =>
       http.post<ApprovalView>("/api/network/approvals/reject", {
         approval_id,

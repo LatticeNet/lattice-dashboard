@@ -64,7 +64,10 @@ function stepUp(body: Body): Answer {
 }
 
 function covered(body: Body, forMs = 10 * MINUTE): boolean {
-  if (ORDER_STEP_UP !== "required") return true;
+  return ORDER_STEP_UP !== "required" || holds(body, forMs);
+}
+
+function holds(body: Body, forMs: number): boolean {
   const issued = grants.get(String(body.step_up_grant ?? ""));
   return issued !== undefined && Date.now() - issued < forMs;
 }
@@ -122,7 +125,8 @@ function settleTasks(nodeId: string, keep: boolean): Body {
 let lost = false;
 function cutoff(method: string, body: Body): Answer {
   const say = FLAGS.get("save");
-  if (method === "GET") return FLAGS.get("stop") === "unread" || (say === "lost" && lost) ? no(502, "502", "bad gateway") : ok(stopsView());
+  const lift = FLAGS.get("lift");
+  if (method === "GET") return FLAGS.get("stop") === "unread" || ((say === "lost" || lift === "unread") && lost) ? no(502, "502", "bad gateway") : ok(stopsView());
   const nodeId = body.scope === "node" ? String(body.node_id ?? "") : "";
   if (method === "POST") {
     if (say === "refused") return no(403, "forbidden", "node:admin is needed on all machines");
@@ -136,9 +140,11 @@ function cutoff(method: string, body: Body): Answer {
   if ("keep_waiting" in body && !COUNTS) return no(400, "400", "invalid request body (harness: unknown field keep_waiting)");
   if (!covered(body)) return no(403, "step_up_required", "second-factor step-up required");
   if (!nodeId && stops.fleet?.source === "file") return no(409, "cutoff_active", "the cut-off is held by the file in the data directory; remove the file on that machine");
+  if (lift === "refused") return no(500, "500", "the state could not be written to disk");
   if (nodeId) stops.nodes.delete(nodeId);
   else stops.fleet = null;
   const settled = settleTasks(nodeId, body.keep_waiting === true);
+  if (lift) return (lost = true), no(502, "502", "bad gateway");
   return ok({ ...stopsView(), ...settled });
 }
 
@@ -174,7 +180,9 @@ function createToken(body: Body): Answer {
     return no(400, "400", "a token above the automation tier needs ttl_hours between 1 and 2160", { field: "ttl_hours" });
   }
   const scopes = body.scopes as string[];
-  if (!covered(body, scopes.includes("secrets:reveal") ? MINUTE : undefined)) return no(403, "step_up_required", "second-factor step-up required");
+  const reveals = scopes.includes("secrets:reveal");
+  // An older server asks for a token that reveals, and asks an account without a second factor too.
+  if (OLD_SERVER ? reveals && !holds(body, MINUTE) : !covered(body, reveals ? MINUTE : undefined)) return no(403, "step_up_required", "second-factor step-up required");
   const view = token(
     { id: `tok_new_${TOKENS.length}`, name: String(body.name), actor_id: ME, scopes, server_allowlist: (body.server_allowlist as string[]) ?? [], created_at: iso(0) },
     { tier: body.tier as string | undefined, ...(hours ? { expires_at: iso(hours * 60 * MINUTE) } : { no_expiry: true }), allowed_networks: (body.allowed_networks as string[]) ?? [] },

@@ -12,6 +12,8 @@ defineProps<{
   waiting: number | null;
   /** Machines whose own switch stays on: their tasks do not run either way. */
   held?: readonly string[];
+  /** The choice is on its way to the server. */
+  disabled?: boolean;
 }>();
 const keep = defineModel<boolean>("keep", { required: true });
 const id = useId();
@@ -22,13 +24,13 @@ const choices = [
 </script>
 
 <template>
-  <fieldset class="space-y-3 text-sm" data-testid="waiting-tasks">
+  <fieldset :disabled="disabled" class="space-y-3 text-sm disabled:opacity-60" data-testid="waiting-tasks">
     <legend class="mb-3 font-medium">{{ waiting === null ? $t("orders.stop.waiting.unknown") : $t("orders.stop.waiting.some", { n: waiting }, waiting) }}</legend>
     <div class="grid gap-2">
       <label
         v-for="choice in choices"
         :key="choice.value"
-        class="flex cursor-pointer items-start gap-3 rounded-md border border-border px-3 py-2 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring pointer-coarse:min-h-11"
+        class="flex cursor-pointer has-[:disabled]:cursor-default items-start gap-3 rounded-md border border-border px-3 py-2 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring pointer-coarse:min-h-11"
       >
         <input
           type="radio"
