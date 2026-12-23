@@ -56,6 +56,8 @@ function reason(gap: CoverageGap): string {
   }
 }
 
+/** What the account may read, also machines that withhold their services: those are in no other count. */
+const readable = computed(() => props.coverage.machines + props.coverage.withheld.length);
 const listed = computed(() => [...props.coverage.silent, ...props.coverage.cut, ...props.coverage.withheld]);
 const anyNever = computed(() => props.coverage.silent.some((machine) => machine.gaps.some((gap) => gap.kind === "never")));
 const canUpdateAgents = computed(() => auth.can("node:admin"));
@@ -96,7 +98,7 @@ const nodeLine = computed(() => {
         <span v-if="coverage.silent.length && coverage.reporting > 0">{{ t("fleet.services.coverage.missing", { n: coverage.silent.length }, coverage.silent.length) }}</span>
         <span v-if="coverage.cut.length">{{ t("fleet.services.coverage.cut", { n: coverage.cut.length }, coverage.cut.length) }}</span>
         <span v-if="coverage.withheld.length" data-withheld>{{ t("orders.withheld.servicesFleet", { n: coverage.withheld.length }, coverage.withheld.length) }}</span>
-        <span v-if="confined">{{ t("fleet.services.coverage.confined", { n: coverage.machines }, coverage.machines) }}</span>
+        <span v-if="confined">{{ t("fleet.services.coverage.confined", { n: readable }, readable) }}</span>
         <button
           v-if="listed.length"
           type="button"

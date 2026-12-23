@@ -63,7 +63,7 @@ export const MIRROR_GROUPS: GroupView[] = [
     slug: "nat",
     color: "#0f766e",
     order: 2,
-    members: present(["[Metix]-Aaitr-jp-softbank-NAT", "[cd]-xuezhang-jp-NAT", "[cd]-mac-air", "[cd]-nas-home", "fixture-edge-38"].map(byName)),
+    members: present(["[Metix]-Aaitr-jp-softbank-NAT", "[cd]-xenolith-jp-NAT", "[cd]-mac-air", "[cd]-nas-home", "fixture-edge-38"].map(byName)),
     resolved_members: [],
     rollup: { total: 0, online: 0, offline: 0, disabled: 0 },
   },

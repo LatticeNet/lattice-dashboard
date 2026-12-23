@@ -34,7 +34,7 @@ const keys = [
   ...INCIDENT_KINDS.map((kind) => `fleet.keepalive.kind.${kind.replace(".", "_")}`),
   ...INCIDENT_KINDS.filter((kind) => kind !== "monitor.down").map((kind) => `fleet.keepalive.claim.${kind.replace(".", "_")}`),
   ...ATTENTION_CLAIMS.map((claim) => `fleet.keepalive.claim.${claim}`),
-  ...[...ADVICE_CODES, "unit_failedWith", "crash_loopCount"].map((advice) => `fleet.keepalive.advice.${advice}`),
+  ...[...ADVICE_CODES, "unit_failedWith", "crash_loopCount", "driftedIn", "port_unexpectedOn"].map((advice) => `fleet.keepalive.advice.${advice}`),
   ...["join", "named", "more", "none", "unknown"].map((part) => `fleet.keepalive.affects.${part}`),
   ...[...CAPABILITIES.values()].map((capability) => `fleet.keepalive.capability.${capability}`),
   ...CLEANUP_KINDS.map((kind) => `fleet.services.cleanup.kind.${kind}`),

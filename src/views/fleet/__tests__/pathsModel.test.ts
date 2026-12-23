@@ -61,7 +61,7 @@ function response(over: Partial<PathsResponse> = {}): PathsResponse {
     sources: [{ node_id: "sh", name: "cd-hs-sh" }],
     targets: [
       { node_id: "hk", name: "gomami-hk", country: "HK" },
-      { node_id: "jp", name: "xuezhang-jp-nat", country: "JP" },
+      { node_id: "jp", name: "xenolith-jp-nat", country: "JP" },
       { node_id: "kix", name: "Oracle-KIX-arm", country: "JP" },
       { node_id: "fsn", name: "hetzner-fsn", country: "DE" },
       { node_id: "la", name: "racknerd-la", country: "US" },
@@ -247,7 +247,7 @@ test("target: finds a check definition's path by the node it reaches, and path: 
     assert.ok(compiled.ok, q);
     return applyQuery(m.paths, compiled.query).map((p) => p.key).sort();
   };
-  assert.deepEqual(keys("target:=xuezhang-jp-nat"), ["sh~jp", "sh~jp"], "the node's name finds both checks on the pair");
+  assert.deepEqual(keys("target:=xenolith-jp-nat"), ["sh~jp", "sh~jp"], "the node's name finds both checks on the pair");
   assert.deepEqual(keys('check:="Ping APAC"'), ["sh~jp"], "and the check's name finds its own");
   assert.deepEqual(keys("path:=sh~jp"), ["sh~jp", "sh~jp"]);
   const ping = m.paths.find((p) => p.checkId === "chk_def1")!;
@@ -332,7 +332,7 @@ function plan(): LatencyProbePlan {
     nodes: [
       { node_id: "sh", name: "cd-hs-sh", country: "CN", region: "mainland", source: true, target: "none" },
       { node_id: "hk", name: "gomami-hk", country: "HK", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.1:443", monitor_id: "mon_lat_hk" },
-      { node_id: "jp", name: "xuezhang-jp-nat", country: "JP", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.9:50100", monitor_id: "mon_lat_jp" },
+      { node_id: "jp", name: "xenolith-jp-nat", country: "JP", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.9:50100", monitor_id: "mon_lat_jp" },
       { node_id: "kix", name: "Oracle-KIX-arm", country: "JP", region: "outside_mainland", source: false, target: "not_probeable", endpoint_note: "udp_only" },
       { node_id: "la", name: "racknerd-la", country: "US", region: "outside_mainland", source: false, target: "paused", target_reason: "pairs_off", endpoint: "203.0.113.5:443", monitor_id: "mon_lat_la" },
       { node_id: "dark", name: "DMIT-4", country: "US", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.6:443", monitor_id: "mon_lat_dark" },
@@ -477,7 +477,7 @@ test("a beacon's reachability check is not a path: the matrix leaves it out", ()
   const m = buildPathsMatrix({
     window: "1h",
     sources: [{ node_id: "sh", name: "cd-hs-sh" }],
-    targets: [{ node_id: "jp", name: "xuezhang-jp-nat", country: "JP" }],
+    targets: [{ node_id: "jp", name: "xenolith-jp-nat", country: "JP" }],
     paths: [
       { source: "sh", target_node: "jp", target: "203.0.113.12:50231", monitor_id: "mon_latb_jp", managed: true, method: "beacon", state: "up", p50_ms: 66, samples: 60, expected: 60 },
       { source: "sh", target_node: "jp", target: "203.0.113.12:50231", monitor_id: "mon_beaconr_jp", managed: false, method: "beacon", state: "up", p50_ms: 66, samples: 1, expected: 1 },

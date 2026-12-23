@@ -60,7 +60,7 @@ const FLEET: FleetEntry[] = [
   { name: "[cd]-DMIT-pro-malibu", v4: "203.0.113.11", v6: "2001:db8:11::1", tags: ["cd", "DMIT", "三网优化"] },
   { name: "[cd]-homeserver", v4: "203.0.113.12", v6: "2001:db8:12::1", status: "offline", sinceMs: 41 * MINUTE, tags: ["cd", "HOME"] },
   { name: "[cd]-mac-air", v4: "203.0.113.13", agent: "0.3.8", tags: ["cd", "HOME"] },
-  { name: "[cd]-xuezhang-jp-NAT", v4: "203.0.113.14", tags: ["cd", "NAT"] },
+  { name: "[cd]-xenolith-jp-NAT", v4: "203.0.113.14", tags: ["cd", "NAT"] },
   { name: "[cd]-Oracle-KIX-arm", v4: "203.0.113.15", tags: ["cd"] },
   { name: "[cd]-hetzner-fsn", v4: "203.0.113.16", v6: "2001:db8:16::1", tags: ["cd", "VDS"] },
   { name: "[cd]-hetzner-hel", v4: "203.0.113.17", tags: ["cd", "VDS"] },

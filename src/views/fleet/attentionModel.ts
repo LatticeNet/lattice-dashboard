@@ -19,6 +19,7 @@
  */
 import type { Incident, IncidentAffected, IncidentListQuery } from "@/lib/api/types";
 import type { ProofState } from "@/components/common/proofModel";
+import { unexpectedPorts } from "@/components/services/serviceBalanceModel";
 import { FAILURE_RESULTS, serviceListParams, type FailureReason, type FailureResult } from "@/components/services/serviceRosterModel";
 import { isActive } from "@/views/fleet/incidentsModel";
 
@@ -117,6 +118,10 @@ export const ATTENTION_CLAIMS = [
   "cert_renewal_failingDays",
   "cert_renewal_failingToday",
   "cert_renewal_failingExpired",
+  "ledger_driftNamed",
+  "ledger_driftGone",
+  "ledger_driftReturned",
+  "exposure_unexpectedNamed",
 ] as const;
 
 /**
@@ -143,14 +148,21 @@ export function attentionClaim(incident: Pick<Incident, "kind">, attention: Atte
       if (days < 0) return claim("cert_renewal_failingExpired");
       return days === 0 ? claim("cert_renewal_failingToday") : claim("cert_renewal_failingDays", { n: days });
     }
+    case "ledger.drift":
+      if (attention.advice === "service_gone") return claim("ledger_driftGone");
+      return claim(attention.advice === "service_returned" ? "ledger_driftReturned" : "ledger_driftNamed");
+    case "exposure.unexpected":
+      return claim("exposure_unexpectedNamed");
   }
   return undefined;
 }
 
-export const ADVICE_CODES = ["unit_failed", "crash_loop", "gate_missing", "firewall_missing", "renewal_failed", "renewal_not_scheduled", "renewal_overdue"] as const;
+export const ADVICE_CODES = ["unit_failed", "crash_loop", "gate_missing", "firewall_missing", "renewal_failed", "renewal_not_scheduled", "renewal_overdue", "drifted", "service_gone", "service_returned", "port_unexpected"] as const;
+/** The compared fields an incident's `result` can name, each with a word under fleet.services.signing.field. */
+const DRIFT_FIELDS: readonly string[] = ["listen", "image", "exe", "enabled", "origin", "supervisor"];
 
 export type Advice =
-  | (Phrase & { reason?: FailureReason })
+  | (Phrase & { reason?: FailureReason; /** The fields that differ. */ fields?: string[]; /** The ports nobody signed, and how many more there are. */ ports?: ReturnType<typeof unexpectedPorts> })
   /** A code this console has no sentence for: the server's own text. */
   | { text: string };
 
@@ -165,6 +177,14 @@ export function attentionAdvice(incident: Pick<Incident, "detail" | "title">, at
   if (code === "unit_failed") {
     const reason = failureOf(attention.result);
     return reason ? { key: "advice.unit_failedWith", reason } : { key: "advice.unit_failed" };
+  }
+  if (code === "drifted") {
+    const fields = attention.result.split(",").filter((field) => DRIFT_FIELDS.includes(field));
+    return fields.length ? { key: "advice.driftedIn", fields } : { key: "advice.drifted" };
+  }
+  if (code === "port_unexpected") {
+    const ports = unexpectedPorts(attention.result);
+    return ports.ports.length ? { key: "advice.port_unexpectedOn", ports } : { key: "advice.port_unexpected" };
   }
   if (code === "crash_loop" && attention.restarts > 0) return { key: "advice.crash_loopCount", params: { n: attention.restarts } };
   return { key: `advice.${code}` };
@@ -257,6 +277,8 @@ export interface ServiceMark {
   incidentId: string;
   /** "certificate": the incident is about a certificate this service uses. */
   about: "service" | "certificate";
+  /** It listens on a port nobody signed: the incident's own list of them. */
+  unexpected?: string;
   acknowledged: boolean;
   to: AttentionTarget;
 }
@@ -268,10 +290,15 @@ export function serviceMarks(incidents: readonly Incident[]): Map<string, Servic
     const attention = isActive(incident) ? readAttention(incident) : undefined;
     if (!attention || attention.kind === "control") continue;
     const about = attention.kind;
-    const mark: ServiceMark = { incidentId: incident.id, about, acknowledged: incident.state === "acknowledged", to: incidentTarget(incident) };
+    const mark: ServiceMark = { incidentId: incident.id, about, acknowledged: incident.state === "acknowledged", to: incidentTarget(incident), ...(incident.kind === "exposure.unexpected" ? { unexpected: attention.result } : {}) };
     for (const id of about === "service" ? [attention.id] : servicesUsing(attention)) marks.set(id, [...(marks.get(id) ?? []), mark]);
   }
   return marks;
+}
+
+/** The services with an open incident about a port nobody signed: what `is:unexpected` finds, and Home counts. */
+export function unexpectedServices(incidents: readonly Incident[]): Set<string> {
+  return new Set([...serviceMarks(incidents)].filter(([, marks]) => marks.some((mark) => mark.unexpected !== undefined)).map(([id]) => id));
 }
 
 /** Monitoring's incident list with this one incident in it. A name would match the same unit of another user. */

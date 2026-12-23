@@ -67,7 +67,7 @@ const props = defineProps<{
   window: MonitorWindow;
   source: PathsSource;
   compact: boolean;
-  /** "cd-hs-sh to xuezhang-jp-nat", for the chart's accessible name. */
+  /** "cd-hs-sh to xenolith-jp-nat", for the chart's accessible name. */
   title: string;
   /** The windows the page offers; given, the sheet carries its own control (the page's is under the sheet). */
   offered?: MonitorWindow[];

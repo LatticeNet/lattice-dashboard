@@ -18,7 +18,7 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useLayer } from "@/composables/useLayer";
 import { useProof } from "@/composables/useProof";
 import { useAuthStore } from "@/stores/auth";
-import { formatBytes, formatMoney } from "@/lib/format";
+import { formatBytes, formatCount, formatMoney } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -28,11 +28,15 @@ import MetricStrip, { type Metric } from "@/components/common/MetricStrip.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import ServiceCleanup from "@/components/services/ServiceCleanup.vue";
 import ServiceRoster from "@/components/services/ServiceRoster.vue";
+import { signingOf } from "@/components/services/serviceBalanceModel";
+import { listedCount, serviceListParams } from "@/components/services/serviceRosterModel";
 import { useServiceReport } from "@/components/services/useServiceReport";
+import { useSigningWords } from "@/components/services/useSigningWords";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const { t } = useI18n();
+const words = useSigningWords();
 const auth = useAuthStore();
 
 const isConfined = computed(() => {
@@ -55,6 +59,9 @@ const layer = useLayer<CloudLayer>(
 
 // Read here, not in the list, because the layer row prints its totals whichever layer is open.
 const services = useServiceReport();
+/** Undefined for a server from before signing, whose records were not taken over by anything. */
+const signatures = computed(() => signingOf(services.report.data.value));
+const serviceRowParam = serviceListParams(services.stateKey).row;
 
 const overview = useAsyncData<CloudOverviewResponse>(
   (signal) => api.cloud.overview({ signal }),
@@ -95,8 +102,9 @@ const tabs = computed<LayerTab<CloudLayer>[]>(() => {
     {
       value: "services",
       label: t("platform.cloud.tabs.services"),
-      count: totals?.services,
-      tone: totals?.failed ? "destructive" : totals?.flapping ? "warning" : "default",
+      // The number of the list's first chip: missing services are rows of it, and the totals leave them out.
+      count: signatures.value ? listedCount(signatures.value.services) : totals?.services,
+      tone: totals?.failed ? "destructive" : totals?.flapping || totals?.drifted || totals?.gone || totals?.returned ? "warning" : "default",
     },
     { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
     { value: "databases", label: t("platform.cloud.tabs.databases"), count: databases.data.value?.length ?? 0 },
@@ -166,13 +174,6 @@ function formatRoutePath(prefix: string | undefined): string {
 }
 
 const creating = ref(false);
-const workloadForm = reactive({
-  name: "",
-  kind: "native_worker",
-  target_ref: "",
-  node_id: "",
-  listen_port: 8080,
-});
 const dbForm = reactive({
   name: "",
   engine: "sqlite_litestream",
@@ -199,10 +200,7 @@ async function confirmDelete() {
   if (!target) return;
   deleting.value = true;
   try {
-    if (target.kind === "workloads") {
-      await api.cloud.workloads.remove(target.id);
-      await workloads.refresh();
-    } else if (target.kind === "databases") {
+    if (target.kind === "databases") {
       await api.cloud.databases.remove(target.id);
       await databases.refresh();
     } else {
@@ -226,47 +224,22 @@ async function refreshAll() {
   await Promise.all(tasks);
 }
 
-/** A service was registered from the list: the record is a workload, so the workloads and their count are stale. */
-async function onServiceRegistered() {
-  await workloads.refresh();
-  if (canReadOverview.value) await overview.refresh();
-}
-
-async function submitWorkload() {
-  if (!workloadForm.name.trim() || !workloadForm.target_ref.trim()) return;
-  creating.value = true;
-  try {
-    const refVal = workloadForm.target_ref.trim();
-    const isContainer = workloadForm.kind === "docker_compose";
-    const isSystemd = workloadForm.kind === "systemd";
-    await api.cloud.workloads.upsert({
-      name: workloadForm.name.trim(),
-      kind: workloadForm.kind,
-      image: isContainer ? refVal : undefined,
-      service_unit_name: isSystemd ? refVal : undefined,
-      artifact_url: !isContainer && !isSystemd ? refVal : undefined,
-      inspect_endpoint:
-        workloadForm.kind === "native_worker"
-          ? `http://127.0.0.1:${Number(workloadForm.listen_port) || 8080}/__lattice/v1/inspect`
-          : undefined,
-      digest_sha256: "sha256:declarative",
-      listen_port: Number(workloadForm.listen_port) || 8080,
-      enabled: true,
-      placement: {
-        mode: workloadForm.node_id ? "pinned" : "group_affinity",
-        node_id: workloadForm.node_id.trim() || undefined,
-      },
-    });
-    workloadForm.name = "";
-    workloadForm.target_ref = "";
-    await workloads.refresh();
-    if (canReadOverview.value) await overview.refresh();
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : String(err));
-  } finally {
-    creating.value = false;
-  }
-}
+/**
+ * What became of each old record: the service that is signed, or why the
+ * record still waits for a decision. Both come from the services report, so
+ * without that read the column is left out.
+ */
+const recordServices = computed(() => new Map((signatures.value?.services ?? []).flatMap((row) => (row.workload_id && row.declaration ? [[row.workload_id, row] as const] : []))));
+const recordPending = computed(() => new Map((signatures.value?.pending ?? []).map((record) => [record.record_id, record] as const)));
+/** How many records wait, by reason, for the line under them. */
+const pendingLine = computed(() => {
+  const counts = new Map<string, number>();
+  for (const { reason } of recordPending.value.values()) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  const n = recordPending.value.size;
+  if (!n) return "";
+  const reasons = [...counts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => t("fleet.services.nameWithUser", { name: words.recordReason(reason), user: formatCount(count) }));
+  return t("fleet.services.signing.records.waiting", { n: formatCount(n), reasons: reasons.join(t("fleet.services.listJoin")) }, n);
+});
 
 async function submitDatabase() {
   if (!dbForm.name.trim() || !dbForm.node_id.trim()) return;
@@ -341,60 +314,21 @@ async function submitRoute() {
     <LayerTabs v-model="layer" :tabs="tabs" :label="$t('platform.cloud.tabsLabel')" />
 
     <template v-if="layer === 'services'">
-      <ServiceRoster :source="services" :nodes="nodes" @registered="onServiceRegistered" />
+      <ServiceRoster :source="services" :nodes="nodes" />
       <ServiceCleanup />
     </template>
 
     <section v-else-if="layer === 'workloads'" class="space-y-4">
-      <form
-        v-if="canWrite"
-        class="grid gap-3 rounded-md border border-border bg-card p-4 sm:grid-cols-6"
-        @submit.prevent="submitWorkload"
-      >
-        <Input
-          v-model="workloadForm.name"
-          :aria-label="$t('platform.cloud.workloads.namePlaceholder')"
-          :placeholder="$t('platform.cloud.workloads.namePlaceholder')"
-        />
-        <select
-          v-model="workloadForm.kind"
-          :aria-label="$t('platform.cloud.workloads.kindLabel')"
-          class="h-9 rounded border border-input bg-background px-2.5 text-xs text-foreground"
-        >
-          <option value="native_worker">{{ $t("platform.cloud.workloads.kinds.native_worker") }}</option>
-          <option value="native_pages">{{ $t("platform.cloud.workloads.kinds.native_pages") }}</option>
-          <option value="systemd">{{ $t("platform.cloud.workloads.kinds.systemd") }}</option>
-          <option value="docker_compose">{{ $t("platform.cloud.workloads.kinds.docker_compose") }}</option>
-          <option value="custom_driver">{{ $t("platform.cloud.workloads.kinds.custom_driver") }}</option>
-        </select>
-        <Input
-          v-model="workloadForm.target_ref"
-          :aria-label="$t('platform.cloud.workloads.targetPlaceholder')"
-          :placeholder="$t('platform.cloud.workloads.targetPlaceholder')"
-          class="sm:col-span-2"
-        />
-        <select
+      <p v-if="signatures" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="workloads-moved">
+        <span>{{ $t("fleet.services.signing.records.moved") }}</span>
+        <RouterLink
           v-if="canReadNodes"
-          v-model="workloadForm.node_id"
-          :aria-label="$t('platform.cloud.columns.substrateNode')"
-          class="h-9 rounded border border-input bg-background px-2.5 text-xs text-foreground"
+          to="/platform/cloud"
+          class="inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
         >
-          <option value="">{{ $t("platform.cloud.workloads.autoPlace") }}</option>
-          <option v-for="n in nodes.data.value ?? []" :key="n.id" :value="n.id">
-            {{ n.display_name || n.name || n.id }}
-          </option>
-        </select>
-        <Input
-          v-else
-          v-model="workloadForm.node_id"
-          :aria-label="$t('common.nodePicker.idPlaceholder')"
-          :placeholder="$t('common.nodePicker.idPlaceholder')"
-        />
-        <Button type="submit" size="sm" :disabled="creating" class="h-9 gap-1.5">
-          <Plus class="size-3.5" aria-hidden="true" />
-          {{ $t("platform.cloud.workloads.deploy") }}
-        </Button>
-      </form>
+          {{ $t("fleet.services.signing.records.open") }}
+        </RouterLink>
+      </p>
 
       <div class="overflow-x-auto rounded-md border border-border bg-card">
         <table class="w-full text-left text-xs">
@@ -405,7 +339,7 @@ async function submitRoute() {
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.artifact") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.substrateNode") }}</th>
               <th class="px-3 py-2.5 font-medium">{{ $t("platform.cloud.columns.port") }}</th>
-              <th class="px-3 py-2.5 font-medium text-right">{{ $t("platform.cloud.columns.actions") }}</th>
+              <th v-if="signatures" class="px-3 py-2.5 font-medium">{{ $t("fleet.services.signing.records.state") }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
@@ -443,22 +377,29 @@ async function submitRoute() {
               <td class="px-3 py-2.5 font-mono text-[11px] tabular-nums">
                 {{ w.listen_port ? `:${w.listen_port}` : $t("common.misc.none") }}
               </td>
-              <td class="px-3 py-2.5 text-right">
-                <Button
-                  v-if="canWrite"
-                  variant="ghost"
-                  size="icon"
-                  class="size-7 text-muted-foreground hover:text-destructive"
-                  :aria-label="$t('common.actions.delete')"
-                  @click="promptDelete('workloads', w.id, w.name, false)"
+              <td v-if="signatures" class="px-3 py-2.5">
+                <RouterLink
+                  v-if="recordServices.get(w.id)"
+                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordServices.get(w.id)!.id } }"
+                  class="text-foreground underline decoration-dotted underline-offset-2 hover:decoration-solid"
                 >
-                  <Trash2 class="size-3.5" aria-hidden="true" />
-                </Button>
+                  {{ $t("fleet.services.signing.records.signed") }}
+                </RouterLink>
+                <RouterLink
+                  v-else-if="recordPending.get(w.id)?.service_id"
+                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordPending.get(w.id)!.service_id } }"
+                  class="inline-block text-foreground underline decoration-dotted underline-offset-2 first-letter:uppercase hover:decoration-solid"
+                >
+                  {{ words.recordReason(recordPending.get(w.id)!.reason) }}
+                </RouterLink>
+                <span v-else-if="recordPending.has(w.id)" class="inline-block text-muted-foreground first-letter:uppercase">{{ words.recordReason(recordPending.get(w.id)!.reason) }}</span>
+                <span v-else class="text-muted-foreground">{{ $t("common.misc.none") }}</span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p v-if="pendingLine" class="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="records-pending">{{ pendingLine }}</p>
     </section>
 
     <!-- Native LWP v1 Workload Protocol & Plugin UI SDK Spec -->

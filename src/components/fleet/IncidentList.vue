@@ -277,6 +277,12 @@ function affectsLine(attention: Attention): string {
   return more > 0 ? t("fleet.keepalive.affects.more", { names, n: more }) : t("fleet.keepalive.affects.named", { names });
 }
 
+/** "8080 (all addresses), 9000 (private network) and 3 more". */
+function portsLine({ ports, more }: { ports: { port: string; reach: string }[]; more: number }, join: string): string {
+  const names = ports.map(({ port, reach }) => t("fleet.services.signing.portAt", { port, reach: t(`fleet.services.ports.reach.${reach}`) })).join(join);
+  return more > 0 ? t("fleet.services.signing.andMore", { names, n: more }) : names;
+}
+
 function adviceLine(incident: Incident, attention: Attention): string {
   const advice = attentionAdvice(incident, attention);
   if (!advice) return "";
@@ -290,7 +296,10 @@ function adviceLine(incident: Incident, attention: Attention): string {
         ? t(`fleet.services.state.result.${reason.result}`)
         : reason.text;
   const n = advice.params?.n;
-  return t(`fleet.keepalive.${advice.key}`, { n: typeof n === "number" ? formatCount(n) : "", reason: why });
+  const join = t("fleet.keepalive.affects.join");
+  const fields = (advice.fields ?? []).map((field) => t(`fleet.services.signing.field.${field}`)).join(join);
+  const ports = advice.ports ? portsLine(advice.ports, join) : "";
+  return t(`fleet.keepalive.${advice.key}`, { n: typeof n === "number" ? formatCount(n) : "", reason: why, fields, ports });
 }
 
 /**

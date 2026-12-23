@@ -18,16 +18,16 @@ function matrix(paths: PathView[]) {
     sources: [
       { node_id: "sh", name: "cd-hs-sh" },
       { node_id: "fsn", name: "hetzner-fsn" },
-      { node_id: "jp", name: "xuezhang-jp-nat" },
+      { node_id: "jp", name: "xenolith-jp-nat" },
     ],
     targets: [
-      { node_id: "jp", name: "xuezhang-jp-nat", country: "JP" },
+      { node_id: "jp", name: "xenolith-jp-nat", country: "JP" },
       { node_id: "de", name: "hetzner-fsn", country: "DE" },
       { node_id: "us", name: "racknerd-la", country: "US" },
     ],
     paths,
   };
-  return buildPathsMatrix(response, { checkName: (id) => (id === "mon_ping_jp" ? "Ping xuezhang-jp-nat" : id === "mon_status" ? "Status page" : undefined) });
+  return buildPathsMatrix(response, { checkName: (id) => (id === "mon_ping_jp" ? "Ping xenolith-jp-nat" : id === "mon_status" ? "Status page" : undefined) });
 }
 
 test("a node's paths split into those that end at it and those that start from it", () => {
@@ -73,17 +73,17 @@ test("the other end is the source when reached, the target when reaching; checks
   const [generated, check] = [m.paths[0]!, m.paths[1]!];
   // Every check is named (design 32 R3); the path set's, unmigrated, by the name it goes by.
   assert.deepEqual(otherEnd(generated, "reachedBy"), { name: "cd-hs-sh", check: "Fleet mesh" });
-  assert.deepEqual(otherEnd(check, "reachedBy"), { name: "cd-hs-sh", check: "Ping xuezhang-jp-nat" });
-  assert.deepEqual(otherEnd(generated, "reaches"), { name: "xuezhang-jp-nat", check: "Fleet mesh" });
+  assert.deepEqual(otherEnd(check, "reachedBy"), { name: "cd-hs-sh", check: "Ping xenolith-jp-nat" });
+  assert.deepEqual(otherEnd(generated, "reaches"), { name: "xenolith-jp-nat", check: "Fleet mesh" });
   // A check to a node reaches the node (design 32 D1); the check is named beside it.
-  assert.deepEqual(otherEnd(check, "reaches"), { name: "xuezhang-jp-nat", check: "Ping xuezhang-jp-nat" });
+  assert.deepEqual(otherEnd(check, "reaches"), { name: "xenolith-jp-nat", check: "Ping xenolith-jp-nat" });
   // The pair sits in the node's row whichever check measures it (design 32 R1).
-  assert.equal(check.targetName, "xuezhang-jp-nat");
-  assert.equal(check.targetNodeName, "xuezhang-jp-nat");
+  assert.equal(check.targetName, "xenolith-jp-nat");
+  assert.equal(check.targetNodeName, "xenolith-jp-nat");
 });
 
 test("the Monitoring link filters by target or by source, quoting names the query would split", () => {
-  assert.equal(monitoringQuery("reachedBy", "xuezhang-jp-nat"), "target:xuezhang-jp-nat");
+  assert.equal(monitoringQuery("reachedBy", "xenolith-jp-nat"), "target:xenolith-jp-nat");
   assert.equal(monitoringQuery("reaches", "my node: 2"), 'source:"my node: 2"');
 });
 

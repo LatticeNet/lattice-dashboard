@@ -72,7 +72,7 @@ const props = withDefaults(
     /** Phone layout: the readout is a fixed row above the chart. */
     compact?: boolean;
     height?: number;
-    /** Accessible name, such as "cd-hs-sh to xuezhang-jp-nat, last 7 days". */
+    /** Accessible name, such as "cd-hs-sh to xenolith-jp-nat, last 7 days". */
     label: string;
     /** Set when the path reads unknown with a reason: what the readout says of a bucket with no answer, which is then not drawn as an outage. */
     unmeasuredNote?: string;

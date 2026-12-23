@@ -253,7 +253,7 @@ export function seedDefinitions(nodes: readonly DefinitionNode[], groupIds: read
     name: "Ping APAC from domestic",
     type: "icmp",
     sources,
-    targets: { nodes: some("[cd]-xuezhang-jp-nat", "[cd]-linode-sgp", "[cd]-gomami-hk-turin-mini") },
+    targets: { nodes: some("[cd]-xenolith-jp-nat", "[cd]-linode-sgp", "[cd]-gomami-hk-turin-mini") },
     interval_sec: 10,
     timeout_sec: 5,
     packets: 3,

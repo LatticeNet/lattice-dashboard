@@ -77,7 +77,7 @@ const FLEET: Entry[] = [
   { node: "cd-gomami-jpn", vendor: "Gomami", region: "Japan, Tokyo, Tokyo", price: 2900, currency: "USD", cycle: "monthly", due: 12, purchasedDaysAgo: 140, autoRoll: true, detail: true },
   { node: "cd-qqpw-vds-cd1", vendor: "QQPW", region: "US, Hawaii", price: 3500, currency: "USD", cycle: "monthly", due: 13, purchasedDaysAgo: 200, autoRoll: true, detail: true },
   { node: "cd-volcengine-shanghai", vendor: "火山云", region: "China, Shanghai", price: 2890, currency: "CHY", cycle: "monthly", due: 11, purchasedDaysAgo: 80, autoRoll: true, detail: true },
-  { node: "cd-xuezhang-canada-nat", vendor: "xuezhang", region: "Canada, Ontario", price: 3500, currency: "CHY", cycle: "monthly", due: 4, purchasedDaysAgo: 300, autoRoll: true, console: true, detail: true },
+  { node: "cd-xenolith-canada-nat", vendor: "xenolith", region: "Canada, Ontario", price: 3500, currency: "CHY", cycle: "monthly", due: 4, purchasedDaysAgo: 300, autoRoll: true, console: true, detail: true },
   { node: "openjobs-vpn-dmit-1", vendor: "DMIT", region: "United States, California, Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 9, purchasedDaysAgo: 60, autoRoll: true, detail: true },
   { node: "openjobs-vpn-dmit-2", vendor: "DMIT", region: "United States, California, Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 9, purchasedDaysAgo: 60, autoRoll: true, detail: true },
   { node: "openjobs-vpn-dmit-3", vendor: "DMIT", region: "United States, California, Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 9, purchasedDaysAgo: 60, autoRoll: true, detail: true },
@@ -91,7 +91,7 @@ const FLEET: Entry[] = [
   { node: "cd-dmit-pro-malibu", vendor: "DMIT", region: "United States, California, Los Angeles", price: 3990, currency: "USD", cycle: "annual", due: 93, purchasedDaysAgo: 272, autoRoll: true, console: true, detail: true },
   { node: "cd-legendVPS", vendor: "LegendVPS", region: "SP", price: 3000, currency: "USD", cycle: "annual", due: 76, purchasedDaysAgo: 289, autoRoll: true, detail: true },
   { node: "cd-mkcloud-hr-iplc", vendor: "McCloud", region: "China, Hebei - JP, Tokyo", price: 18800, currency: "CHY", cycle: "monthly", due: 22, purchasedDaysAgo: 400, autoRoll: true, console: true, detail: true, reminders: true },
-  { node: "cd-xuezhang-jp-nat", vendor: "xuezhang", region: "Japan, Tokyo", price: 3500, currency: "CHY", cycle: "monthly", due: 23, purchasedDaysAgo: 160, autoRoll: true, detail: true },
+  { node: "cd-xenolith-jp-nat", vendor: "xenolith", region: "Japan, Tokyo", price: 3500, currency: "CHY", cycle: "monthly", due: 23, purchasedDaysAgo: 160, autoRoll: true, detail: true },
   // States on top of the production shape.
   { node: "cd-racknerd-la", vendor: "RackNerd", region: "US, Los Angeles", price: 1099, currency: "USD", cycle: "annual", due: -6, purchasedDaysAgo: 371, autoRoll: false, reminders: true, detail: true },
   { node: "cd-bandwagon-dc6", vendor: "BandwagonHost", region: "US, Los Angeles", price: 4999, currency: "USD", cycle: "quarterly", purchasedDaysAgo: 30 },
@@ -110,7 +110,7 @@ const VENDORS: MachineVendorView[] = [
   { id: "derived:gomami", name: "Gomami" },
   { id: "derived:aaitr", name: "AaiTr" },
   { id: "derived:volc", name: "火山云" },
-  { id: "derived:xuezhang", name: "xuezhang" },
+  { id: "derived:xenolith", name: "xenolith" },
 ];
 
 function nodeId(index: number): string {

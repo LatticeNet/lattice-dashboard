@@ -312,7 +312,7 @@ test("a 403 is told apart from other refusals", () => {
 const PLAN: BeaconPlan = {
   kind: "node.beacon",
   node_id: "jp",
-  node_name: "[cd]-xuezhang-jp-nat",
+  node_name: "[cd]-xenolith-jp-nat",
   action: "change",
   beacon: { enabled: true, port: 51000, bind: "10.0.0.5", endpoint: "203.0.113.12:51000", limits: DEFAULT_BEACON_LIMITS },
   previous: { enabled: true, port: 47231, bind: "10.0.0.5", endpoint: "203.0.113.12:47231", limits: DEFAULT_BEACON_LIMITS },
@@ -412,11 +412,11 @@ test("a refusal marks the field it is about, from a blocking finding or the serv
 /* ---- A change plan the sources need (the server's replan) ---- */
 
 test("replan: the server's word is read as sent, and the form it opens files exactly the server's request", () => {
-  const node = { id: "jp", name: "xuezhang-jp-nat", internal_ip: "10.0.0.5", public_ip: "203.0.113.12" };
-  const replan = { node_id: "jp", name: "xuezhang-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: ["mk"], request: { node_id: "jp", action: "change" as const } };
+  const node = { id: "jp", name: "xenolith-jp-nat", internal_ip: "10.0.0.5", public_ip: "203.0.113.12" };
+  const replan = { node_id: "jp", name: "xenolith-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: ["mk"], request: { node_id: "jp", action: "change" as const } };
   const v = view({ replan });
-  const item = replanOf(v, "xuezhang-jp-nat");
-  assert.deepEqual(item, { nodeId: "jp", name: "xuezhang-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: ["mk"], pendingApprovalId: undefined, request: { node_id: "jp", action: "change" } });
+  const item = replanOf(v, "xenolith-jp-nat");
+  assert.deepEqual(item, { nodeId: "jp", name: "xenolith-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: ["mk"], pendingApprovalId: undefined, request: { node_id: "jp", action: "change" } });
   // Pre-filled from what the server provides: the change form opens on the applied settings, and untouched it asks
   // for nothing but the change, which keeps the port, bind address and endpoint and re-plans the sources.
   assert.deepEqual(buildBeaconPlanRequest(node, "change", formFor("change", v, node), v), item!.request);
@@ -441,9 +441,9 @@ test("replan: the server's word is read as sent, and the form it opens files exa
 
 test("replan: from a server before it, the same rule from the sources (the server's beaconReplanFor)", () => {
   // NetGuard: hetzner-fsn uses the beacon unadmitted, mkcloud is admitted but left; both need the plan.
-  assert.deepEqual(replanOf(view(), "xuezhang-jp-nat"), {
+  assert.deepEqual(replanOf(view(), "xenolith-jp-nat"), {
     nodeId: "jp",
-    name: "xuezhang-jp-nat",
+    name: "xenolith-jp-nat",
     reason: "firewall_pending",
     added: ["fsn"],
     removed: ["mk"],
@@ -485,40 +485,40 @@ test("replan: the scopes to file it, and what is said, in plain words", () => {
 
 test("replan: a server that words it omits the field when nothing is needed, and that absence is an answer", () => {
   // view() needs a plan by the sources' rule (fsn unadmitted, mk left); a server known to word it said none by omitting replan.
-  assert.equal(replanOf(view(), "xuezhang-jp-nat", true), undefined);
+  assert.equal(replanOf(view(), "xenolith-jp-nat", true), undefined);
   // Unknown server (no paths read, or one before the follow-ups): the rule from the sources stands in for it.
-  assert.equal(replanOf(view(), "xuezhang-jp-nat", false)?.reason, "firewall_pending");
+  assert.equal(replanOf(view(), "xenolith-jp-nat", false)?.reason, "firewall_pending");
   // A replan the server sends is read either way.
-  const replan = { node_id: "jp", name: "xuezhang-jp-nat", reason: "beacon_source_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" as const } };
+  const replan = { node_id: "jp", name: "xenolith-jp-nat", reason: "beacon_source_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" as const } };
   assert.equal(replanOf(view({ replan }), "", true)?.reason, "beacon_source_pending");
 });
 
 test("replan: the beacon read again for the action decides over an older paths read", () => {
-  const node = { id: "jp", name: "xuezhang-jp-nat", internal_ip: "10.0.0.5", public_ip: "203.0.113.12" };
+  const node = { id: "jp", name: "xenolith-jp-nat", internal_ip: "10.0.0.5", public_ip: "203.0.113.12" };
   // The paths read as the server sends it before anyone files the plan: beacon_replans with no waiting approval.
   const matrix = buildPathsMatrix({
     window: "1h",
     sources: [{ node_id: "fsn", name: "hetzner-fsn" }],
-    targets: [{ node_id: "jp", name: "xuezhang-jp-nat" }],
+    targets: [{ node_id: "jp", name: "xenolith-jp-nat" }],
     paths: [],
-    beacon_replans: [{ node_id: "jp", name: "xuezhang-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" } }],
+    beacon_replans: [{ node_id: "jp", name: "xenolith-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" } }],
   } as unknown as PathsResponse);
   const offered = matrix.replans.get("jp");
   assert.ok(offered && !offered.pendingApprovalId, "the surface offers the plan itself");
-  const replan = { node_id: "jp", name: "xuezhang-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" as const } };
+  const replan = { node_id: "jp", name: "xenolith-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" as const } };
 
   // Nothing filed meanwhile: the plan sheet opens on the fresh word, which files exactly the server's request.
   const fresh = view({ replan });
-  const plan = replanStep(fresh, "xuezhang-jp-nat", matrix.replansKnown);
+  const plan = replanStep(fresh, "xenolith-jp-nat", matrix.replansKnown);
   assert.ok(plan.kind === "plan");
   assert.deepEqual(buildBeaconPlanRequest(node, "change", formFor("change", fresh, node), fresh), plan.item.request);
 
   // A plan was filed since (another tab, another operator): the beacon names it, as the server's beaconView does in
   // both its pending_approval_id and its replan. The action reviews that plan instead of filing a second one.
-  const waits = replanStep(view({ pending_approval_id: "apr_4", replan: { ...replan, pending_approval_id: "apr_4" } }), "xuezhang-jp-nat", matrix.replansKnown);
+  const waits = replanStep(view({ pending_approval_id: "apr_4", replan: { ...replan, pending_approval_id: "apr_4" } }), "xenolith-jp-nat", matrix.replansKnown);
   assert.deepEqual(waits.kind === "waits" && [waits.approvalId, waits.item.pendingApprovalId], ["apr_4", "apr_4"]);
   // From a server before the follow-ups the rule from the sources finds the same waiting plan.
-  const before = replanStep(view({ pending_approval_id: "apr_5" }), "xuezhang-jp-nat", false);
+  const before = replanStep(view({ pending_approval_id: "apr_5" }), "xenolith-jp-nat", false);
   assert.equal(before.kind === "waits" && before.approvalId, "apr_5");
 
   // The plan applied since: the beacon omits replan, and nothing opens.

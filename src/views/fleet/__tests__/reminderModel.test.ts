@@ -76,7 +76,7 @@ test("a rule routes renewals when it names the event, names *, or names nothing"
 
 test("coverage counts dated machines with reminders on, and finds the soonest reminder", () => {
   const fleet: ReminderMachine[] = [
-    machine("cd-xuezhang-jp-nat", "2026-10-06"),
+    machine("cd-xenolith-jp-nat", "2026-10-06"),
     machine("openjobs-vpn-dmit-1", "2026-10-20", { auto_roll: true }),
     machine("openjobs-vpn-dmit-2", "2026-10-20", { auto_roll: true }),
     machine("turned-off", "2026-10-08", { reminders_enabled: false }),
@@ -87,7 +87,7 @@ test("coverage counts dated machines with reminders on, and finds the soonest re
   const coverage = reminderCoverage(fleet, TODAY);
   assert.equal(coverage.covered, 3);
   assert.equal(coverage.off, 1);
-  assert.equal(coverage.next?.machine.label, "cd-xuezhang-jp-nat");
+  assert.equal(coverage.next?.machine.label, "cd-xenolith-jp-nat");
   assert.deepEqual(coverage.next?.reminder, { offset: 7, at: TODAY, inDays: 0, renewal: "2026-10-06" });
   assert.equal(coverage.sameDay, 1);
 });

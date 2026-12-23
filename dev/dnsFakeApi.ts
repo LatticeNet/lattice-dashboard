@@ -16,7 +16,7 @@
  * The fixture is the production shape, not invented traffic. dns.roobli.org
  * really is dnsproxy on [cd]-DMIT-pro-malibu holding udp/tcp 53, tcp 2053 and
  * tcp 8443, with a certificate reported as expiring 2026-11-17, and the fleet
- * really does run unbound on [cd]-xuezhang-jp-NAT. The drift row is the one
+ * really does run unbound on [cd]-xenolith-jp-NAT. The drift row is the one
  * deliberate departure: it is the state a page cannot be checked without.
  */
 import type {
@@ -57,7 +57,7 @@ interface FleetEntry {
 const FLEET: FleetEntry[] = [
   { id: "node_ob46mh4ltshdpkhc", name: "[cd]-DMIT-pro-malibu", ip: "154.17.12.165", country: "US", lat: 34.0522, lon: -118.2437 },
   { id: "node_pk6zjl4rf6cpmzgz", name: "[Metix]-VIRCS-ATT-VDS", ip: "12.22.163.232", country: "US", lat: 33.6839, lon: -117.7947 },
-  { id: "xuezhang-jp", name: "[cd]-xuezhang-jp-NAT", ip: "126.66.31.1", country: "JP", lat: 35.6549, lon: 139.6946 },
+  { id: "xenolith-jp", name: "[cd]-xenolith-jp-NAT", ip: "126.66.31.1", country: "JP", lat: 35.6549, lon: 139.6946 },
   { id: "dmit-1", name: "[Metix]-DMIT-1", ip: "64.186.230.101", country: "US", lat: 34.0522, lon: -118.2437 },
   { id: "dmit-eb-wee", name: "[cd]-DMIT-eb-wee", ip: "154.17.233.187", country: "US", lat: 42.6526, lon: -73.7562 },
   { id: "gomami-jpn", name: "[Metix]-gomami-jp-pulse-mini", ip: "103.112.1.30", country: "JP", lat: 35.6549, lon: 139.6946 },
@@ -113,10 +113,10 @@ const deployments: DNSDeploymentView[] = [
     updated_at: iso(-9 * DAY),
   },
   {
-    id: "dns_observed_xuezhang",
-    name: "xuezhang lan resolver",
-    node_id: "xuezhang-jp",
-    node_name: "[cd]-xuezhang-jp-NAT",
+    id: "dns_observed_xenolith",
+    name: "xenolith lan resolver",
+    node_id: "xenolith-jp",
+    node_name: "[cd]-xenolith-jp-NAT",
     engine: "external",
     listen_port: 53,
     enable_udp: true,
@@ -127,10 +127,10 @@ const deployments: DNSDeploymentView[] = [
     // what it serves.
     exposure: "mesh",
     zones: [
-      { suffix: "xuezhang.example", mode: "forward", upstreams: ["10.10.0.1"] },
+      { suffix: "xenolith.example", mode: "forward", upstreams: ["10.10.0.1"] },
       { suffix: "ads.example", mode: "block" },
     ],
-    hostname: "resolver.xuezhang.example",
+    hostname: "resolver.xenolith.example",
     listeners: [
       { protocol: "udp", port: 53, process: "unbound" },
       { protocol: "tcp", port: 53, process: "unbound" },
@@ -140,8 +140,8 @@ const deployments: DNSDeploymentView[] = [
     drift: {
       status: "drift",
       findings: [
-        "tcp/6053 is not listening on [cd]-xuezhang-jp-NAT (reality collected 2026-09-04T12:41:00Z)",
-        "udp/53 on [cd]-xuezhang-jp-NAT is owned by dnsproxy, recorded as unbound",
+        "tcp/6053 is not listening on [cd]-xenolith-jp-NAT (reality collected 2026-09-04T12:41:00Z)",
+        "udp/53 on [cd]-xenolith-jp-NAT is owned by dnsproxy, recorded as unbound",
       ],
       reality_collected_at: iso(-19 * MINUTE),
     },

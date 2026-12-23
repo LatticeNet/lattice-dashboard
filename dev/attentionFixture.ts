@@ -19,13 +19,13 @@
  * fail:later (the first read lands), missing (404).
  *
  * `?fail=incidents` fails every incident read, `?fail=incidents:later` all but
- * the first.
+ * the first of each question.
  */
 import { ApiError } from "@/lib/api/client";
 import type { CleanupItem, CleanupReport, Incident, IncidentAffected, IncidentListQuery, IncidentListResponse } from "@/lib/api/index";
 import { eventSeverity } from "@/lib/incidentSeverity";
 
-import { MACHINES } from "./servicesFixture";
+import { MACHINES, OLD_SERVER } from "./servicesFixture";
 
 const PARAMS = new URLSearchParams(window.location.search);
 export const ATTENTION = PARAMS.get("attention") ?? "kinds";
@@ -80,6 +80,10 @@ function service(kind: "service.failed" | "service.crash_loop", machine: string,
   });
 }
 
+function signature(kind: "ledger.drift" | "exposure.unexpected", machine: string, local: string, age: number, over: Partial<Incident>, supervisor = "systemd"): Incident {
+  return open(kind, machine, age, { subject: `${local} on ${machine}`, subject_kind: "service", subject_id: unit(machine, local, supervisor), ...over });
+}
+
 function certificate(machine: string, name: string, age: number, over: Partial<Incident>): Incident {
   return open("cert.renewal_failing", machine, age, {
     subject: `Certificate ${name} on ${machine}`,
@@ -117,9 +121,9 @@ function kinds(): Incident[] {
     }),
     service("service.crash_loop", "batch-1", "worker.service", 9 * DAY, { restarts: 140000, result: "exit-code" }),
     service("service.failed", "app-2", "legacy-importer", 26 * HOUR, { result: "exit status 137", affects: { status: "none", items: [] }, state: "acknowledged", acked_by: "operator", acked_at: ago(25 * HOUR) }, "container"),
-    service("service.failed", "home-nas", "1000/syncthing.service", 41 * MINUTE, { result: "exit-code" }, "systemd-user"),
+    service("service.failed", "host-1", "1000/syncthing.service", 41 * MINUTE, { result: "exit-code" }, "systemd-user"),
     // The same unit of another user: each mark leads to its own incident.
-    service("service.failed", "home-nas", "1001/syncthing.service", 40 * MINUTE, { result: "exit-code" }, "systemd-user"),
+    service("service.failed", "host-1", "1001/syncthing.service", 40 * MINUTE, { result: "exit-code" }, "systemd-user"),
     service("service.failed", "build-1", RUNNER, 14 * MINUTE, {
       result: "",
       owed_open: true,
@@ -147,6 +151,11 @@ function kinds(): Incident[] {
     certificate("db-1", "db.example.org", 31 * DAY, { advice: "renewal_failed", days_left: -2 }),
     service("service.failed", "db-2", "redis-server.service", 5 * MINUTE, { advice: "disk_full", detail: "redis-server.service on db-2 failed: the disk that holds its data is full." }),
     service("service.failed", "edge-07", "gone.service", 8 * MINUTE, { affects: named(capability("print jobs", "cups")) }),
+    signature("ledger.drift", "app-1", "shop/web", 2 * HOUR, { advice: "drifted", result: "listen,image" }, "compose"),
+    signature("ledger.drift", "edge-05", "status-page.service", 31 * MINUTE, { advice: "service_gone" }),
+    signature("ledger.drift", "relay-6", "realm.service", 50 * MINUTE, { advice: "service_returned" }),
+    // relay-4 has a baseline, and nobody signed this service.
+    signature("exposure.unexpected", "relay-4", "frps.service", 12 * MINUTE, { advice: "port_unexpected", result: "tcp/0.0.0.0:7000" }),
     service("service.failed", "app-1", "docker.service", 5 * HOUR, { state: "resolved", resolved_at: ago(4 * HOUR), notified: "resolved", notified_at: ago(4 * HOUR), affects: named(capability("containers on this machine", "docker")) }),
   ];
 }
@@ -176,13 +185,17 @@ function build(): Incident[] {
   }
 }
 
-let incidents = build();
+/** Kinds that only a server with signatures opens. */
+const SIGNING_KINDS = new Set(["ledger.drift", "exposure.unexpected"]);
+let incidents = build().filter((incident) => !OLD_SERVER || !SIGNING_KINDS.has(incident.kind));
 const FAIL = PARAMS.get("fail");
-let incidentReads = 0;
+/** Reads by question: Home asks twice, for its panel and for its counts. */
+const incidentReads = new Map<string, number>();
 
 export function listIncidents(query: IncidentListQuery = {}): IncidentListResponse {
-  incidentReads += 1;
-  if (FAIL === "incidents" || (FAIL === "incidents:later" && incidentReads > 1)) throw new ApiError(502, "bad_gateway", "incidents read failed: upstream timed out after 10s");
+  const question = JSON.stringify(query);
+  incidentReads.set(question, (incidentReads.get(question) ?? 0) + 1);
+  if (FAIL === "incidents" || (FAIL === "incidents:later" && incidentReads.get(question)! > 1)) throw new ApiError(502, "bad_gateway", "incidents read failed: upstream timed out after 10s");
   const states = query.state?.split(",");
   return {
     incidents: incidents.filter((incident) => (!states || states.includes(incident.state)) && (!query.node_id || incident.node_id === query.node_id)).slice(0, query.limit ?? 500).map((incident) => ({ ...incident })),

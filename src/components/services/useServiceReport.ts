@@ -22,6 +22,8 @@ import { serviceListParams, systemCodec } from "./serviceRosterModel";
 
 export interface ServiceReportSource {
   report: AsyncData<ServiceReport>;
+  /** Read again past the client's short answer cache: after a refusal that says the last answer is out of date. */
+  readFresh: () => Promise<void>;
   /** System parts are asked for and shown. */
   showSystem: WritableComputedRef<boolean>;
   /** The session reads some nodes only, so every count here is over those. */
@@ -37,13 +39,20 @@ export function useServiceReport(options: { nodeId?: () => string | undefined; s
   const showSystem = bindQueryParam(useOwnedRoute(), serviceListParams(stateKey).system, systemCodec);
   const canRead = auth.can("node:read");
 
+  let fresh = false;
   const report = useAsyncData<ServiceReport>(
     (signal) => {
+      const past = fresh;
+      fresh = false;
       if (!canRead) return Promise.reject(new ApiError(403, "capability_denied", "forbidden"));
-      return api.services.list({ node_id: options.nodeId?.(), system: showSystem.value ? 1 : undefined }, { signal });
+      return api.services.list({ node_id: options.nodeId?.(), system: showSystem.value ? 1 : undefined }, { signal, fresh: past });
     },
     { pollInterval: canRead ? SERVICE_POLL_MS : 0 },
   );
+  function readFresh(): Promise<void> {
+    fresh = true;
+    return report.refresh();
+  }
   watch([showSystem, () => options.nodeId?.()], () => void report.refresh());
 
   const confined = computed(() => {
@@ -51,5 +60,5 @@ export function useServiceReport(options: { nodeId?: () => string | undefined; s
     return list.length > 0 && !list.includes("*");
   });
 
-  return { report, showSystem, confined, stateKey };
+  return { report, readFresh, showSystem, confined, stateKey };
 }

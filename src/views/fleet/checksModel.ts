@@ -304,7 +304,7 @@ export function usesNodeTarget(draft: Pick<CheckDraft, "type" | "targetMode">): 
   return nodeOnly(draft.type) || (draft.targetMode === "node" && takesNodeTarget(draft.type));
 }
 
-/** A name the form offers until the operator types one: "HTTP status.example.com", "ICMP xuezhang-jp-nat", or "Beacon to xuezhang-jp-nat" as the server names its own. */
+/** A name the form offers until the operator types one: "HTTP status.example.com", "ICMP xenolith-jp-nat", or "Beacon to xenolith-jp-nat" as the server names its own. */
 export function suggestName(type: string, target: string, nodeName?: string): string {
   if (nodeName && type === "beacon") return `Beacon to ${nodeName}`.slice(0, 80);
   if (nodeName) return `${type.toUpperCase()} ${nodeName}`.slice(0, 80);

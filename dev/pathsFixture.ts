@@ -15,7 +15,7 @@
  *   ?retention=14         fourteen days of fine history (the 14d window shows)
  *   ?switch=1             gomami-hk switched from tcp to icmp two days ago
  *   ?m2a=1                a design 29 M2a server (dev/latencyFixture.ts): an
- *                         ICMP check to xuezhang-jp-nat from cd-hs-sh (up,
+ *                         ICMP check to xenolith-jp-nat from cd-hs-sh (up,
  *                         five echoes a run), mkcloud (agent too old) and
  *                         Oracle-KIX-arm (ICMP not permitted); an HTTP check
  *                         to a private address made before M2a (destination
@@ -59,7 +59,7 @@
  *                         days ago, and hetzner-hel's beacon reads UDP
  *                         filtered; ?pin=beacon pins cd-hs-sh to Beacon so
  *                         every beacon reason shows. A Beacon check to
- *                         xuezhang-jp-nat runs from four sources: up, firewall
+ *                         xenolith-jp-nat runs from four sources: up, firewall
  *                         pending, agent too old, and clock skew
  *
  * Series: a week of buckets on the server's step rule with a control plane
@@ -133,7 +133,7 @@ const COUNTRY: Record<string, string> = {
 type Behaviour = "normal" | "nat" | "offline" | "lossy" | "burst" | "gap" | "never" | "filtered";
 
 function behaviour(name: string): Behaviour {
-  if (["[cd]-xuezhang-jp-nat", "[Metix]-Aaitr-jp-softbank-NAT", "[cd]-qqpw-vds-cd1", "[Metix]-qqpw-cd3-VDS"].includes(name)) return "nat";
+  if (["[cd]-xenolith-jp-nat", "[Metix]-Aaitr-jp-softbank-NAT", "[cd]-qqpw-vds-cd1", "[Metix]-qqpw-cd3-VDS"].includes(name)) return "nat";
   if (name === "[Metix]-DMIT-4") return "offline";
   if (name === "[Metix]-VIRCS-ATT-VDS") return "lossy";
   if (name === "[Metix]-Aaitr-ATT-VDS") return "burst";
@@ -549,10 +549,10 @@ export function operatorChecks(): MonitorView[] {
   status.secrets_origin = "https://status.example.com:443";
   // An agent older than M2a among its sources: its path reads agent_too_old, as the server gates headers.
   status.node_ids = [...(status.node_ids ?? []), id("[cd]-volcengine-shanghai")];
-  const jp = nodeByName("[cd]-xuezhang-jp-nat");
+  const jp = nodeByName("[cd]-xenolith-jp-nat");
   const ping: MonitorView = {
     id: "mon_ping_jp",
-    name: "Ping xuezhang-jp-nat",
+    name: "Ping xenolith-jp-nat",
     type: "icmp",
     target: jp?.public_ip ?? "203.0.113.12",
     target_node: jp?.id,
@@ -586,7 +586,7 @@ export function operatorChecks(): MonitorView[] {
   // Design 29 M2b: a Beacon check to the NAT node, from a source its plan admits and three that cannot measure.
   const beacon: MonitorView = {
     id: "mon_beacon_jp",
-    name: "Beacon to [cd]-xuezhang-jp-nat",
+    name: "Beacon to [cd]-xenolith-jp-nat",
     type: "beacon",
     target: `${jp.public_ip ?? "203.0.113.12"}:${beaconShape(jp.name).mappedPort}`,
     target_node: jp.id,

@@ -209,6 +209,7 @@ export default {
       showing: "Showing",
       of: "of",
       selected: "selected",
+      selectedHidden: "+{n} selected, not shown",
       clearSelection: "Clear selection",
       selectAll: "Select all rows",
       selectRow: "Select row",
@@ -720,7 +721,7 @@ export default {
       substrateTag: "L1 · Compute Substrate",
       substrateTitle: "Fleet machines, capacity & topology",
       servicesTag: "L2 · Cloud Services",
-      servicesTitle: "Declarative workloads, databases & edge routes",
+      recordsTitle: "Declarative workloads, databases & edge routes",
     },
     due: {
       title: "Due in 7 days",

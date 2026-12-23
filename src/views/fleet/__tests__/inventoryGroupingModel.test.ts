@@ -13,7 +13,7 @@ const DUE_SOON: Row[] = [
   { id: "p1", name: "cd-gomami-jpn", days_until_renewal: 12 },
   { id: "p2", name: "cd-qqpw-vds-cd1", days_until_renewal: 13 },
   { id: "p3", name: "cd-volcengine-shanghai", days_until_renewal: 11 },
-  { id: "p4", name: "cd-xuezhang-canada-nat", days_until_renewal: 4 },
+  { id: "p4", name: "cd-xenolith-canada-nat", days_until_renewal: 4 },
   { id: "p5", name: "openjobs-vpn-dmit-2", days_until_renewal: 9 },
   { id: "p6", name: "openjobs-vpn-dmit-1", days_until_renewal: 9 },
   { id: "p7", name: "openjobs-vpn-qqpw-cd3", days_until_renewal: 14 },
@@ -23,7 +23,7 @@ test("the renewal grouping reads nearest due first, ties by name", () => {
   assert.deepEqual(
     orderMachines(DUE_SOON, "due", name, dated).map((m) => m.name),
     [
-      "cd-xuezhang-canada-nat",
+      "cd-xenolith-canada-nat",
       "openjobs-vpn-dmit-1",
       "openjobs-vpn-dmit-2",
       "cd-volcengine-shanghai",

@@ -86,7 +86,7 @@ const SEEDS: Seed[] = [
   { name: "nas-home", node: "[cd]-nas-home", domains: ["files.roobli.org"], interval: 900, lastRunAgo: 27 * DAY },
   { name: "mac-air", node: "[cd]-mac-air", domains: ["air.roobli.org"], interval: 300, lastRunAgo: 4 * HOUR },
   { name: "dmit-lax", node: "[cd]-DMIT-pro-malibu", domains: ["lax.roobli.org", "proxy-lax.roobli.org"], interval: 300, lastRunAgo: 2 * DAY + 5 * HOUR, wrote: "203.0.113.200" },
-  { name: "xuezhang-jp", node: "[cd]-xuezhang-jp-NAT", domains: ["jp-nat.roobli.org"], interval: 300, lastRunAgo: 6 * DAY },
+  { name: "xenolith-jp", node: "[cd]-xenolith-jp-NAT", domains: ["jp-nat.roobli.org"], interval: 300, lastRunAgo: 6 * DAY },
   { name: "softbank-nat", node: "[Metix]-Aaitr-jp-softbank-NAT", domains: ["sb.metix.example"], interval: 300, lastRunAgo: 19 * DAY },
   { name: "metix-dmit-4", node: "[Metix]-DMIT-4", domains: ["dmit4.metix.example"], interval: 3600, lastRunAgo: 40 * DAY },
   { name: "metix-dmit-1", node: "[Metix]-DMIT-1", domains: ["dmit1.metix.example"], interval: 43200, lastRunAgo: 120 * DAY, commentMode: "none" },

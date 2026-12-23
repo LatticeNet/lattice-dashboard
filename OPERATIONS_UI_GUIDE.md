@@ -67,7 +67,7 @@ one of its own under Settings on its page. Turning it on is one confirmation
 with an optional reason. Turning it off asks for the second factor. Machines,
 their services, their reports and sign-in go on. While the switch for all
 machines is on, every page shows a banner, and a button that would send an order
-is off and says why. A switch set on the server itself can only be lifted there.
+is off and says why. Signing services is no order and goes on working. A switch set on the server itself can only be lifted there.
 
 When the server counts the tasks that wait (`waiting_tasks`), turning a switch
 off first asks what becomes of them: cancel them, which is chosen, or let them
@@ -488,16 +488,90 @@ leaving out the edge machines. Notes on what a query finds:
   the machine; a node's own tab has none of them.
 - There is no field for a hostname or a certificate. The server does not send
   them with a service.
-- The server leaves system parts out until they are asked for. A query such as
+- The server leaves system parts out until they are asked for, except the signed
+  ones. A query such as
   `is:system` says that they are hidden and offers to show them.
 
-The state chips, the category and the grouping apply to what the query keeps, and
-the counts on the chips count that.
+The chips, the category and the grouping apply to what the query keeps, and the
+counts on the chips count that.
 
 `services.row=<id>` in the address names the row to show. The list turns on
 system parts, clears the query and the filters, opens the group and turns the
 page when one of them hides the row, then drops the key. A query that does not
 read hides every row.
+
+### Signing what should run
+
+An operator signs a service as it runs now, and the list says from then on
+whether it still does. The words are the same everywhere: Signed, Changed,
+Missing, Back again, Not signed, Not known, Retire and Baseline. The server's
+own words (`drifted`, `gone`, `returned`, `undeclared`) appear only in the query
+language, which takes both.
+
+- What differs follows the broken services in the list. Its state cell names the
+  first difference (`port 8080 is new`) and counts the others; pressing it opens
+  the two versions side by side. Failed and restarting services stay first. On a
+  phone the state stands under the name.
+- A dialog keeps the values it opened with and sends their hash. When something
+  else runs by then, the server signs nothing (409), and the dialog shows the
+  new values. They are judged as on a freshly opened row, so the button can be
+  off. When someone else signed, retired or removed the signature meanwhile, the
+  decision is over: the dialog says so and offers only to open it again from fresh
+  data, without the note that was typed. Signing several answers for each one:
+  what worked stays, and every service that was not signed is named with the
+  reason.
+- What gets signed can be read before it is signed: every value, and each port
+  with its exact address. In a list of several the short line counts the port
+  entries it leaves out, and a button shows them all. The values are the
+  server's proposal, never put together by the console. Those of a stopped
+  service that nobody can see now read `kept from the last signature, not visible
+  now`, and a port that only one report had reads `seen once, not signed`.
+  When such a port is all that changed, there is nothing to accept yet, and the
+  dialog says so.
+- A signed service shows what was signed, also when it is missing.
+- A service that cannot be signed says why, in the menu and while selecting, and
+  cannot be selected. The server gives the reason as a code, and each code has one
+  sentence, which the row, the dialogs and the baseline share.
+- Missing means that a complete, current list of the machine no longer has the
+  service. The server does not send when it was last seen, so the row says when
+  it was signed and how old that list is.
+- Not known is never a change, and never a match either. The row says why. Home
+  says that nothing changed only when every signed service could be compared;
+  otherwise it says how many could not, and leads to them.
+- On a machine that withholds its services, the signed ones read `Withheld`:
+  neither missing nor changed, and in no count of states. It cannot get a
+  baseline; one it has can be removed.
+- Retiring says that a service should not run any more. It stops nothing: until
+  the operator does, the service shows as back again.
+- A baseline signs everything a machine runs apart from its system parts. From
+  then on a port beyond the machine that nobody signed opens an incident. The
+  dialog names every port beyond the machine that the baseline stores, because
+  that is what it compares with. Ports that are open and not stored, such as one
+  seen once, stand apart, and it says that nothing listens only when there is
+  none of either. It names what is left out with the reason, also a service that
+  does not run and was never signed or one that is not listed now, and the retired
+  services it signs again. What was signed about a service that is left out stays,
+  and the dialog says so. It is set on the node page, in a row's menu, or in the header of
+  a machine when the list is grouped by machine. A baseline can be removed also
+  while its machine is silent.
+- The tab, the first chip and the share of signed services count the same rows:
+  missing services and signed system parts are in, other system parts are not.
+- The chips are one choice: a state or a balance. The query combines them
+  (`is:failed balance:changed`).
+- Signing needs `workload:admin` on the machine, also for an account confined to
+  some machines. Without it the same dialogs open and have no action.
+
+A server from before signing sends none of this. The console sees that by the
+shape of its report and shows the list, the query and the Home card as they were,
+without a control or a word about signatures.
+
+Nothing here changes a machine. The old workload records sign nothing by
+themselves. While an operator has not decided on some, a short list above the
+services asks for it: it opens the dialog for several with exactly the ones that
+can be signed, and names the others with the reason. A record whose service
+cannot be signed can be removed from the list, after one confirmation, and does
+not come back. Under Workloads the records are read-only, and each says whether
+its service is signed.
 
 `Possible leftovers` under All services lists certificates that expired, exited
 containers and processes outside any service. It is a hint. Lattice cannot see

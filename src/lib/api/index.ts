@@ -14,7 +14,10 @@ import type {
   NodeEnvironmentAssessment,
   NodeReachabilitySpec,
   PublishedRoute,
+  ServiceDeclaration,
   ServiceReport,
+  ServiceSignItem,
+  ServiceSignResult,
   CleanupReport,
   SpendSummaryResponse,
   WorkloadUnit,
@@ -1233,6 +1236,18 @@ export const api = {
     /** Without `system`, operating-system parts are left out and only counted. */
     list: (params?: { node_id?: string; system?: 1 }, opts?: RequestOptions) =>
       http.get<ServiceReport>("/api/services", params, opts),
+    /** The report without its rows, for a page that prints counts: the totals are over every service whatever `supervisor` asks for. */
+    totals: (opts?: RequestOptions) => http.get<ServiceReport>("/api/services", { supervisor: "none" }, opts),
+    /** One result per item. When every item is refused the call fails with their common status, and the error's body has the results. */
+    declare: (body: { items: ServiceSignItem[]; note?: string }) => http.post<{ results: ServiceSignResult[] }>("/api/services/declare", body),
+    retire: (body: { id: string; note: string }) => http.post<{ id: string; declaration: ServiceDeclaration }>("/api/services/retire", body),
+    undeclare: (id: string) => http.post<{ ok: boolean }>("/api/services/undeclare", { id }),
+    /** Takes an old workload record off `pending` for good. 404 when somebody decided on it before. */
+    dismissRecord: (recordId: string) => http.post<{ ok: boolean }>("/api/services/undeclare", { record_id: recordId }),
+    baseline: {
+      sign: (body: { node_id: string; hash: string }) => http.post<{ node_id: string; services: number; signed: number }>("/api/services/baseline", body),
+      remove: (nodeId: string) => http.del<{ ok: boolean }>(`/api/services/baseline?node_id=${encodeURIComponent(nodeId)}`),
+    },
     /** What looks left over on the nodes the caller reads. 404 on a server from before design 35 S2. */
     cleanup: (opts?: RequestOptions) => http.get<CleanupReport>("/api/cleanup", undefined, opts),
   },
@@ -1240,16 +1255,6 @@ export const api = {
   cloud: {
     overview: (opts?: RequestOptions) =>
       http.get<CloudOverviewResponse>("/api/cloud/overview", undefined, opts),
-    adopt: (body: {
-      node_id: string;
-      service_unit_name: string;
-      name?: string;
-      slug?: string;
-      kind?: string;
-      listen_port?: number;
-      listen_proto?: string;
-      inspect_endpoint?: string;
-    }) => http.post<WorkloadUnit>("/api/cloud/adopt", body),
     workloads: {
       list: (opts?: RequestOptions) =>
         http.get<WorkloadUnit[]>("/api/cloud/workloads", undefined, opts),

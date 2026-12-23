@@ -40,7 +40,7 @@ function item(title: string, due: string, extra: Partial<ExpiringItem> = {}): Ex
 }
 
 const PROD = [
-  item("cd-xuezhang-jp-nat", "2026-10-06", { cost_cents: 3500, currency: "CNY" }),
+  item("cd-xenolith-jp-nat", "2026-10-06", { cost_cents: 3500, currency: "CNY" }),
   item("openjobs-vpn-dmit-1", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
   item("openjobs-vpn-dmit-2", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
   item("openjobs-vpn-dmit-3", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
@@ -59,7 +59,7 @@ test("weeks start on Monday: today, next week, then weeks named by their Monday"
       ["overdue", "", ["share /s/cdcd"]],
       // Sunday 10-04 is still this week; Monday 10-05 starts the next.
       ["thisWeek", "", ["cd-mkcloud-hr-iplc"]],
-      ["nextWeek", "", ["cd-xuezhang-jp-nat"]],
+      ["nextWeek", "", ["cd-xenolith-jp-nat"]],
       ["dated", "2026-10-19", ["openjobs-vpn-dmit-1", "openjobs-vpn-dmit-2", "openjobs-vpn-dmit-3", "openjobs-vpn-dmit-4"]],
       ["dated", "2026-10-26", ["cd-gomami-jpn"]],
     ],

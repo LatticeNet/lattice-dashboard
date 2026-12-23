@@ -142,7 +142,7 @@ const FLEET: Entry[] = [
   { name: "[cd]-gomami-hk-turin-mini", tags: ["cd", "三网优化"], place: HKG, version: "0.3.9", cpu: 22, price: [2900, "USD", "monthly"], due: 18, vendor: "Turin", quiet: true },
   { name: "[cd]-qqpw-vds-cd1", tags: ["cd", "VDS"], place: HI, version: "0.3.9", cpu: 31, price: [3500, "USD", "monthly"], due: 28, auto: true, vendor: "QQPW" },
   { name: "[cd]-volcengine-shanghai", tags: ["cd", "HOME"], place: SHA, version: "0.3.9", cpu: 18, price: [2890, "CHY", "monthly"], due: 11, auto: true, vendor: "火山云" },
-  { name: "[cd]-xuezhang-jp-nat", tags: ["cd", "NAT", "HOME"], place: TYO, version: "0.3.9", cpu: 9, price: [3500, "CHY", "monthly"], due: 8, vendor: "xuezhang" },
+  { name: "[cd]-xenolith-jp-nat", tags: ["cd", "NAT", "HOME"], place: TYO, version: "0.3.9", cpu: 9, price: [3500, "CHY", "monthly"], due: 8, vendor: "xenolith" },
   { name: "[cd]-cloudcone-la", tags: ["cd", "VDS", "HOME"], place: LA, version: "0.3.9", cpu: 7, price: [1999, "USD", "monthly"], due: 11, auto: true, vendor: "CloudCone" },
   { name: "[Metix]-DMIT-1", tags: ["Metix", "DMIT", "openjobs-vpn"], place: LA, version: "0.3.9", cpu: 12, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DMIT" },
   { name: "[Metix]-DMIT-2", tags: ["Metix", "DMIT", "openjobs-vpn"], place: LA, version: "0.3.9", cpu: 18, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DMIT" },
@@ -325,7 +325,7 @@ export const MACHINES: MachineView[] = FLEET.flatMap((e, index): MachineView[] =
   if (SHAPE === "empty") return [];
   const id = nodeId(index);
   const node = NODES[index]!;
-  const dueShift = SHAPE === "dense" && e.name === "[cd]-xuezhang-jp-nat" ? -10 : SHAPE === "dense" && e.name === "[Metix]-Aaitr-jp-softbank-NAT" ? -9 : 0;
+  const dueShift = SHAPE === "dense" && e.name === "[cd]-xenolith-jp-nat" ? -10 : SHAPE === "dense" && e.name === "[Metix]-Aaitr-jp-softbank-NAT" ? -9 : 0;
   // Dense: DMIT-4, offline 6d, was due 7d ago and is billed by hand (an unpaid
   // renewal the node sheet names), and the GPU box has no machine profile.
   const unpaid = SHAPE === "dense" && e.name === "[Metix]-DMIT-4";

@@ -15,14 +15,14 @@
  *
  * Pure, like the sibling models: no Vue, no i18n.
  */
-import type { FleetService } from "@/lib/api/sovereignTypes";
+import type { FleetService, ServiceBalance } from "@/lib/api/sovereignTypes";
 import type { Node } from "@/lib/api/types";
 import { compileQuery, type QueryField, type QuerySchema } from "@/lib/query/engine";
 import { nodeQueryFields } from "@/lib/query/nodeFields";
 import { parseQuery, type QueryNode, type TermNode } from "@/lib/query/syntax";
 import { parseBool } from "@/lib/query/values";
 
-import { HEALTH_ORDER, healthOf, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
+import { HEALTH_ORDER, hasState, healthOf, isGone, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
 
 /** The categories of the server's catalogue; the list has a word for each. */
 export const SERVICE_CATEGORIES = [
@@ -44,14 +44,42 @@ export const SERVICE_RUNS = ["systemd", "user", "compose", "container", "process
 /** Widest first. */
 export const SERVICE_EXPOSURES: readonly FleetService["exposure"][] = ["public", "private", "local", "none", "unknown"];
 
-/** Queries the help offers; each key names the sentence that says what it finds. `fleet`: only where there are several machines. */
-export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; fleet?: true }[] = [
+/** The server's words, the ones that ask for a decision first. */
+export const SERVICE_BALANCES: readonly ServiceBalance[] = ["drifted", "gone", "returned", "undeclared", "ok", "unknown"];
+/** The words the list prints, in both languages, for the server's. */
+const BALANCE_WORDS: Readonly<Record<string, ServiceBalance>> = {
+  signed: "ok",
+  changed: "drifted",
+  missing: "gone",
+  back: "returned",
+  "back-again": "returned",
+  "back again": "returned",
+  unsigned: "undeclared",
+  "not-signed": "undeclared",
+  "not signed": "undeclared",
+  "not-known": "unknown",
+  "not known": "unknown",
+  已登记: "ok",
+  有变化: "drifted",
+  不见了: "gone",
+  又出现了: "returned",
+  未登记: "undeclared",
+  未知: "unknown",
+};
+/** The fields a difference can be in. The server says "listen" for the ports. */
+export const SERVICE_DRIFTS = ["ports", "image", "exe", "enabled", "origin", "supervisor"] as const;
+
+/** Queries the help offers; each key names the sentence that says what it finds. `fleet`: only where there are several machines. `signing`: only for a server that keeps signatures, or only for one that does not. */
+export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; fleet?: true; signing?: boolean }[] = [
   { key: "elsewhere", query: "name:nginx -node:edge sort:node", fleet: true },
   { key: "exposed", query: "is:public -category:web,proxy" },
   { key: "broken", query: "state:failed,flapping sort:-restarts" },
   { key: "containers", query: "port:443,8080 runs:compose,container" },
   { key: "recent", query: "up<1d sort:up" },
-  { key: "loose", query: "is:loose -is:declared" },
+  { key: "loose", query: "is:loose -is:declared", signing: true },
+  { key: "looseRegistered", query: "is:loose -is:declared", signing: false },
+  { key: "off", query: "balance:changed,missing,back sort:balance", signing: true },
+  { key: "opened", query: "drift:ports is:public", signing: true },
 ];
 
 /** What the help's syntax table shows here, in place of the node examples. */
@@ -74,6 +102,8 @@ const hint = (key: string) => `fleet.services.query.fields.${key}`;
 const MACHINE_FIELDS = ["tag", "group", "region", "provider"] as const;
 
 export interface ServiceQueryOptions {
+  /** False for a server from before signing: the fields about signatures are left out, and `declared` means registered. */
+  signing?: boolean;
   /** The fleet list: rows of several machines. Left out on a node's page, where every row is of that node. */
   fleet?: {
     /** The row's node record, when the list of nodes holds it. Left out without such a list, and its fields with it. */
@@ -81,6 +111,8 @@ export interface ServiceQueryOptions {
     /** Left out for a session that may not read groups, and `group:` with it. */
     groupName?: (id: string) => string | undefined;
   };
+  /** Whether an open incident says that the row listens on a port nobody signed; as `incident`. */
+  unexpected?: (row: FleetService) => boolean | undefined;
   /** Whether an open incident is about the row; undefined while that is not known. Left out for a session that may not read incidents. */
   incident?: (row: FleetService) => boolean | undefined;
 }
@@ -122,8 +154,21 @@ function startsAtBoot(row: FleetService): boolean | undefined {
   }
 }
 
+const signatureFields: readonly Field[] = [
+  { key: "balance", aliases: ["signature"], type: "enum", hint: hint("balance"), values: SERVICE_BALANCES, valueAliases: BALANCE_WORDS, get: (row) => row.balance },
+  {
+    key: "drift",
+    aliases: ["change"],
+    type: "enum",
+    hint: hint("drift"),
+    values: SERVICE_DRIFTS,
+    valueAliases: { listen: "ports", port: "ports", program: "exe", boot: "enabled" },
+    get: (row) => row.drift?.map(({ field }) => (field === "listen" ? "ports" : field)),
+  },
+];
+
 export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySchema<FleetService> {
-  const { fleet, incident } = options;
+  const { fleet, incident, unexpected, signing = true } = options;
   /** One read of a row's ports for all the keystrokes over it. */
   const ranges = new WeakMap<FleetService, ReturnType<typeof portRanges>>();
   const portsOf = (row: FleetService) => {
@@ -172,8 +217,10 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
       values: HEALTH_ORDER,
       // The chip says "Restarting"; the server's word is flapping.
       valueAliases: { restarting: "flapping" },
-      get: (row) => healthOf(row.health),
+      // One that is gone, or that its machine withholds, has no live state, whatever the server fills in.
+      get: (row) => (hasState(row) ? healthOf(row.health) : undefined),
     },
+    ...(signing ? signatureFields : []),
     {
       // A pool holds a thousand ports in one range, so its two ends stand for it in a comparison and `match` looks inside.
       key: "port",
@@ -221,16 +268,23 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
   ];
 
   const flag = (key: string, get: Field["get"], aliases?: readonly string[]): Field => ({ key, aliases, type: "bool", flag: true, hint: hint(key), get, sort: false });
-  const known = (row: FleetService) => healthOf(row.health) !== "unknown";
+  const known = (row: FleetService) => hasState(row) && healthOf(row.health) !== "unknown";
   const flags: Field[] = [
     flag("failed", (row) => (known(row) ? healthOf(row.health) === "failed" : undefined)),
     flag("public", (row) => (row.exposure === "unknown" ? undefined : row.exposure === "public")),
     flag("system", (row) => row.system),
     // An older agent does not say what runs the service, which is no evidence that something does.
     flag("loose", (row) => (knownSupervisor(row.supervisor) ? isUnmanaged(row) : undefined)),
-    flag("declared", (row) => row.ownership === "declared", ["registered"]),
+    ...(signing
+      ? [
+          flag("declared", (row) => row.ownership === "declared", ["signed", "registered"]),
+          flag("drifted", (row) => row.balance === "drifted", ["changed"]),
+          flag("gone", isGone, ["missing"]),
+          ...(unexpected ? [flag("unexpected", unexpected)] : []),
+        ]
+      : [{ ...flag("declared", (row) => row.ownership === "declared", ["registered"]), hint: hint("registered") }]),
     ...(incident ? [flag("incident", incident)] : []),
-    flag("stale", (row) => !known(row)),
+    flag("stale", (row) => hasState(row) && !known(row)),
   ];
 
   return {
@@ -286,7 +340,7 @@ export function queryNeeds(source: string): QueryNeeds {
     else if (node.kind === "not") walk(node.item, !negated);
     else if (node.kind === "term") {
       readsField(node.field);
-      needs.incident ||= node.field === "incident" || namesFlag(node, "incident");
+      for (const flag of ["incident", "unexpected"]) needs.incident ||= node.field === flag || namesFlag(node, flag);
       needs.system ||= asksForSystem(node, negated, source);
     }
   };

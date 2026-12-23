@@ -7,7 +7,7 @@
  *
  *   ?dns=dense      the three rows the dns harness proved (dnsproxy watched on
  *                   [cd]-DMIT-pro-malibu, unbound watched and drifted on
- *                   [cd]-xuezhang-jp-NAT, CoreDNS pending on
+ *                   [cd]-xenolith-jp-NAT, CoreDNS pending on
  *                   [Metix]-VIRCS-ATT-VDS) plus a CoreDNS that failed to apply
  *                   and publish (invented)
  *   ?tunnels=dense  three tunnels (invented), one bound to the offline
@@ -23,7 +23,7 @@ import type { DNSDeploymentView, GeoRouting, GeoRoutingPlanView, MonitorView, Tu
 import { DAY, HOUR, MINUTE, flags, iso, nodeByName } from "./netplatFixture";
 
 const malibu = nodeByName("[cd]-DMIT-pro-malibu");
-const xuezhang = nodeByName("[cd]-xuezhang-jp-NAT");
+const xenolith = nodeByName("[cd]-xenolith-jp-NAT");
 const vircs = nodeByName("[Metix]-VIRCS-ATT-VDS");
 const hetzner = nodeByName("[cd]-hetzner-fsn");
 
@@ -58,20 +58,20 @@ export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
           updated_at: iso(-9 * DAY),
         },
         {
-          id: "dns_observed_xuezhang",
-          name: "xuezhang lan resolver",
-          node_id: xuezhang.id,
-          node_name: xuezhang.name,
+          id: "dns_observed_xenolith",
+          name: "xenolith lan resolver",
+          node_id: xenolith.id,
+          node_name: xenolith.name,
           engine: "external",
           listen_port: 53,
           enable_udp: true,
           enable_tcp: true,
           exposure: "mesh",
           zones: [
-            { suffix: "xuezhang.example", mode: "forward", upstreams: ["10.10.0.1"] },
+            { suffix: "xenolith.example", mode: "forward", upstreams: ["10.10.0.1"] },
             { suffix: "ads.example", mode: "block" },
           ],
-          hostname: "resolver.xuezhang.example",
+          hostname: "resolver.xenolith.example",
           listeners: [
             { protocol: "udp", port: 53, process: "unbound" },
             { protocol: "tcp", port: 53, process: "unbound" },
@@ -81,8 +81,8 @@ export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
           drift: {
             status: "drift",
             findings: [
-              "tcp/6053 is not listening on [cd]-xuezhang-jp-NAT",
-              "udp/53 on [cd]-xuezhang-jp-NAT is owned by dnsproxy, recorded as unbound",
+              "tcp/6053 is not listening on [cd]-xenolith-jp-NAT",
+              "udp/53 on [cd]-xenolith-jp-NAT is owned by dnsproxy, recorded as unbound",
             ],
             reality_collected_at: iso(-19 * MINUTE),
           },

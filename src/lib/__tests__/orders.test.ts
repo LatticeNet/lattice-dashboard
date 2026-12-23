@@ -437,3 +437,29 @@ test("a server that asks nobody sends what a page started, whether the page is s
   assert.equal(pageOrderOrigin({ order_step_up: "required" }), "page");
   assert.equal(pageOrderOrigin({ order_step_up: "no_second_factor" }), "page");
 });
+
+test("a service that changed while the second factor was asked for: the new values come through, and signing them does not ask again", async () => {
+  let runs = "h2";
+  const sent = serve((r) => {
+    if (r.path === "/api/security/step-up") return json(200, { ok: true, grant: "g1", expires_at: inTenMinutes(), order_expires_at: inTenMinutes() });
+    if (r.body?.step_up_grant !== "g1") return refused("step_up_required");
+    const [item] = r.body.items as { id: string; observed_hash: string }[];
+    if (item!.observed_hash === runs) return json(200, { results: [{ id: item!.id, status: 200 }] });
+    return json(409, { results: [{ id: item!.id, status: 409, error: "changed", observed_hash: runs, proposed: { supervisor: "systemd", listen: [] } }], error: { code: "changed", message: "no service was declared" } });
+  });
+  promptWith(async () => (await api.security.stepUp("123456")).grant);
+  const sign = (hash: string) => api.services.declare({ items: [{ id: "service:n1/systemd/web.service", observed_hash: hash }] });
+  const error = await sign("h1").then(() => undefined, (failure: unknown) => failure as ApiError);
+  assert.equal(error?.status, 409);
+  assert.equal((error?.body as { results: { observed_hash: string }[] }).results[0]!.observed_hash, "h2");
+  assert.equal((await sign("h2")).results[0]!.status, 200);
+  assert.equal(asked, 1);
+  assert.deepEqual(sent.filter((r) => r.path === "/api/services/declare").map((r) => [(r.body!.items as { observed_hash: string }[])[0]!.observed_hash, r.body!.step_up_grant]), [["h1", undefined], ["h1", "g1"], ["h2", "g1"]]);
+});
+
+test("a baseline is removed with the second factor in the body, its node in the address", async () => {
+  const sent = serve(gated("g1"));
+  promptWith(async () => "g1");
+  await api.services.baseline.remove("n1");
+  assert.deepEqual(sent.map((r) => [r.method, r.path, r.body]), [["DELETE", "/api/services/baseline?node_id=n1", undefined], ["DELETE", "/api/services/baseline?node_id=n1", { step_up_grant: "g1" }]]);
+});

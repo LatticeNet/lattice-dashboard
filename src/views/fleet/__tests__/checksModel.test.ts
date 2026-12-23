@@ -322,8 +322,8 @@ test("identity: a node target compares by node, not by the address it resolves t
 
 test("create: a node target sends target_node and no target; icmp its packets; http its statuses and headers on M2a only", () => {
   const icmp: CheckDraft = { ...emptyDraft("icmp"), targetMode: "node", targetNode: "jp", packets: 3, assignAll: false, nodeIds: ["sh"], intervalSec: 30, timeoutSec: 2 };
-  assert.deepEqual(buildCreate(icmp, true, { m2a: true, nodeName: "xuezhang-jp-nat" }), {
-    name: "ICMP xuezhang-jp-nat",
+  assert.deepEqual(buildCreate(icmp, true, { m2a: true, nodeName: "xenolith-jp-nat" }), {
+    name: "ICMP xenolith-jp-nat",
     type: "icmp",
     target_node: "jp",
     packets: 3,
@@ -557,16 +557,16 @@ test("a beacon check always targets a node and resolves to its advertised endpoi
   assert.deepEqual(resolveNodeTarget("beacon", { public_ip: "203.0.113.12" }), { state: "refused", reason: "no_beacon" });
   const switched = switchDraftKind({ ...emptyDraft("http"), target: "https://status.example.com" }, "beacon").draft;
   assert.equal(switched.targetMode, "node");
-  assert.equal(suggestName("beacon", "", "xuezhang-jp-nat"), "Beacon to xuezhang-jp-nat");
+  assert.equal(suggestName("beacon", "", "xenolith-jp-nat"), "Beacon to xenolith-jp-nat");
 });
 
 test("a beacon check is read, created and edited with its node and packets", () => {
   const saved = monitor({ id: "mon_b", type: "beacon", target: "203.0.113.12:50231", target_node: "jp", packets: 4, interval_sec: 30, timeout_sec: 2, version: 2 });
   const draft = draftFromMonitor(saved);
   assert.deepEqual([draft.type, draft.targetMode, draft.targetNode, draft.packets], ["beacon", "node", "jp", 4]);
-  const body = buildCreate({ ...emptyDraft("beacon"), targetNode: "jp", packets: 5, nodeIds: ["sh"], assignAll: false, intervalSec: 30, timeoutSec: 2 }, true, { m2a: true, nodeName: "xuezhang-jp-nat" });
+  const body = buildCreate({ ...emptyDraft("beacon"), targetNode: "jp", packets: 5, nodeIds: ["sh"], assignAll: false, intervalSec: 30, timeoutSec: 2 }, true, { m2a: true, nodeName: "xenolith-jp-nat" });
   assert.equal(body.target, undefined, "the server resolves the endpoint");
-  assert.deepEqual([body.type, body.target_node, body.packets, body.name], ["beacon", "jp", 5, "Beacon to xuezhang-jp-nat"]);
+  assert.deepEqual([body.type, body.target_node, body.packets, body.name], ["beacon", "jp", 5, "Beacon to xenolith-jp-nat"]);
   assert.deepEqual(buildUpdate(saved, { ...draft, packets: 6 }), { id: "mon_b", version: 2, packets: 6 });
 });
 

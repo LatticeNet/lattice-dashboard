@@ -1,5 +1,5 @@
 /**
- * Mounts the two pages that show the service list (design 35, slice S1)
+ * Mounts the two pages that show the service list (design 35, slices S1 to S3)
  * inside the app's own providers, against the in-memory API in
  * ./servicesFakeApi.ts.
  *
@@ -21,6 +21,7 @@ import { createRouter, createWebHistory, RouterView } from "vue-router";
 import { i18n } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
 import { useThemeStore } from "@/stores/theme";
+import OrderStepUp from "@/components/common/OrderStepUp.vue";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import CloudServicesView from "@/views/platform/CloudServicesView.vue";
@@ -36,6 +37,8 @@ const Shell = defineComponent({
     h(TooltipProvider, { delayDuration: 200 }, () => [
       h("main", { class: "h-full overflow-y-auto" }, [h("div", { class: "mx-auto w-full max-w-(--content-max)" }, [h(RouterView)])]),
       h(Toaster),
+      // Asks only with ?stepup=1.
+      h(OrderStepUp),
     ]),
 });
 

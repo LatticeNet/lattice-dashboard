@@ -14,6 +14,7 @@ import {
   serviceMarks,
   serviceRowTarget,
   splitUser,
+  unexpectedServices,
   type Attention,
 } from "../attentionModel.ts";
 
@@ -98,6 +99,35 @@ test("the claim says what is wrong now, not what the incident opened as", () => 
   assert.equal(claim({ kind: "service.crash_loop", advice: "a_later_code" }), "claim.service_crash_loopNamed");
   // The core keeps its own claim.
   assert.equal(claim({ kind: "service.down" }), undefined);
+});
+
+test("a service that is not as signed says which of the three it is, and what differs", () => {
+  const drift = (over: Partial<Incident>) => incident({ kind: "ledger.drift", ...over });
+  const claim = (over: Partial<Incident>) => attentionClaim(drift(over), readAttention(drift(over))!)?.key;
+  const advice = (over: Partial<Incident>) => attentionAdvice(drift(over), readAttention(drift(over))!);
+  assert.equal(claim({ advice: "drifted" }), "claim.ledger_driftNamed");
+  assert.equal(claim({ advice: "service_gone" }), "claim.ledger_driftGone");
+  assert.equal(claim({ advice: "service_returned" }), "claim.ledger_driftReturned");
+  assert.deepEqual(advice({ advice: "drifted", result: "listen,image" }), { key: "advice.driftedIn", fields: ["listen", "image"] });
+  assert.deepEqual(advice({ advice: "drifted", result: "a_later_field" }), { key: "advice.drifted" });
+  assert.deepEqual(advice({ advice: "service_gone" }), { key: "advice.service_gone" });
+  assert.deepEqual(attentionTarget(readAttention(drift({ advice: "drifted" }))!, "n1"), serviceRowTarget("n1", NGINX));
+});
+
+test("an unexpected port is named with who can reach it, and marks its row", () => {
+  const exposed = incident({ id: "inc_x", kind: "exposure.unexpected", advice: "port_unexpected", result: "tcp/0.0.0.0:8080, udp/127.0.0.1:53 and 2 more" });
+  assert.equal(attentionClaim(exposed, readAttention(exposed)!)?.key, "claim.exposure_unexpectedNamed");
+  assert.deepEqual(attentionAdvice(exposed, readAttention(exposed)!), {
+    key: "advice.port_unexpectedOn",
+    ports: { ports: [{ reach: "any", port: "8080" }, { reach: "local", port: "53/udp" }], more: 2 },
+  });
+  const bare = { ...exposed, result: "" };
+  assert.deepEqual(attentionAdvice(bare, readAttention(bare)!), { key: "advice.port_unexpected" });
+  assert.equal(serviceMarks([exposed]).get(NGINX)?.[0]?.unexpected, exposed.result);
+  // Home counts what the list marks: an acknowledged one too, a resolved one not, and one service once.
+  assert.deepEqual([...unexpectedServices([exposed, { ...exposed, id: "inc_y", state: "acknowledged" }, incident()])], [NGINX]);
+  assert.equal(unexpectedServices([{ ...exposed, state: "resolved" }]).size, 0);
+  assert.equal("unexpected" in serviceMarks([incident()]).get(NGINX)![0]!, false);
 });
 
 test("each protection has its claim, and one the console does not know falls back to the general one", () => {
