@@ -514,9 +514,12 @@ language, which takes both.
   phone the state stands under the name.
 - A dialog keeps the values it opened with and sends their hash. When something
   else runs by then, the server signs nothing (409), and the dialog shows the
-  new values. When someone else signed, retired or removed the signature
-  meanwhile, it says that instead. Signing several answers for each one: what worked stays, and every
-  service that was not signed is named with the reason.
+  new values. They are judged as on a freshly opened row, so the button can be
+  off. When someone else signed, retired or removed the signature meanwhile, the
+  decision is over: the dialog says so and offers only to open it again from fresh
+  data, without the note that was typed. Signing several answers for each one:
+  what worked stays, and every service that was not signed is named with the
+  reason.
 - What gets signed can be read before it is signed: every value, and each port
   with its exact address. In a list of several the short line counts the port
   entries it leaves out, and a button shows them all. The values are the
@@ -542,8 +545,10 @@ language, which takes both.
   the operator does, the service shows as back again.
 - A baseline signs everything a machine runs apart from its system parts. From
   then on a port beyond the machine that nobody signed opens an incident. The
-  dialog names every service that listens beyond the machine, because that is
-  what the baseline compares with. It names what is left out with the reason,
+  dialog names every port beyond the machine that the baseline stores, because
+  that is what it compares with. Ports that are open and not stored, such as one
+  seen once, stand apart, and it says that nothing listens only when there is
+  none of either. It names what is left out with the reason,
   also a service that does not run and was never signed, and the retired services
   it signs again. It is set on the node page, in a row's menu, or in the header of
   a machine when the list is grouped by machine. A baseline can be removed also
