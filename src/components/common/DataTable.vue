@@ -91,6 +91,8 @@ const props = withDefaults(
     noMatchDescription?: string;
     /** Enables per-row + header selection checkboxes. */
     selectable?: boolean;
+    /** Which rows can be selected; every one when left out. The others keep a disabled checkbox, and the page says why in a cell. */
+    rowSelectable?: (row: T) => boolean;
     /** When set, each row becomes a drill-through link to this route (and emits `row-select`). */
     rowTo?: (row: T) => RouteLocationRaw;
     /**
@@ -144,7 +146,7 @@ const props = withDefaults(
     selectAllLabel?: string;
     /** Accessible label for the "drop the selection" button in the bulk bar. */
     clearSelectionLabel?: string;
-    selectRowLabel?: string;
+    selectRowLabel?: string | ((row: T) => string);
     /**
      * Opts this table into linkable view state.
      *
@@ -253,7 +255,6 @@ const label = {
   prev: computed(() => props.prevLabel ?? t("common.table.previousPage")),
   next: computed(() => props.nextLabel ?? t("common.table.nextPage")),
   selectAll: computed(() => props.selectAllLabel ?? t("common.table.selectAll")),
-  selectRow: computed(() => props.selectRowLabel ?? t("common.table.selectRow")),
   clearSelection: computed(() => props.clearSelectionLabel ?? t("common.table.clearSelection")),
 };
 
@@ -839,7 +840,8 @@ if (props.stateKey) {
 }
 
 /* ----------------------------- selection ----------------------------- */
-const filteredIds = computed(() => filteredRows.value.map((row) => props.rowKey(row)));
+const canSelect = (row: T): boolean => props.rowSelectable?.(row) ?? true;
+const filteredIds = computed(() => filteredRows.value.filter(canSelect).map((row) => props.rowKey(row)));
 const selectedCount = computed(() => selected.value.size);
 
 const headerCheckboxState = computed<boolean | "indeterminate">(() => {
@@ -872,6 +874,11 @@ function toggleRow(row: T, value: boolean | "indeterminate"): void {
   if (value === true) next.add(id);
   else next.delete(id);
   selected.value = next;
+}
+
+function rowSelectLabel(row: T): string {
+  const own = props.selectRowLabel;
+  return (typeof own === "function" ? own(row) : own) ?? t("common.table.selectRow");
 }
 
 function clearSelection(): void {
@@ -1047,6 +1054,7 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
                 <Checkbox
                   class="touch-target"
                   :model-value="headerCheckboxState"
+                  :disabled="filteredIds.length === 0"
                   :aria-label="label.selectAll.value"
                   @update:model-value="toggleAll"
                 />
@@ -1136,7 +1144,8 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
                 <Checkbox
                   class="touch-target"
                   :model-value="isRowSelected(entry.row)"
-                  :aria-label="label.selectRow.value"
+                  :disabled="!canSelect(entry.row)"
+                  :aria-label="rowSelectLabel(entry.row)"
                   @update:model-value="(value) => toggleRow(entry.row, value)"
                 />
               </td>
@@ -1197,7 +1206,8 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
             <Checkbox
               class="touch-target"
               :model-value="isRowSelected(row)"
-              :aria-label="label.selectRow.value"
+              :disabled="!canSelect(row)"
+              :aria-label="rowSelectLabel(row)"
               @update:model-value="(value) => toggleRow(row, value)"
             />
           </div>
