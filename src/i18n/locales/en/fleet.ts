@@ -446,6 +446,7 @@ export default {
           title: "Baseline of {machine}",
           titlePick: "Sign what a machine runs",
           description: "Everything on this machine is as it should be. Its services are signed, and from then on you also hear about any other service or port that opens to other machines.",
+          descriptionPart: "Not every service on this machine can be included now. The others are signed, and from then on you also hear about any other service or port that opens to other machines.",
           harmless: "Nothing on the machine changes.",
           machine: "Machine",
           pick: "Choose a machine",

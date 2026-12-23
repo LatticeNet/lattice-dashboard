@@ -210,7 +210,7 @@ function onCloseAutoFocus(event: Event): void {
       <DialogHeader class="min-w-0 pe-6 text-left">
         <DialogTitle class="leading-snug [overflow-wrap:anywhere]">{{ title }}</DialogTitle>
         <DialogDescription v-if="removing">{{ t("fleet.services.signing.baseline.removeDescription") }}</DialogDescription>
-        <DialogDescription v-else>{{ t("fleet.services.signing.baseline.description") }} {{ t("fleet.services.signing.baseline.harmless") }}</DialogDescription>
+        <DialogDescription v-else>{{ t(leftOut.length ? "fleet.services.signing.baseline.descriptionPart" : "fleet.services.signing.baseline.description") }} {{ t("fleet.services.signing.baseline.harmless") }}</DialogDescription>
       </DialogHeader>
 
       <div v-if="!nodeId && !removing" ref="picker" class="space-y-1.5">
