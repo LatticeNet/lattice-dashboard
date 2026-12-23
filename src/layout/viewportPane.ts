@@ -41,7 +41,8 @@ const bare = ref(false);
 
 /**
  * True while a view that holds the pane wants the screen to itself: AppLayout
- * then hides its sidebar, banner and header, so the pane is the whole window.
+ * then hides its sidebar and header, so the pane is the whole window. The trust
+ * banner stays, since nothing may dismiss it.
  * The map asks for it in full screen. It is the document that goes full
  * screen, not the map, because sheets and toasts are drawn at the end of the
  * body and would stay behind.

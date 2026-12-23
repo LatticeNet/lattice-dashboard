@@ -80,9 +80,9 @@ watchEffect(() => {
       </div>
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <!-- Outside what full screen hides: a warning that can be made to disappear is missing when it matters (TrustBanner). -->
+        <TrustBanner />
         <div :class="viewportPaneBare ? 'hidden' : 'contents'">
-          <TrustBanner />
-
           <AppHeader
             :mobile-open="mobileOpen"
             @toggle-mobile="mobileOpen = !mobileOpen"
