@@ -399,6 +399,7 @@ export default {
           bulk: "已登记 {n} 个服务 | 已登记 {n} 个服务",
           baseline: "已设置 {machine} 的基线",
           baselineRemoved: "已移除 {machine} 的基线",
+          recordRemoved: "已从列表移除：{name}",
         },
         refused: {
           forbidden: "此账号不能在那台机器上登记。",
@@ -485,6 +486,9 @@ export default {
         records: {
           ask: "以前注册过 {n} 个服务，请查看并登记。 | 以前注册过 {n} 个服务，请查看并登记。",
           tell: "以前注册过 {n} 个服务，还没有登记。 | 以前注册过 {n} 个服务，还没有登记。",
+          remove: "从列表中移除",
+          removeOf: "把 {name} 从列表中移除",
+          removeText: "机器上不会有任何改动，这条记录也不会再出现。",
           look: "查看并登记（{n}） | 查看并登记（{n}）",
           moved: "这些记录只读。应该运行什么，现在在全部服务的列表里登记；旧记录本身不会登记任何服务。",
           open: "打开全部服务",
@@ -494,7 +498,7 @@ export default {
           pending: {
             needs_signature: "尚未登记",
             not_running: "现在没有运行，看不到它的端口和程序",
-            no_match: "机器上没有唯一对应的服务",
+            no_match: "在它的机器上没有找到唯一对应的服务",
             system_part: "是系统组件，打开系统组件后列表里才有",
           },
         },

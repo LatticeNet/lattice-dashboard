@@ -294,12 +294,12 @@ test("empty cells stay last in both directions", () => {
 /* ----------------------------- old records --------------------------- */
 
 test("old records open the signing of exactly the services that can be signed, and name the others with the reason", () => {
-  const rows = [svc({ id: "web" }), svc({ id: "new", signable_reason: "starting" }), svc({ id: "done", balance: "ok", declaration: declared })];
+  const rows = [svc({ id: "web" }), svc({ id: "new", signable_reason: "starting" }), svc({ id: "wide", signable_reason: "listen_cut" }), svc({ id: "done", balance: "ok", declaration: declared })];
   const record = (record_id: string, reason: string, service_id?: string) => ({ record_id, name: record_id, node_id: "n1", service_id, reason });
-  const pending = [record("a", "needs_signature", "web"), record("b", "needs_signature", "web"), record("c", "needs_signature", "new"), record("d", "needs_signature", "journal"), record("e", "not_running", "rest"), record("f", "no_match"), record("g", "needs_signature", "done")];
+  const pending = [record("a", "needs_signature", "web"), record("b", "needs_signature", "web"), record("c", "needs_signature", "new"), record("d", "needs_signature", "journal"), record("e", "not_running", "rest"), record("f", "no_match"), record("g", "needs_signature", "done"), record("h", "needs_signature", "wide")];
   const { ready, waiting } = oldRecords({ services: rows, pending });
   assert.deepEqual(ids(ready), ["web"], "once, although two records name it");
-  assert.deepEqual(waiting.map((entry) => [entry.record.record_id, entry.reason]), [["c", "starting"], ["d", "system_part"], ["e", "not_running"], ["f", "no_match"]]);
+  assert.deepEqual(waiting.map((entry) => [entry.record.record_id, entry.reason, entry.removable]), [["c", "starting", false], ["d", "system_part", false], ["e", "not_running", true], ["f", "no_match", true], ["h", "listen_cut", true]]);
   assert.deepEqual(oldRecords({ services: rows }), { ready: [], waiting: [] }, "a server that sends none");
 });
 

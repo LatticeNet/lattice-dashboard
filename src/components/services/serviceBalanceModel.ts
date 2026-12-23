@@ -421,6 +421,8 @@ export interface WaitingRecord {
   record: PendingWorkload;
   /** The server's word for a record, why its service cannot be signed, or "system_part": the list was read without it. */
   reason: string;
+  /** Its service cannot be signed, so taking the record off the list is what is left. False for one that only waits a few minutes or for the system parts. */
+  removable: boolean;
 }
 
 /**
@@ -433,13 +435,13 @@ export function oldRecords(report: Pick<ServiceReport, "services" | "pending">):
   const waiting: WaitingRecord[] = [];
   for (const record of report.pending ?? []) {
     if (record.reason !== "needs_signature") {
-      waiting.push({ record, reason: record.reason });
+      waiting.push({ record, reason: record.reason, removable: true });
       continue;
     }
     const row = rows?.get(record.service_id ?? "");
     const block = row && signBlock(row);
     if (row && !block) ready.add(row);
-    else if (block !== "signed") waiting.push({ record, reason: block ?? "system_part" });
+    else if (block !== "signed") waiting.push({ record, reason: block ?? "system_part", removable: !!block && block !== "starting" });
   }
   return { ready: [...ready], waiting };
 }

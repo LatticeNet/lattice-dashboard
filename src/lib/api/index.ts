@@ -1242,6 +1242,8 @@ export const api = {
     declare: (body: { items: ServiceSignItem[]; note?: string }) => http.post<{ results: ServiceSignResult[] }>("/api/services/declare", body),
     retire: (body: { id: string; note: string }) => http.post<{ id: string; declaration: ServiceDeclaration }>("/api/services/retire", body),
     undeclare: (id: string) => http.post<{ ok: boolean }>("/api/services/undeclare", { id }),
+    /** Takes an old workload record off `pending` for good. 404 when somebody decided on it before. */
+    dismissRecord: (recordId: string) => http.post<{ ok: boolean }>("/api/services/undeclare", { record_id: recordId }),
     baseline: {
       sign: (body: { node_id: string; hash: string }) => http.post<{ node_id: string; services: number; signed: number }>("/api/services/baseline", body),
       remove: (nodeId: string) => http.del<{ ok: boolean }>(`/api/services/baseline?node_id=${encodeURIComponent(nodeId)}`),

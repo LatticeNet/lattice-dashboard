@@ -35,7 +35,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { Archive, CircleHelp, CircleX, Diff, EyeOff, FileText, Flag, Globe, ListChecks, LoaderCircle, Network, PenLine, RotateCw, Search, SearchX, Server, Trash2, Undo2, X } from "lucide-vue-next";
 
-import { api, type FleetService, type GroupView, type Incident, type Node, type ServiceHealth } from "@/lib/api";
+import { ApiError, api, type FleetService, type GroupView, type Incident, type Node, type PendingWorkload, type ServiceHealth } from "@/lib/api";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
 import { useListQuery, useQueryText } from "@/composables/useListQuery";
 import { rowSelector } from "@/composables/routeOpenModel";
@@ -575,6 +575,37 @@ async function confirmUndeclare(): Promise<void> {
   }
 }
 
+const dismissed = shallowRef<{ record: PendingWorkload; name: string } | null>(null);
+const dismissOpen = ref(false);
+const dismissing = ref(false);
+function askDismiss(record: PendingWorkload, name: string): void {
+  rememberOpener();
+  dismissed.value = { record, name };
+  dismissOpen.value = true;
+}
+async function confirmDismiss(): Promise<void> {
+  if (!dismissed.value) return;
+  const { record, name } = dismissed.value;
+  dismissing.value = true;
+  try {
+    // A 404 says that somebody decided on it first: it is off the list, and the read below shows that.
+    const first = await api.services.dismissRecord(record.record_id).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) return false;
+        throw error;
+      },
+    );
+    dismissOpen.value = false;
+    if (first) toast.success(t("fleet.services.signing.done.recordRemoved", { name }));
+    void readAgain();
+  } catch (error) {
+    toast.error(words.failed(error));
+  } finally {
+    dismissing.value = false;
+  }
+}
+
 const baselineOpen = ref(false);
 const baselineNode = ref("");
 function openBaseline(nodeId = props.nodeId ?? "", rowId = ""): void {
@@ -736,7 +767,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             {{ t("fleet.services.unmanaged", { n: formatCount(unmanaged) }) }}
           </p>
         </div>
-        <ServiceOldRecords v-if="signatures" :report="signatures" :may-sign="maySign" :fleet="fleet" @sign="openOldRecords" />
+        <ServiceOldRecords v-if="signatures" :report="signatures" :may-sign="maySign" :fleet="fleet" @sign="openOldRecords" @dismiss="askDismiss" />
         <ServiceSignedLine
           v-if="signatures && ((showHead && everReported) || ownBaseline?.signed_at)"
           :totals="signatures.totals"
@@ -1080,6 +1111,16 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       :pending="undeclaring"
       :return-focus="returnFocus"
       @confirm="confirmUndeclare"
+    />
+    <ConfirmDialog
+      v-model:open="dismissOpen"
+      variant="default"
+      :title="t('fleet.services.signing.records.removeOf', { name: dismissed?.name ?? '' })"
+      :description="t('fleet.services.signing.records.removeText')"
+      :confirm-label="t('fleet.services.signing.records.remove')"
+      :pending="dismissing"
+      :return-focus="returnFocus"
+      @confirm="confirmDismiss"
     />
   </section>
 </template>

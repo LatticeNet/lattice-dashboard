@@ -3,14 +3,15 @@
  * Services that an old workload record names and that no operator has decided
  * on. They are never signed by themselves, so this asks for it once: the
  * button opens the usual dialog for several with exactly the ones that can be
- * signed now. The others are named with the reason. Signing, retiring or
- * removing the signature takes a record off the list for good, on the server.
+ * signed now. The others are named with the reason, and one whose service
+ * cannot be signed can be taken off the list. Whatever is decided about a
+ * record, the server never lists it again.
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { PenLine } from "lucide-vue-next";
 
-import type { FleetService, SigningReport } from "@/lib/api";
+import type { FleetService, PendingWorkload, SigningReport } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ const props = defineProps<{
   /** Several machines are listed, so each name says its own. */
   fleet: boolean;
 }>();
-const emit = defineEmits<{ sign: [rows: FleetService[]] }>();
+const emit = defineEmits<{ sign: [rows: FleetService[]]; /** Asks first; `name` is what the list calls it. */ dismiss: [record: PendingWorkload, name: string] }>();
 
 const { t } = useI18n();
 const words = useSigningWords();
@@ -57,8 +58,18 @@ function recordName(record: { name: string; node_id: string }): string {
       </Button>
     </div>
     <ul v-if="records.waiting.length" class="max-h-40 space-y-1 overflow-y-auto text-xs text-muted-foreground" data-testid="service-old-records-waiting">
-      <li v-for="{ record, reason } in records.waiting" :key="record.record_id" class="[overflow-wrap:anywhere]">
+      <li v-for="{ record, reason, removable } in records.waiting" :key="record.record_id" class="[overflow-wrap:anywhere]">
         <span class="text-foreground">{{ recordName(record) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.recordReason(reason) }}
+        <button
+          v-if="maySign && removable"
+          type="button"
+          class="inline-flex min-h-6 items-center rounded-sm underline decoration-dotted underline-offset-2 outline-none hover:text-foreground hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          :aria-label="t('fleet.services.signing.records.removeOf', { name: recordName(record) })"
+          data-testid="service-old-record-remove"
+          @click="emit('dismiss', record, recordName(record))"
+        >
+          {{ t("fleet.services.signing.records.remove") }}
+        </button>
       </li>
     </ul>
   </section>

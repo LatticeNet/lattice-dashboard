@@ -402,6 +402,7 @@ export default {
           bulk: "{n} service signed | {n} services signed",
           baseline: "Baseline set on {machine}",
           baselineRemoved: "Baseline removed from {machine}",
+          recordRemoved: "Removed from the list: {name}",
         },
         refused: {
           forbidden: "This account may not sign on that machine.",
@@ -488,6 +489,9 @@ export default {
         records: {
           ask: "{n} service was registered before. Look at it and sign it. | {n} services were registered before. Look at them and sign them.",
           tell: "{n} service was registered before and is not signed. | {n} services were registered before and are not signed.",
+          remove: "Remove from this list",
+          removeOf: "Remove {name} from this list",
+          removeText: "Nothing changes on a machine, and this record does not come back.",
           look: "Look and sign ({n}) | Look and sign ({n})",
           moved: "These records are read-only. What should run is now signed in the list of all services. An old record signs nothing by itself.",
           open: "Open all services",
@@ -497,7 +501,7 @@ export default {
           pending: {
             needs_signature: "still to be signed",
             not_running: "does not run now, so its ports and program cannot be seen",
-            no_match: "no single service on the machine matches it",
+            no_match: "no single service known on its machine matches it",
             system_part: "a system part, which this list has only when you turn them on",
           },
         },

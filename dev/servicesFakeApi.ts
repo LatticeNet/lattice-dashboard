@@ -32,6 +32,7 @@
  *   ?server=old             a server from before signing: the old list, query and Home card, and no word about signatures
  *   ?signed=mix|none|all    every balance (default), nothing signed, or everything signed and as it was
  *   ?records=none           without the old records above the list
+ *   ?records=taken          someone else decides on a record just before it is removed from the list: 404
  *   ?sign=conflict          the service changes just before it is signed: 409, new values in the dialog
  *   ?sign=moved             someone else retires it just before: 409, and signing takes that back
  *   ?sign=partial           select several and sign: some are refused, each by name
@@ -65,7 +66,7 @@ import { keepingOrderGrant, withSecondFactor, type CloudOverviewResponse, type I
 import { changeIncident, listIncidents, readCleanup } from "./attentionFixture";
 import { api as fleetApi } from "./fleetFakeApi";
 import { MACHINES, OLD_SERVER, machineFacts, serviceReport } from "./servicesFixture";
-import { declare, oldRecords, removeBaseline, retire, signAs, signBaseline, undeclare } from "./servicesLedger";
+import { declare, dismissRecord, oldRecords, removeBaseline, retire, signAs, signBaseline, undeclare } from "./servicesLedger";
 
 export * from "@/lib/api/index";
 
@@ -185,6 +186,7 @@ export const api = {
     declare: (body: { items: ServiceSignItem[]; note?: string }) => change("POST /api/services/declare", body, () => declare(body.items, body.note)),
     retire: (body: { id: string; note: string }) => change("POST /api/services/retire", body, () => retire(body.id, body.note)),
     undeclare: (id: string) => change("POST /api/services/undeclare", { id }, () => undeclare(id)),
+    dismissRecord: (recordId: string) => change("POST /api/services/undeclare", { record_id: recordId }, () => dismissRecord(recordId)),
     baseline: {
       sign: (body: { node_id: string; hash: string }) => change("POST /api/services/baseline", body, () => signBaseline(body.node_id, body.hash), 400),
       remove: (nodeId: string) => change(`DELETE /api/services/baseline?node_id=${nodeId}`, undefined, () => removeBaseline(nodeId)),

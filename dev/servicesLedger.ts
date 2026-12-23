@@ -296,10 +296,10 @@ const RECORDS: PendingWorkload[] = [
   { record_id: "wl_knock", node_id: "node_009", name: "Port knocking", service_id: id(9, "systemd/knockd.service"), reason: "not_running" },
   { record_id: "wl_old_blog", node_id: "node_023", name: "Old blog", reason: "no_match" },
 ];
-/** An operator decided on its service: signed, retired or removed. Such a record never comes back. */
+/** An operator decided on its service (signed, retired, removed) or dismissed the record, by either id. Such a record never comes back. */
 const decided = new Set<string>();
 export const pendingRecords = (nodes: ReadonlySet<string>): PendingWorkload[] =>
-  SIGNED === "all" || PARAMS.get("records") === "none" ? [] : RECORDS.filter((record) => nodes.has(record.node_id) && !decided.has(record.service_id ?? ""));
+  SIGNED === "all" || PARAMS.get("records") === "none" ? [] : RECORDS.filter((record) => nodes.has(record.node_id) && !decided.has(record.service_id ?? "") && !decided.has(record.record_id));
 /** The old records of the workloads tab: the ones that wait and the databases that are signed. */
 export const oldRecords = (): { id: string; name: string; node: string; unit: string }[] => [
   ...RECORDS.map((record) => ({ id: record.record_id, name: record.name, node: record.node_id, unit: record.service_id?.slice(record.service_id.lastIndexOf("/") + 1) ?? "blog.service" })),
@@ -364,6 +364,15 @@ export function undeclare(key: string): { ok: boolean } {
   decided.add(key);
   ledger.delete(key);
   removed.set(key, (revisions += 1));
+  return { ok: true };
+}
+
+export function dismissRecord(recordId: string): { ok: boolean } {
+  if (SIGN === "fail") throw new ApiError(502, "bad_gateway", "dismiss record: upstream timed out after 10s", "req-harness-6");
+  const waits = RECORDS.some((record) => record.record_id === recordId && !decided.has(recordId) && !decided.has(record.service_id ?? ""));
+  if (PARAMS.get("records") === "taken") decided.add(recordId);
+  if (!waits || decided.has(recordId)) throw new ApiError(404, "not_found", "no adopted record waits under this id");
+  decided.add(recordId);
   return { ok: true };
 }
 

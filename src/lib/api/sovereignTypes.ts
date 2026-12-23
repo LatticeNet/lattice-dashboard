@@ -216,7 +216,7 @@ export interface ServiceBaseline {
   left_out?: { id: string; reason: ServiceReason | (string & {}) }[];
 }
 
-/** An old workload record that no operator has decided on. Signing or retiring its service, or removing the signature, takes it off the list for good. */
+/** An old workload record that no operator has decided on. Signing or retiring its service, removing the signature, or dismissing the record takes it off the list for good. */
 export interface PendingWorkload {
   record_id: string;
   name: string;
