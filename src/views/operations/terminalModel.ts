@@ -87,6 +87,7 @@ export type CloseReasonKind =
   | "max-duration"
   | "idle"
   | "node-offline"
+  | "orders-stopped"
   | "closed"
   | "failed";
 
@@ -103,6 +104,7 @@ const REASON_PATTERNS: ReadonlyArray<[needle: string, kind: CloseReasonKind]> = 
   ["reached maximum duration", "max-duration"],
   ["expired after inactivity", "idle"],
   ["agent did not connect", "node-offline"],
+  ["closed by a cut-off", "orders-stopped"],
 ];
 
 /** Why an ended session ended, or undefined while it is still live. */
@@ -219,7 +221,7 @@ export function nextActiveTab(tabs: readonly Pick<SessionTab, "id">[], closingId
 // ---------------------------------------------------------------------------
 // Connect readiness and transport
 
-export type BlockedReason = "no-node" | "disabled" | "offline" | "never-reported" | "terminal-off" | "exec-off";
+export type BlockedReason = "no-node" | "disabled" | "offline" | "never-reported" | "orders" | "terminal-off" | "exec-off";
 
 export type ConnectReadiness =
   | { ready: true; transport: TerminalTransport }
@@ -231,7 +233,8 @@ export function resolveTransport(node: NodeLike | undefined, mode: TransportMode
   return node?.agent_runtime?.terminal_transport === "stream" ? "stream" : "poll";
 }
 
-export function connectReadiness(node: NodeLike | undefined, mode: TransportMode): ConnectReadiness {
+/** `ordersOff`: something keeps orders from the node (useOrderBlock), which the page puts in words. */
+export function connectReadiness(node: NodeLike | undefined, mode: TransportMode, ordersOff = false): ConnectReadiness {
   if (!node) return { ready: false, reason: "no-node" };
   // The same status word every page prints: disabled outranks a live agent,
   // never reported and offline both mean nobody is there to open a shell,
@@ -242,6 +245,7 @@ export function connectReadiness(node: NodeLike | undefined, mode: TransportMode
   if (status === "disabled") return { ready: false, reason: "disabled" };
   if (status === "never_reported") return { ready: false, reason: "never-reported" };
   if (!isReporting(node)) return { ready: false, reason: "offline" };
+  if (ordersOff) return { ready: false, reason: "orders" };
   const runtime = node.agent_runtime;
   if (!runtime?.allow_terminal) return { ready: false, reason: "terminal-off" };
   if (runtime.no_exec) return { ready: false, reason: "exec-off" };

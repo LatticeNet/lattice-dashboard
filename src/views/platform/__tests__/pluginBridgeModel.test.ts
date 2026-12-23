@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { endOrders } from "@/lib/api/orders";
 import test from "node:test";
 
 import {
@@ -10,6 +11,7 @@ import {
   interfaceMethodScopes,
   methodCallTimeoutMs,
   planPluginStateWrite,
+  promptsInTurn,
   pluginPageStateFromQuery,
   pluginStateLocation,
   resolvePluginFrameURL,
@@ -807,7 +809,7 @@ test("a cancelled step-up answers step_up_required and sends nothing more", asyn
   assert.equal(last.type, "lattice.host.error");
   assert.equal(last.code, "step_up_required");
   assert.equal(last.apiCode, "step_up_required");
-  assert.match(last.message, /cancelled/);
+  assert.match(last.message, /Nothing was sent/);
 });
 
 test("a repeat the server still refuses is not retried again", async () => {
@@ -821,6 +823,71 @@ test("a repeat the server still refuses is not retried again", async () => {
   assert.equal(calls, 2);
   assert.equal(asked, 1);
   assert.equal((posted.at(-1) as { apiCode?: string }).apiCode, "step_up_required");
+});
+
+test("only a 403 counts: the same code with another status is an answer like any other", async () => {
+  let asked = 0;
+  const { session, source, posted } = makeSession({
+    call: async () => { throw new FakeApiError(409, "step_up_required", "x"); },
+    stepUp: async () => { asked += 1; return "grant"; },
+  });
+  await session.handle({ source, data: revealCall() });
+  assert.equal(asked, 0);
+  assert.equal((posted.at(-1) as { type: string }).type, "lattice.host.error");
+});
+
+const later = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); };
+
+test("two calls that need the check each get their own prompt, one after the other", async () => {
+  const open: { method: string; resolve: (grant: string) => void }[] = [];
+  const prompt = promptsInTurn(({ method }) => new Promise((resolve) => open.push({ method, resolve })));
+  const signal = new AbortController().signal;
+  const first = prompt({ service: "s", method: "one", signal });
+  const second = prompt({ service: "s", method: "two", signal });
+  await later();
+  assert.deepEqual(open.map((o) => o.method), ["one"]);
+  open[0]!.resolve("g1");
+  assert.equal(await first, "g1");
+  await later();
+  assert.deepEqual(open.map((o) => o.method), ["one", "two"]);
+  open[1]!.resolve("g2");
+  assert.equal(await second, "g2");
+});
+
+test("cancel ends the one that waits its turn too, and a call the plugin gave up never opens", async () => {
+  let opened = 0;
+  let fail!: (error: Error) => void;
+  const prompt = promptsInTurn(() => { opened += 1; return new Promise((_resolve, reject) => (fail = reject)); });
+  const gone = new AbortController();
+  const first = prompt({ service: "s", method: "one", signal: new AbortController().signal });
+  const second = prompt({ service: "s", method: "two", signal: new AbortController().signal });
+  await later();
+  endOrders();
+  fail(new Error("cancelled"));
+  await assert.rejects(first);
+  await assert.rejects(second);
+  assert.equal(opened, 1);
+  const third = prompt({ service: "s", method: "three", signal: gone.signal });
+  gone.abort();
+  await assert.rejects(third);
+  assert.equal(opened, 1);
+});
+
+test("a refusal that arrives after a cancel opens no prompt, and the plugin is told in the console's language", async () => {
+  let refuse!: (error: Error) => void;
+  let asked = 0;
+  const { session, source, posted } = makeSession({
+    call: () => new Promise((_resolve, reject) => (refuse = reject)),
+    stepUp: async () => { asked += 1; return "grant"; },
+    stepUpCancelled: () => "没有发送任何内容。",
+  });
+  const done = session.handle({ source, data: revealCall() });
+  await later();
+  endOrders();
+  refuse(new FakeApiError(403, "step_up_required", "x"));
+  await done;
+  assert.equal(asked, 0);
+  assert.match(JSON.stringify(posted.at(-1)), /没有发送任何内容。/);
 });
 
 test("without a host step-up, or for a payload that is not an object, the refusal passes through", async () => {

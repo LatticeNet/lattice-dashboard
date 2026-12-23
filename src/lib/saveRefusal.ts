@@ -15,6 +15,7 @@
  * editors.
  */
 import { ApiError } from "@/lib/api/client";
+import { isStopped } from "@/lib/api/orders";
 
 /** A refused save as an editor shows it. */
 export interface SaveRefusal {
@@ -159,6 +160,11 @@ export function refusalFocusIndex(candidates: readonly FocusCandidate[]): number
 /** Whether error is a save that lost a race to another save. */
 export function isVersionConflict(error: unknown): boolean {
   return error instanceof ApiError && error.isVersionConflict;
+}
+
+/** The same for a route that may name no code: a 409 that is not about stopped orders. A save those hold back is still good to send later. */
+export function lostRace(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && !isStopped(error);
 }
 
 /** A caught save error as a refusal, with fallback when it carries no message. */

@@ -18,6 +18,8 @@ export interface PluginStepUpAsk {
   plugin: string;
   service: string;
   method: string;
+  /** The locale block with the words for this call (pluginStepUpWords). */
+  words: string;
   /** A grant is still fresh: confirm this reveal rather than typing a factor again. */
   confirm: boolean;
 }
@@ -34,13 +36,13 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>();
   <StepUpDialog
     v-if="props.ask"
     :step-up="props.stepUp"
-    :title="$t('pluginViews.stepUp.title', { plugin: props.ask.plugin })"
-    :description="$t('pluginViews.stepUp.description', { plugin: props.ask.plugin })"
-    :submit-label="$t('pluginViews.stepUp.submit')"
-    :audit="$t('pluginViews.stepUp.audit')"
+    :title="$t(`${props.ask.words}.title`, { plugin: props.ask.plugin })"
+    :description="$t(`${props.ask.words}.description`, { plugin: props.ask.plugin })"
+    :submit-label="$t(`${props.ask.words}.submit`)"
+    :audit="$t(`${props.ask.words}.audit`)"
     :confirm="props.ask.confirm"
-    :confirm-hint="$t('pluginViews.stepUp.confirmHint')"
-    :confirm-label="$t('pluginViews.stepUp.confirm')"
+    :confirm-hint="$t(`${props.ask.words}.confirmHint`)"
+    :confirm-label="$t(`${props.ask.words}.confirm`)"
     test-id="plugin-step-up"
     @confirm="emit('confirm')"
     @cancel="emit('cancel')"

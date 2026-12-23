@@ -47,6 +47,8 @@ import { cn } from "@/lib/utils";
 import { useMetricBuffer, type MetricKey } from "@/composables/useMetricBuffer";
 
 import StatusDot from "@/components/common/StatusDot.vue";
+import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
+import { withholds } from "@/lib/nodeLevel";
 import MetricBar from "@/components/common/MetricBar.vue";
 import { Badge } from "@/components/ui/badge";
 import NodeStatusBadge from "@/components/common/NodeStatusBadge.vue";
@@ -191,6 +193,8 @@ const statusTitle = computed(() => nodeStatusReason(props.node));
 const freshness = computed(() => metricFreshness(props.node, hasMetricSample(props.node.metrics)));
 const { t } = useI18n();
 
+/** The machine keeps its load to itself: one sentence stands where the bars would be. */
+const withheld = computed(() => withholds(props.node, "metrics"));
 const noSample = computed(() => freshness.value === "none");
 /** A node that stopped reporting keeps its last numbers, muted and dated (design 32 D6). */
 const staleMetrics = computed(() => freshness.value === "stale");
@@ -401,6 +405,7 @@ function onGroup(id: string) {
     <div class="mt-2 flex min-w-0 flex-wrap items-center gap-1">
       <NodeStatusBadge v-if="info.attention" :variant="statusBadge.variant" :label="statusBadge.label" :reason="statusTitle" />
       <span v-else class="text-xs text-muted-foreground" :title="statusTitle || undefined">{{ statusBadge.label }}</span>
+      <NodeLevelLabel :node="node" />
       <Badge v-if="node.role" variant="secondary">{{ node.role }}</Badge>
       <Badge v-for="tag in visibleTags" :key="tag" variant="outline" class="max-w-full shrink truncate">{{ tag }}</Badge>
       <!-- Styled as the kind it counts, so two overflow badges on a wrapped
@@ -483,7 +488,8 @@ function onGroup(id: string) {
     <p v-if="staleMetrics" :class="cn('text-xs text-warning-text', compact ? 'mt-3' : 'mt-4')">
       {{ t("fleet.nodes.card.staleReading", { time: staleSince }) }}
     </p>
-    <div :class="cn(compact ? 'grid grid-cols-1 gap-2 @min-[18rem]:grid-cols-3' : 'space-y-2.5', staleMetrics ? 'mt-1.5' : compact ? 'mt-3' : 'mt-4')">
+    <p v-if="withheld" :class="cn('text-xs text-muted-foreground', compact ? 'mt-3' : 'mt-4')" data-withheld>{{ t("orders.withheld.metrics") }}</p>
+    <div v-else :class="cn(compact ? 'grid grid-cols-1 gap-2 @min-[18rem]:grid-cols-3' : 'space-y-2.5', staleMetrics ? 'mt-1.5' : compact ? 'mt-3' : 'mt-4')">
       <MetricBar
         :label="node.host_facts?.cpu_cores ? `${cpuLabel} (${node.host_facts.cpu_cores}c)` : cpuLabel"
         tone="cpu"
@@ -540,19 +546,19 @@ function onGroup(id: string) {
            the no-value mark, not as "0 B/s (0 B)" and "0s" beside "never". -->
       <!-- Upload first, as the list's columns read; each value carries its
            word, not only an arrow (design 32 R5). -->
-      <span class="inline-flex items-center gap-1">
+      <span v-if="!withheld" class="inline-flex items-center gap-1">
         <ArrowUp class="size-3" aria-hidden="true" />
         <span>{{ uploadLabel }}</span>
         {{ noSample ? NO_VALUE : formatBytesPerSec(node.metrics?.net_tx_speed) }}
         <span v-if="!noSample" class="text-[10px] text-muted-foreground/80">({{ formatBytes(node.metrics?.net_tx_bytes) }})</span>
       </span>
-      <span class="inline-flex items-center gap-1">
+      <span v-if="!withheld" class="inline-flex items-center gap-1">
         <ArrowDown class="size-3" aria-hidden="true" />
         <span>{{ downloadLabel }}</span>
         {{ noSample ? NO_VALUE : formatBytesPerSec(node.metrics?.net_rx_speed) }}
         <span v-if="!noSample" class="text-[10px] text-muted-foreground/80">({{ formatBytes(node.metrics?.net_rx_bytes) }})</span>
       </span>
-      <span class="inline-flex items-center gap-1">
+      <span v-if="!withheld" class="inline-flex items-center gap-1">
         <Activity class="size-3" aria-hidden="true" />
         {{ noSample ? NO_VALUE : formatDuration(node.metrics?.uptime_seconds) }}
       </span>

@@ -38,6 +38,8 @@ import { toast } from "@/lib/toast";
 import { Ban, ChevronLeft, ChevronRight, ExternalLink, Play, RefreshCw, RotateCcw, Trash2 } from "lucide-vue-next";
 
 import { api, ApiError, unwrap, type Node, type TaskCounts, type TaskResult, type TaskView } from "@/lib/api";
+import { useOrderBlock } from "@/composables/useOrderBlock";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { bindLayer } from "@/composables/useLayer";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
@@ -120,7 +122,15 @@ const layer = bindLayer<TaskLayer>(owned, () => TASK_LAYERS, () => "runs");
 /* ------------------------------------------------------------------ */
 
 const versionQuery = useAsyncData((signal) => api.version({ signal }), { pollInterval: 60_000 });
-const executionDisabled = computed(() => !!versionQuery.data.value?.task_execution_disabled);
+const stops = useOrderStopsStore();
+/** Orders are stopped for all machines. A server without the switch says the same of its start option. */
+const executionDisabled = computed(() => (stops.stops ? !!stops.fleet : !!versionQuery.data.value?.task_execution_disabled));
+const orderBlock = useOrderBlock();
+/** Why Rerun is off: the switch, in the words of the server that has it, or what the targets themselves say. */
+function rerunBlocked(task: TaskView): string {
+  if (executionDisabled.value) return stops.known ? t("orders.block.fleet") : t("operations.tasks.taskExecutionDisabled");
+  return orderBlock.reasonFor(task.targets, nodes.value, "tasks", previewNames);
+}
 
 const nodesQuery = useAsyncData((signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")), { pollInterval: 60_000 });
 const nodes = computed<Node[]>(() => nodesQuery.data.value ?? []);
@@ -483,8 +493,9 @@ const rerunOpen = computed({
 });
 
 function askRerun(task: TaskView, opener: HTMLElement | null, nodeId?: string): void {
-  if (executionDisabled.value) {
-    toast.error(t("operations.tasks.taskExecutionDisabled"));
+  const blocked = rerunBlocked(nodeId ? { ...task, targets: [nodeId] } : task);
+  if (blocked) {
+    toast.error(blocked);
     return;
   }
   afterDelete = null;
@@ -553,10 +564,20 @@ const rerunPreview = computed<string[]>(() => {
   return lines;
 });
 
+/** Why the rerun in the open confirmation cannot go out now: a switch may have gone on since it opened. */
+const rerunHeld = computed(() => {
+  const request = rerunRequest.value;
+  return request ? rerunBlocked({ ...request.task, targets: rerunTargets.value }) : "";
+});
+
 async function confirmRerun(): Promise<void> {
   const request = rerunRequest.value;
   if (!request || actionPending.value) return;
   const { task, nodeId } = request;
+  if (rerunHeld.value) {
+    toast.error(rerunHeld.value);
+    return;
+  }
   actionPending.value = task.id;
   try {
     const next = nodeId ? await api.tasks.rerunNode(task.id, nodeId) : await api.tasks.rerun(task.id);
@@ -617,7 +638,7 @@ const deleteImpact = computed(() => {
 
 function menuItems(task: TaskView): RowMenuItem[] {
   const scopeReason = canRun.value ? undefined : t("operations.tasks.needsRunScope");
-  const disabledReason = scopeReason ?? (executionDisabled.value ? t("operations.tasks.taskExecutionDisabled") : undefined);
+  const disabledReason = scopeReason ?? (rerunBlocked(task) || undefined);
   return [
     {
       key: "plan",
@@ -630,7 +651,7 @@ function menuItems(task: TaskView): RowMenuItem[] {
       key: "rerun",
       label: t("operations.tasks.actions.rerun"),
       icon: RotateCcw,
-      disabled: !canRun.value || executionDisabled.value || actionPending.value === task.id,
+      disabled: !!disabledReason || actionPending.value === task.id,
       reason: disabledReason,
       run: () => askRerun(task, rowMenuButton(task.id)),
     },
@@ -796,7 +817,7 @@ const attention = computed<AttentionItem[]>(() => {
   const items: AttentionItem[] = [];
   const c = counts.value;
   if (executionDisabled.value) {
-    items.push({ key: "disabled", tone: "warning", claim: t("operations.tasks.attention.disabled"), proof: t("operations.tasks.attention.disabledProof") });
+    items.push({ key: "disabled", tone: "warning", claim: stops.known ? t("orders.block.fleet") : t("operations.tasks.attention.disabled"), proof: stops.known ? t("orders.block.queue") : t("operations.tasks.attention.disabledProof") });
   }
   if (c?.stalled) {
     const stalled = stalledQuery.data.value ?? [];
@@ -1129,7 +1150,7 @@ function refreshNow(): void {
         :plan-title="openTask.approval_id ? planTitle(openTask.approval_id) : null"
         :reruns="openReruns"
         :can-run="canRun"
-        :execution-disabled="executionDisabled"
+        :rerun-blocked="(nodeId) => openTask ? rerunBlocked({ ...openTask, targets: [nodeId] }) : ''"
         :busy="actionPending === openTask.id"
         @rerun-node="(nodeId, el) => openTask && askRerun(openTask, el, nodeId)"
       />
@@ -1138,7 +1159,8 @@ function refreshNow(): void {
           variant="outline"
           size="sm"
           type="button"
-          :disabled="executionDisabled || actionPending === openTask.id"
+          :disabled="!!rerunBlocked(openTask) || actionPending === openTask.id"
+          :title="rerunBlocked(openTask) || undefined"
           @click="(e: MouseEvent) => openTask && askRerun(openTask, e.currentTarget as HTMLElement)"
         >
           <RotateCcw class="size-4" aria-hidden="true" />
@@ -1193,7 +1215,10 @@ function refreshNow(): void {
       :cancel-label="$t('common.actions.cancel')"
       :pending="!!rerunRequest && actionPending === rerunRequest.task.id"
       :return-focus="confirmReturn"
+      :confirm-disabled="!!rerunHeld"
       @confirm="confirmRerun"
-    />
+    >
+      <p v-if="rerunHeld" class="text-sm text-warning-text" role="status">{{ rerunHeld }}</p>
+    </ConfirmDialog>
   </div>
 </template>

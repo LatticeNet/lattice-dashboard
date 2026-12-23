@@ -34,6 +34,7 @@ import { Plus, RefreshCw, Save } from "lucide-vue-next";
 
 import { RouterLink } from "vue-router";
 
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { api, type BeaconView, type LatencyProbePlan, type MonitorType, type MonitorView, type Node } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -378,7 +379,12 @@ async function reread(id: string): Promise<MonitorView> {
   return found;
 }
 
+/** The machines get their checks as settings, and none go out while orders are stopped for all of them. One machine's own switch is the server's to name. */
+const held = useOrderBlock();
+const heldBack = computed(() => held.reason(undefined, "setting"));
+
 async function save(): Promise<void> {
+  if (heldBack.value) return;
   if (problems.value.length || pending.value) return;
   if (stored.value && !dirty.value) return;
   if (replaces.value) {
@@ -889,8 +895,9 @@ const SEGMENT = "rounded px-2 py-1.5 outline-none transition-colors focus-visibl
         {{ $t('fleet.monitoring.create.missing', { fields: missing.join($t('fleet.monitoring.create.missingJoin')) }) }}
       </p>
       <p v-else-if="editing && !dirty" class="me-auto text-xs text-muted-foreground">{{ $t('fleet.monitoring.checks.editor.unchanged') }}</p>
+      <p v-if="heldBack" id="check-held" class="me-auto basis-full text-xs text-warning-text sm:basis-auto" role="status">{{ heldBack }}</p>
       <Button variant="outline" size="sm" type="button" @click="requestClose">{{ $t('common.actions.cancel') }}</Button>
-      <Button type="submit" form="check-editor" size="sm" :disabled="pending || problems.length > 0 || (editing && !dirty) || !!refusals.conflict.value" data-testid="check-save">
+      <Button type="submit" form="check-editor" size="sm" :disabled="pending || problems.length > 0 || (editing && !dirty) || !!refusals.conflict.value || !!heldBack" :aria-describedby="heldBack ? 'check-held' : undefined" data-testid="check-save">
         <RefreshCw v-if="pending" class="size-4 animate-spin" aria-hidden="true" />
         <Save v-else-if="editing" class="size-4" aria-hidden="true" />
         <Plus v-else class="size-4" aria-hidden="true" />

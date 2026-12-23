@@ -30,6 +30,7 @@ import { taskStateStyle } from "@/lib/taskLease";
 import { looksLikeShell } from "@/lib/shellTokens";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 
 import CopyButton from "@/components/common/CopyButton.vue";
 import NodeLabel from "@/components/common/NodeLabel.vue";
@@ -79,6 +80,9 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const stops = useOrderStopsStore();
+/** The server shows an SSH Guard plan without the ports of its knock sequence. */
+const knockMasked = computed(() => props.approval.plugin === "sshguard" && !!props.approval.plan?.includes("*****"));
 
 /* ------------------------------------------------------------------ */
 /* Why an approved plan has not applied                                */
@@ -268,7 +272,7 @@ function statusLabel(status: string): string {
           <p v-if="waiting.node_status_reason" class="mt-1 break-words text-xs">{{ waiting.node_status_reason }}</p>
         </template>
         <p class="mt-3 text-xs font-medium text-muted-foreground">{{ $t('operations.approvals.waiting.wayOutHeading') }}</p>
-        <p class="mt-1 break-words">{{ $t(approvalWaitWayKey(waiting.code)) }}</p>
+        <p class="mt-1 break-words">{{ waiting.code === "task_execution_disabled" && stops.known ? $t("orders.block.wayOut") : $t(approvalWaitWayKey(waiting.code)) }}</p>
       </template>
       <p v-else class="mt-2 break-words">{{ $t('operations.approvals.waiting.unexplainedBody') }}</p>
       <div class="mt-3 flex flex-wrap gap-2">
@@ -366,6 +370,11 @@ function statusLabel(status: string): string {
           <CopyButton :value="approval.plan || ''" />
         </div>
       </div>
+      <!-- What the plan shows in place of the ports of a knock sequence. -->
+      <p v-if="knockMasked" class="text-xs text-muted-foreground" data-testid="approval-knock-masked">
+        {{ $t("orders.knock.masked", { reveal: $t("networking.sshGuard.knock.reveal") }) }}
+        <RouterLink :to="{ name: 'network-ssh-guard', query: { q: `id:=${approval.node_id}` } }" class="text-foreground underline underline-offset-2">{{ $t("orders.knock.open") }}</RouterLink>
+      </p>
       <div
         v-if="planState === 'loading'"
         class="flex items-center gap-2 rounded-md border border-border bg-muted/20 px-3 py-6 text-sm text-muted-foreground"

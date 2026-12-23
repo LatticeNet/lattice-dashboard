@@ -46,6 +46,7 @@ import { buildControlPlaneIdentity } from "../controlPlaneModel";
 import { commandShortcutKey, currentPlatformIsApple } from "../headerModel";
 import { api } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
+import { buildOf, useCapabilityRefresh } from "@/composables/useCapabilityRefresh";
 import { useNavSignals } from "../useNavSignals";
 import SidebarShortcut, { type ShortcutTarget } from "./SidebarShortcut.vue";
 
@@ -81,7 +82,8 @@ const shortcutKey = commandShortcutKey(currentPlatformIsApple());
  * open at once, and until now only the address bar told them apart, thin
  * protection for a console whose buttons reconfigure machines.
  */
-const buildQuery = useAsyncData(() => api.version(), { pollInterval: 300000 });
+const buildQuery = useAsyncData(() => api.version(), { pollInterval: 60_000 });
+useCapabilityRefresh(() => buildOf(buildQuery.data.value));
 const controlPlane = computed(() =>
   buildControlPlaneIdentity({
     host: typeof window === "undefined" ? "" : window.location.host,

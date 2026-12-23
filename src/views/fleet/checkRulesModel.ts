@@ -8,6 +8,7 @@
  *
  * Kept free of Vue so `node --test` covers it directly.
  */
+import { withholds, type LevelFields } from "@/lib/nodeLevel";
 import type { LatencyProbePlan, MonitorView, Node } from "@/lib/api/types";
 
 /* ------------------------------------------------------------------ */
@@ -126,7 +127,8 @@ export function needsCurrentAgent(kind: string, expectStatus: string, headerCoun
  * needs a current agent (needsCurrentAgent) is refused on an agent that
  * reports nothing. A node this session cannot see is the server's to judge.
  */
-export function sourceSupport(node: Pick<Node, "probe_methods" | "probe_refusals"> | undefined, kind: string, m2a: boolean, current = false): SourceSupport {
+export function sourceSupport(node: (Pick<Node, "probe_methods" | "probe_refusals"> & LevelFields) | undefined, kind: string, m2a: boolean, current = false): SourceSupport {
+  if (runsOnAgent(kind) && withholds(node, "monitors")) return { ok: false, reason: "source_withheld" };
   if (!m2a || !runsOnAgent(kind) || !node) return { ok: true };
   if (!effectiveProbeMethods(node).includes(kind)) {
     const refusal = node.probe_refusals?.[kind];

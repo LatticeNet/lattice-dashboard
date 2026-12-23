@@ -20,6 +20,8 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { ArrowUpRight, LineChart, Pause, Pencil, Play, Settings2 } from "lucide-vue-next";
 
+import { useOrderBlock } from "@/composables/useOrderBlock";
+import { lostRace } from "@/lib/saveRefusal";
 import { api, ApiError, type MonitorView, type MonitorWindow } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
@@ -214,7 +216,12 @@ const pauseAction = computed<{ kind: "pathset" | "check"; paused: boolean } | un
   return undefined;
 });
 
+/** The machines get their checks as settings, and none go out while orders are stopped for all of them. One machine's own switch is the server's to name. */
+const held = useOrderBlock();
+const heldBack = computed(() => held.reason(undefined, "setting"));
+
 async function togglePause(): Promise<void> {
+  if (heldBack.value) return;
   const p = openPath.value;
   const action = pauseAction.value;
   if (!p || !action) return;
@@ -229,8 +236,7 @@ async function togglePause(): Promise<void> {
     }
     toast.success(pause ? t("fleet.monitoring.paths.toast.paused") : t("fleet.monitoring.paths.toast.resumed"));
   } catch (error) {
-    const status = (error as { status?: number }).status;
-    toast.error(status === 409 ? t("fleet.monitoring.paths.toast.conflict") : error instanceof Error ? error.message : t("fleet.monitoring.paths.toast.failed"));
+    toast.error(lostRace(error) ? t("fleet.monitoring.paths.toast.conflict") : error instanceof Error ? error.message : t("fleet.monitoring.paths.toast.failed"));
   } finally {
     // The pause state and the version the next click sends come from the monitors list: reread it with the paths.
     emit("changed");
@@ -328,7 +334,8 @@ async function togglePause(): Promise<void> {
       @window="(w) => emit('window', w)"
     />
     <template v-if="openPath" #actions>
-      <Button v-if="pauseAction" variant="outline" size="sm" type="button" :disabled="pending" data-testid="path-pause" @click="togglePause">
+      <p v-if="pauseAction && heldBack" id="path-pause-held" class="me-auto text-xs text-warning-text">{{ heldBack }}</p>
+      <Button v-if="pauseAction" variant="outline" size="sm" type="button" :disabled="pending || !!heldBack" :aria-describedby="heldBack ? 'path-pause-held' : undefined" data-testid="path-pause" @click="togglePause">
         <component :is="pauseAction.paused ? Play : Pause" class="size-4" aria-hidden="true" />
         {{ pauseAction.paused ? $t('fleet.monitoring.paths.sheet.resume') : $t('fleet.monitoring.paths.sheet.pause') }}
       </Button>

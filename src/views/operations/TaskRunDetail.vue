@@ -48,7 +48,8 @@ const props = defineProps<{
   /** Reruns of this run among the rows on screen. */
   reruns: TaskView[];
   canRun: boolean;
-  executionDisabled: boolean;
+  /** Why this machine cannot take the run again, "" when it can. */
+  rerunBlocked: (nodeId: string) => string;
   /** An action on this run is in flight on the page. */
   busy?: boolean;
 }>();
@@ -422,6 +423,7 @@ function originText(): string {
                   </Badge>
                 </div>
                 <p :class="cn('break-words font-mono text-xs', row.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')">{{ rowLine(row) }}</p>
+                <p v-if="row.status === 'failed' && canRun && rerunBlocked(row.nodeId)" :id="`rerun-off-${row.nodeId}`" class="text-xs text-muted-foreground">{{ rerunBlocked(row.nodeId) }}</p>
               </div>
               <div class="flex shrink-0 items-center gap-1">
                 <Button
@@ -429,7 +431,8 @@ function originText(): string {
                   variant="outline"
                   size="sm"
                   type="button"
-                  :disabled="executionDisabled || busy"
+                  :disabled="!!rerunBlocked(row.nodeId) || busy"
+                  :aria-describedby="rerunBlocked(row.nodeId) ? `rerun-off-${row.nodeId}` : undefined"
                   @click="(e: MouseEvent) => emit('rerunNode', row.nodeId, e.currentTarget as HTMLElement)"
                 >
                   <RotateCcw class="size-4" aria-hidden="true" />

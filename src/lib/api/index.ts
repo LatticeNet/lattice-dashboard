@@ -1,4 +1,5 @@
-import { ApiError, http, type RequestOptions } from "./client";
+import { ApiError, http, type ChangeOptions, type RequestOptions } from "./client";
+import { keepingOrderGrant, type OrdersLifted, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
 import { unwrapApproval, unwrapApprovalCounts } from "./approvalsEnvelope";
 import { afterReferenceChange } from "@/lib/referenceChanges";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@/lib/webauthn";
@@ -22,6 +23,7 @@ import type {
   WorkloadUnit,
 } from "./sovereignTypes";
 import type {
+  AccountTokens,
   Incident,
   IncidentListQuery,
   IncidentListResponse,
@@ -208,6 +210,7 @@ export * from "./types";
 export * from "./systemTypes";
 export * from "./sovereignTypes";
 export * from "./approvalsEnvelope";
+export * from "./orders";
 export { ApiError, setCsrfToken, getCsrfToken, setUnauthorizedListener } from "./client";
 
 export const API_ERROR_APPROVAL_STALE = "approval_stale";
@@ -252,6 +255,15 @@ export function isAgentUpdateNoopError(error: unknown): error is ApiError {
   );
 }
 
+/**
+ * Not repeated after a second factor check (client.ts, ChangeOptions.once).
+ * Signing in and out and the check itself would ask for themselves; turning the
+ * authenticator off carries a code that works once; keystrokes
+ * would arrive out of order; a plugin's call and a sign-in provider have a
+ * dialog of their own that names what it is for.
+ */
+const ONCE = { once: true } as const;
+
 /** Typed surface over the lattice-server JSON API, grouped by feature domain. */
 export const api = {
   auth: {
@@ -259,9 +271,9 @@ export const api = {
     // the server, not read a /api/me answer from 750 ms ago.
     me: (opts?: RequestOptions) => http.get<Principal>("/api/me", undefined, opts),
     login: (username: string, password: string) =>
-      http.post<LoginResponse>("/api/login", { username, password }),
+      http.post<LoginResponse>("/api/login", { username, password }, ONCE),
     loginTotp: (challenge_id: string, code?: string, recovery_code?: string) =>
-      http.post<LoginResponse>("/api/login/totp", { challenge_id, code, recovery_code }),
+      http.post<LoginResponse>("/api/login/totp", { challenge_id, code, recovery_code }, ONCE),
     // Who the identity provider verified for the post-SSO second factor, read
     // through the challenge cookie the SSO callback set. 404 without a live
     // SSO challenge and 405 from a server older than the read; the sign-in
@@ -269,20 +281,21 @@ export const api = {
     pendingSecondFactor: () => http.get<PendingSecondFactor>("/api/login/totp"),
     // Leaving a post-SSO second-factor step: the server spends the challenge
     // its callback bound to this browser and clears the challenge cookie.
-    cancelPendingSecondFactor: () => http.del<void>("/api/login/totp"),
+    cancelPendingSecondFactor: () => http.del<void>("/api/login/totp", ONCE),
     // Usernameless (discoverable) passkey login. begin returns the assertion
     // options; the browser produces a serialized assertion that finish verifies,
     // issuing the same session the password+TOTP path does.
     webauthnLoginBegin: () =>
-      http.post<WebAuthnLoginBeginResponse>("/api/auth/webauthn/login/begin", {}),
+      http.post<WebAuthnLoginBeginResponse>("/api/auth/webauthn/login/begin", {}, ONCE),
     webauthnLoginFinish: (challenge_id: string, credential: AuthenticationResponseJSON) =>
-      http.post<LoginResponse>("/api/auth/webauthn/login/finish", { challenge_id, credential }),
-    changePassword: (current_password: string, new_password: string) =>
-      http.post<void>("/api/auth/password", { current_password, new_password }),
+      http.post<LoginResponse>("/api/auth/webauthn/login/finish", { challenge_id, credential }, ONCE),
+    // revoke_tokens only when asked: an older server refuses the field.
+    changePassword: (current_password: string, new_password: string, revoke_tokens = false) =>
+      http.post<AccountTokens | undefined>("/api/auth/password", { current_password, new_password, ...(revoke_tokens ? { revoke_tokens } : {}) }),
     totpEnroll: () => http.post<TOTPEnrollResponse>("/api/2fa/totp/enroll", {}),
     totpActivate: (code: string) => http.post<void>("/api/2fa/totp/activate", { code }),
-    totpDisable: (code: string) => http.post<void>("/api/2fa/totp/disable", { code }),
-    logout: () => http.post<void>("/api/logout"),
+    totpDisable: (code: string) => http.post<void>("/api/2fa/totp/disable", { code }, ONCE),
+    logout: () => http.post<void>("/api/logout", undefined, ONCE),
     // The server returns {providers:[...]}; unwrap it so the declared
     // SSOProvider[] is true at runtime (the LoginView guards with
     // Array.isArray, so the raw envelope object would silently render no SSO
@@ -294,11 +307,20 @@ export const api = {
   },
 
   security: {
-    stepUp: (code: string) => http.post<StepUpResponse>("/api/security/step-up", { code }),
+    // Whoever asked for the check, its answer also covers the next orders.
+    stepUp: (code: string) => keepingOrderGrant(() => http.post<StepUpResponse>("/api/security/step-up", { code }, ONCE)),
     stepUpWebAuthnBegin: () =>
-      http.post<WebAuthnLoginBeginResponse>("/api/security/step-up/webauthn/begin", {}),
+      http.post<WebAuthnLoginBeginResponse>("/api/security/step-up/webauthn/begin", {}, ONCE),
     stepUpWebAuthnFinish: (challenge_id: string, credential: AuthenticationResponseJSON) =>
-      http.post<StepUpResponse>("/api/security/step-up/webauthn/finish", { challenge_id, credential }),
+      keepingOrderGrant(() => http.post<StepUpResponse>("/api/security/step-up/webauthn/finish", { challenge_id, credential }, ONCE)),
+    // The switches that stop orders, for all machines or for one. Turning one
+    // on is never held up by a second factor; turning it off is an order.
+    orderStops: {
+      get: (opts?: RequestOptions) => http.get<OrderStops>("/api/security/cutoff", undefined, opts),
+      on: (scope: OrderStopScope, reason: string) => http.post<OrderStopped>("/api/security/cutoff", { ...scope, reason }, { origin: "session" }),
+      // keep_waiting only for a server that counts the waiting tasks: an older one refuses the field.
+      off: (scope: OrderStopScope, keep_waiting?: boolean) => http.del<OrdersLifted>("/api/security/cutoff", { ownRefusal: true }, { ...scope, ...(keep_waiting === undefined ? {} : { keep_waiting }) }),
+    },
     // Passkey (WebAuthn) management for the current operator. Registering and
     // deleting a login-capable credential require a fresh step-up grant when the
     // account has TOTP enrolled (server-enforced); rename does not.
@@ -444,6 +466,8 @@ export const api = {
       plan: (input: BeaconPlanRequest) => http.post<BeaconPlanResponse>("/api/nodes/beacon/plan", input),
       rotate: (node_id: string) => http.post<BeaconRotateResponse>("/api/nodes/beacon/rotate", { node_id }),
     },
+    /** Accept what the machine withholds: `withheld` is the list the operator was shown. 409 when it withholds more by now. */
+    acceptLevel: (node_id: string, withheld: string[]) => http.post<Node>("/api/nodes/agent-level/accept", { node_id, withheld }),
     // Hard-delete the node and cascade-clean every dependent record. Irreversible;
     // returns the applied cleanup counts (mutated=true).
     delete: (node_id: string) =>
@@ -514,7 +538,8 @@ export const api = {
     // Re-queue a stored task by id. The script body stays server-side (task
     // views only expose its SHA), so rerun is a server re-create, not a resubmit.
     rerun: (id: string) => http.post<TaskView>("/api/tasks/rerun", { id }),
-    rerunNode: (id: string, node_id: string) => http.post<TaskView>("/api/tasks/rerun-node", { id, node_id }),
+    rerunNode: (id: string, node_id: string) =>
+      http.post<TaskView>("/api/tasks/rerun-node", { id, node_id }),
     cancel: (id: string) => http.post<TaskView>("/api/tasks/cancel", { id }),
     delete: (id: string) => http.post<{ ok: boolean }>("/api/tasks/delete", { id }),
   },
@@ -529,9 +554,9 @@ export const api = {
         cursor,
       }),
     input: (session_id: string, data: string) =>
-      http.post<TerminalSession>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/input`, { data }),
+      http.post<TerminalSession>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/input`, { data }, ONCE),
     resize: (session_id: string, cols: number, rows: number) =>
-      http.post<TerminalSession>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/resize`, { cols, rows }),
+      http.post<TerminalSession>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/resize`, { cols, rows }, ONCE),
     close: (session_id: string) =>
       http.post<TerminalSession>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/close`, {}),
     // streamURL builds the same-origin WebSocket attach URL. The session cookie
@@ -587,12 +612,8 @@ export const api = {
       http
         .get<{ approval: ApprovalView } | ApprovalView>("/api/network/approvals", { id }, opts)
         .then((r) => unwrapApproval(r)),
-    approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string) =>
-      http.post<void>("/api/network/approvals/approve", {
-        approval_id,
-        queue_apply,
-        plan_sha256,
-      }),
+    approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string, opts?: Pick<ChangeOptions, "origin">) =>
+      http.post<void>("/api/network/approvals/approve", { approval_id, queue_apply, plan_sha256 }, opts),
     reject: (approval_id: string) =>
       http.post<ApprovalView>("/api/network/approvals/reject", {
         approval_id,
@@ -863,7 +884,7 @@ export const api = {
       method: string,
       payload?: unknown,
       signal?: AbortSignal,
-    ) => http.post<T>("/api/plugins/call", { id, service, method, payload }, { signal }),
+    ) => http.post<T>("/api/plugins/call", { id, service, method, payload }, { ...ONCE, signal }),
   },
 
   kv: {
@@ -1099,7 +1120,7 @@ export const api = {
     providers: (opts?: RequestOptions) =>
       http.get<{ providers: OIDCProviderView[] }>("/api/auth/oidc/providers", undefined, opts),
     upsertProvider: (input: OIDCProviderUpsertRequest) =>
-      http.post<OIDCProviderView>("/api/auth/oidc/providers", input),
+      http.post<OIDCProviderView>("/api/auth/oidc/providers", input, ONCE),
     deleteProvider: (id: string) =>
       http.post<{ status: string }>("/api/auth/oidc/providers/delete", { id }),
     testProvider: (issuer: string) =>
@@ -1109,13 +1130,14 @@ export const api = {
   users: {
     list: (opts?: RequestOptions) => http.get<{ users: UserView[] }>("/api/users", undefined, opts),
     create: (input: UserCreateRequest) => http.post<UserView>("/api/users", input),
-    update: (input: UserUpdateRequest) => http.post<UserView>("/api/users/update", input),
+    update: (input: UserUpdateRequest) => http.post<UserView & AccountTokens>("/api/users/update", input),
     delete: (id: string) => http.post<{ ok: boolean }>("/api/users/delete", { id }),
   },
 
   tokens: {
     list: (opts?: RequestOptions) => http.get<TokenView[]>("/api/tokens", undefined, opts),
-    create: (input: TokenCreateRequest) => http.post<TokenCreateResponse>("/api/tokens", input),
+    create: (input: TokenCreateRequest) =>
+      http.post<TokenCreateResponse>("/api/tokens", input),
     revoke: (token_id: string) => http.post<TokenView>("/api/tokens/revoke", { token_id }),
     delete: (token_id: string) => http.post<{ ok: boolean }>("/api/tokens/delete", { token_id }),
   },

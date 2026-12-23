@@ -1624,6 +1624,7 @@ export default {
           monitor_down: "a failing monitor",
           agent_stalled: "a stalled agent",
           path_degraded: "a degraded path",
+          policy_changed: "a machine that reports less than before",
           control_lost: "a missing protection",
           service_failed: "a failed service",
           service_crash_loop: "a service that keeps restarting",
@@ -1889,6 +1890,10 @@ export default {
           monitor_recovered: "Monitor recovered",
           path_degraded: "Path degraded",
           path_recovered: "Path recovered",
+          policy_changed: "A machine reports less than before",
+          policy_settled: "A machine reports as accepted",
+          security_cutoff: "Orders stopped",
+          security_cutoff_lifted: "Orders allowed again",
           agent_stalled: "Agent loop stalled",
           agent_recovered: "Agent loop recovered",
           ssh_login: "SSH login",
@@ -2638,11 +2643,11 @@ export default {
     stepUp: {
       title: "{plugin} asks to reveal a secret",
       description:
-        "The server answers this call only after a second-factor check in this console. The plugin never sees your code, the passkey prompt or the grant; it gets the call's answer.",
+        "The server answers this call only after a second-factor check in this console. The plugin never sees your code, the passkey prompt or what the check gives; it gets the call's answer.",
       submit: "Verify and reveal",
       audit: "The reveal is recorded in the audit log under your name.",
       confirmHint:
-        "You passed a step-up less than a minute ago. Confirm this reveal too, or cancel it. Nothing is revealed until you choose.",
+        "You confirmed your second factor less than a minute ago. Confirm this reveal too, or cancel it. Nothing is revealed until you choose.",
       confirm: "Reveal",
       required: "Second-factor verification is required, so nothing was revealed.",
       failed: "Passcode verification failed.",

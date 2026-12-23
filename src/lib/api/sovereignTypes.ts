@@ -253,8 +253,8 @@ export interface ServiceCoverage {
   node_id: string;
   node_name: string;
   source: "units" | "containers";
-  /** "partial" is a fresh source whose list was cut short. */
-  status: "fresh" | "partial" | "stale" | "never";
+  /** "partial" is a fresh source whose list was cut short; "withheld" one the machine does not report by its own setting. */
+  status: "fresh" | "partial" | "stale" | "never" | "withheld";
   observed_at?: string;
   services: number;
 }

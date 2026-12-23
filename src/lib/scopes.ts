@@ -101,7 +101,7 @@ export const SCOPE_GROUPS: readonly ScopeGroup[] = [
       {
         scope: "sshguard:read",
         grants: "Read SSH Guard plans and the approvals they produce.",
-        note: "The arm plan contains the knock sequence in clear, which is a credential drawn per node. Reading it is reading that.",
+        note: "An arm plan can carry the knock sequence, which is a credential drawn per node. Reading it is reading that.",
       },
       {
         scope: "sshguard:admin",

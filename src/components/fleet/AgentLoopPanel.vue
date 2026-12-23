@@ -29,6 +29,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 const props = defineProps<{
   health?: AgentLoopHealth | null;
+  /** The machine keeps this to itself: said so, instead of an old report or "too old". */
+  withheld?: boolean;
   now: number;
 }>();
 
@@ -129,7 +131,8 @@ const TONE: Record<LoopStepTone, string> = {
       <CardDescription>{{ $t('fleet.loop.description') }}</CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
-      <p v-if="!health || !summary" class="text-sm text-muted-foreground">{{ $t('fleet.loop.absent') }}</p>
+      <p v-if="withheld" class="text-sm text-muted-foreground" data-withheld>{{ $t('orders.withheld.loop') }}</p>
+      <p v-else-if="!health || !summary" class="text-sm text-muted-foreground">{{ $t('fleet.loop.absent') }}</p>
       <template v-else>
         <div class="space-y-1">
           <p class="text-sm">{{ headline }}</p>

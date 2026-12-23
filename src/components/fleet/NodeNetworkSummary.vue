@@ -25,9 +25,9 @@ import { proofReason } from "@/components/common/proofModel";
 import { attentionTables, guardAttention, tableAttention } from "@/views/fleet/nodeNetworkModel";
 import { useNodeNetwork, useNodeNetworkText } from "@/views/fleet/useNodeNetwork";
 
-const props = defineProps<{ nodeId: string }>();
+const props = defineProps<{ nodeId: string; realityWithheld?: boolean }>();
 
-const { query, view, missing } = useNodeNetwork(() => props.nodeId);
+const { query, view, missing } = useNodeNetwork(() => props.nodeId, () => props.realityWithheld);
 const text = useNodeNetworkText();
 
 const rows = computed(() => {

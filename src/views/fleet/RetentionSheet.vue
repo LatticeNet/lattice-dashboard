@@ -10,6 +10,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RefreshCw, Save } from "lucide-vue-next";
 
+import { lostRace } from "@/lib/saveRefusal";
 import { api, type MonitorSettings } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { toast } from "@/lib/toast";
@@ -54,7 +55,7 @@ async function save(): Promise<void> {
     emit("saved", next);
     emit("close");
   } catch (error) {
-    if ((error as { status?: number }).status === 409) {
+    if (lostRace(error)) {
       toast.error(t("fleet.monitoring.retention.toast.conflict"));
       emit("reload");
       emit("close");

@@ -47,6 +47,7 @@ import { useMachineLinkReveal } from "@/composables/useMachineLinkReveal";
 import { usePluginContributions } from "@/composables/usePluginContributions";
 import { formatAge, formatBytes, formatDateTime, formatDuration, formatRelativeTime, isZeroTime } from "@/lib/format";
 import { describeNodeStatus, isReporting, nodeStatus, nodeStatusReason, nodeStatusSince } from "@/lib/nodeStatus";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAuthStore } from "@/stores/auth";
 import { buildNodeQueue } from "@/views/fleet/nodeTaskQueueModel";
 import { consoleAction, likelyUnpaid, machinesNeedRead, nodeMachine, type MachinesRead, type RenewalState } from "@/views/fleet/nodeMachineModel";
@@ -55,6 +56,8 @@ import { proofReason } from "@/components/common/proofModel";
 import ObjectSheet from "@/components/common/ObjectSheet.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
+import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
+import { levelMark, levelStatus, unaccepted, withholds } from "@/lib/nodeLevel";
 import MachineLinkStepUpDialog from "@/components/fleet/MachineLinkStepUpDialog.vue";
 import NodeNetworkSummary from "@/components/fleet/NodeNetworkSummary.vue";
 import { Button } from "@/components/ui/button";
@@ -146,7 +149,8 @@ const sinceText = computed(() => (since.value ? formatAge(Date.now() - Date.pars
 const reason = computed(() => {
   if (!node.value) return "";
   if (status.value === "degraded") return nodeStatusReason(node.value) || t(statusInfo.value.hintKey);
-  return t(statusInfo.value.hintKey);
+  const own = levelStatus(node.value, status.value);
+  return own ? t(`orders.level.status.${own}`) : t(statusInfo.value.hintKey);
 });
 const lastSeen = computed(() => (node.value?.last_seen && !isZeroTime(node.value.last_seen) ? node.value.last_seen : undefined));
 
@@ -180,8 +184,8 @@ const links = useMachineLinkReveal();
 
 const queue = computed(() => (node.value && tasks.data.value ? buildNodeQueue(tasks.data.value, node.value.id) : undefined));
 
-const POSTURE_KEY: Record<string, string> = { secured: "secured", password_open: "passwordOpen", partial: "partial", unknown: "unknown" };
-const posture = computed(() => guard.data.value?.posture);
+const POSTURE_KEY: Record<string, string> = { secured: "secured", password_open: "passwordOpen", partial: "partial", unknown: "unknown", withheld: "withheld" };
+const posture = computed(() => (withholds(node.value, "guard_reality") ? { state: "withheld", reason: "" } : guard.data.value?.posture));
 const postureText = computed(() => (posture.value ? t(`networking.sshGuard.posture.${POSTURE_KEY[posture.value.state] ?? "unknown"}`) : ""));
 const postureTone = computed(() => {
   switch (posture.value?.state) {
@@ -200,11 +204,15 @@ const VPN_CORE = "latticenet.vpn-core";
 const hasLines = computed(() => !!plugins.findPlugin(VPN_CORE));
 const linesTo = computed(() => ({ path: `/plugins/${VPN_CORE}/lines`, query: { view: "lines", q: node.value?.name ?? "" } }));
 
-const canTerminal = computed(() => auth.can("terminal:open") && !!node.value && isReporting(node.value));
+/** What it says about itself, in a sentence under its state. */
+const mark = computed(() => levelMark(node.value));
+const orderBlock = useOrderBlock();
+const canTerminal = computed(() => auth.can("terminal:open") && !!node.value && isReporting(node.value) && !orderBlock.blockOf(node.value, "terminal"));
 const terminalReason = computed(() => {
   if (!auth.can("terminal:open")) return t("fleet.nodes.sheet.terminalNoScope");
   if (node.value && nodeStatus(node.value) === "disabled") return t("fleet.nodes.sheet.terminalDisabled");
   if (node.value && !isReporting(node.value)) return t("fleet.nodes.sheet.terminalNotReporting");
+  if (node.value && orderBlock.blockOf(node.value, "terminal")) return orderBlock.reason(node.value, "terminal");
   return "";
 });
 
@@ -239,11 +247,17 @@ const STATUS_TONE: Record<string, string> = {
           <StatusDot :status="statusInfo.health" />
           <span :class="['font-medium', STATUS_TONE[statusInfo.tone]]">{{ $t(statusInfo.labelKey) }}</span>
           <span v-if="sinceText && status !== 'online'" class="text-muted-foreground">{{ $t('fleet.nodes.sheet.for', { age: sinceText }) }}</span>
+          <NodeLevelLabel :node="node" />
           <span v-if="lastSeen" class="ms-auto font-mono text-xs text-muted-foreground" :title="lastSeen">
             {{ $t('fleet.nodes.sheet.lastReport', { when: formatRelativeTime(lastSeen) }) }}
           </span>
         </p>
         <p v-if="reason" class="text-muted-foreground">{{ reason }}</p>
+        <p v-if="node.agent_frozen" class="text-warning-text">{{ $t('orders.level.frozen.sentence') }}</p>
+        <p v-if="mark" class="text-muted-foreground" data-testid="node-sheet-level">{{ $t(`orders.level.${mark}.sentence`) }}</p>
+        <p v-if="unaccepted(node)" class="text-warning-text">
+          <RouterLink :to="{ name: 'node-detail', params: { id: node.id } }" class="underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{{ $t('orders.level.lessTitle') }}</RouterLink>
+        </p>
         <p v-if="unpaid && renewal?.kind === 'passed'" class="text-warning-text" data-testid="node-sheet-unpaid">
           {{ $t('fleet.nodes.sheet.likelyUnpaid', { date: renewal.date }) }}
         </p>
@@ -258,7 +272,7 @@ const STATUS_TONE: Record<string, string> = {
             {{ node.host_facts?.cpu_model || [node.host_facts?.platform || node.host_facts?.os, node.host_facts?.arch].filter(Boolean).join(" · ") || node.id }}
           </span>
           <span
-            v-if="node.assessment"
+            v-if="node.assessment && !withholds(node, 'host_facts')"
             class="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary tabular"
           >
             {{ node.assessment.grade }} · {{ node.assessment.score }}/100
@@ -286,7 +300,7 @@ const STATUS_TONE: Record<string, string> = {
       </div>
 
       <!-- What applies to it on the network (design 32 D4), below the lead. -->
-      <NodeNetworkSummary :node-id="node.id" />
+      <NodeNetworkSummary :node-id="node.id" :reality-withheld="withholds(node, 'guard_reality')" />
 
       <dl class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2.5">
         <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.sheet.tasks') }}</dt>

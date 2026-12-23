@@ -13,6 +13,7 @@ import {
   humanizeActionPrefix,
   isApprovalEventGroupable,
   parseAgentUpdatePlan,
+  notSentReason,
   partitionBatchResults,
   runWithConcurrency,
   type ApprovalEventItem,
@@ -30,6 +31,7 @@ import {
   agentUpdateStaleValueKind,
   describeAgentUpdateStale,
 } from "../approvalsModel.ts";
+import { OrderNotSentError, isOrderNotSent } from "../../../lib/api/orders.ts";
 import enOperations from "../../../i18n/locales/en/operations.ts";
 import zhOperationsForStale from "../../../i18n/locales/zh-CN/operations.ts";
 import zhOperations from "../../../i18n/locales/zh-CN/operations.ts";
@@ -451,4 +453,22 @@ test("every stale field and cause has copy in both locales", () => {
     for (const field of AGENT_UPDATE_STALE_FIELDS) assert.equal(typeof why.fields[field], "string", field);
     for (const cause of causes) assert.equal(typeof why.causes[cause], "string", cause);
   }
+});
+
+test("a batch stops at a closed second factor dialog: the rest is not sent and nobody is asked again", async () => {
+  const sent: number[] = [];
+  const results = await runWithConcurrency(
+    [0, 1, 2, 3, 4, 5],
+    2,
+    async (item) => {
+      sent.push(item);
+      if (item > 0) throw new OrderNotSentError("Nothing was sent.");
+    },
+    undefined,
+    isOrderNotSent,
+  );
+  assert.deepEqual(sent, [0, 1, 2]);
+  assert.equal(partitionBatchResults([0, 1, 2, 3, 4, 5], results).failed.length, 5);
+  assert.equal(notSentReason(results), "Nothing was sent.");
+  assert.equal(notSentReason([{ status: "rejected", reason: new Error("x") }]), "");
 });

@@ -347,7 +347,7 @@ test("a fleet where every machine reports is complete, and names its oldest repo
     cov("a", "containers", "fresh", "2026-12-22T08:29:20Z"),
     cov("b", "units", "fresh", "2026-12-22T08:29:50Z"),
   ]);
-  assert.deepEqual(summary, { machines: 2, reporting: 2, silent: [], cut: [], oldest: "2026-12-22T08:29:20Z", complete: true });
+  assert.deepEqual(summary, { machines: 2, reporting: 2, silent: [], cut: [], withheld: [], oldest: "2026-12-22T08:29:20Z", complete: true });
 });
 
 test("machines that never reported or went quiet are listed with the reason, worst first", () => {
@@ -380,7 +380,7 @@ test("a list cut short still counts as reporting, and the fleet is not complete"
 });
 
 test("no machine at all is an empty, complete summary", () => {
-  assert.deepEqual(summarizeCoverage([]), { machines: 0, reporting: 0, silent: [], cut: [], oldest: undefined, complete: true });
+  assert.deepEqual(summarizeCoverage([]), { machines: 0, reporting: 0, silent: [], cut: [], withheld: [], oldest: undefined, complete: true });
 });
 
 /* ------------------------------ grouping ----------------------------- */

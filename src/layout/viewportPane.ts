@@ -37,7 +37,24 @@ export function claimViewportPane(): () => void {
   };
 }
 
+const bare = ref(false);
+
+/**
+ * True while a view that holds the pane wants the screen to itself: AppLayout
+ * then hides its sidebar and header, so the pane is the whole window. The trust
+ * banner stays, since nothing may dismiss it.
+ * The map asks for it in full screen. It is the document that goes full
+ * screen, not the map, because sheets and toasts are drawn at the end of the
+ * body and would stay behind.
+ */
+export const viewportPaneBare: ComputedRef<boolean> = computed(() => bare.value && claims.value > 0);
+
+export function setViewportPaneBare(on: boolean): void {
+  bare.value = on;
+}
+
 /** Test seam: drop every claim. Not used by application code. */
 export function resetViewportPaneClaims(): void {
   claims.value = 0;
+  bare.value = false;
 }

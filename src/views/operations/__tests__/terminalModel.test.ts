@@ -63,6 +63,8 @@ test("an unfamiliar failure keeps the server's words; a plain close has no detai
     detail: "pty: fork/exec /bin/zsh: no such file",
   });
   assert.deepEqual(closeReason(session({ id: "a", status: "closed" })), { kind: "closed", detail: undefined });
+  // A kind of its own, so the server's English never reaches the screen.
+  assert.deepEqual(closeReason(session({ id: "a", status: "closed", error: "closed by a cut-off" })), { kind: "orders-stopped" });
 });
 
 test("Go's zero time reads as absent, not as year one", () => {
@@ -130,6 +132,13 @@ test("closing the active tab moves to its right neighbour, then left, then nothi
 });
 
 // --- readiness and transport -----------------------------------------------
+
+test("a node that takes no orders is named as such, after the reasons nobody is there at all", () => {
+  const live = node({ id: "x", agent_runtime: { allow_terminal: true } });
+  assert.equal(connectReadiness(live, "auto").ready, true);
+  assert.deepEqual(connectReadiness(live, "auto", true), { ready: false, reason: "orders" });
+  assert.deepEqual(connectReadiness(node({ id: "x", online: false }), "auto", true), { ready: false, reason: "offline" });
+});
 
 test("Connect is off until a node is chosen, and names the one reason it stays off", () => {
   assert.deepEqual(connectReadiness(undefined, "auto"), { ready: false, reason: "no-node" });

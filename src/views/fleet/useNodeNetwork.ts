@@ -6,7 +6,7 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useRefreshOnReturn } from "@/composables/useRefreshOnReturn";
 import { formatRelativeTime } from "@/lib/format";
 
-import { applyingPolicies, compiledSecurityGroups, guardAttention, portLabel } from "./nodeNetworkModel";
+import { withoutReality, applyingPolicies, compiledSecurityGroups, guardAttention, portLabel } from "./nodeNetworkModel";
 
 /**
  * The node's effective network (design 32 D4) for one open node: read when
@@ -16,7 +16,7 @@ import { applyingPolicies, compiledSecurityGroups, guardAttention, portLabel } f
  * then hides the section rather than showing an error for a feature the
  * server does not have.
  */
-export function useNodeNetwork(nodeId: () => string | null | undefined) {
+export function useNodeNetwork(nodeId: () => string | null | undefined, realityWithheld: () => boolean = () => false) {
   const query = useAsyncData<NodeNetworkView | undefined>(
     (signal) => {
       const id = nodeId();
@@ -41,7 +41,11 @@ export function useNodeNetwork(nodeId: () => string | null | undefined) {
   });
   // The view belongs to the node that was asked for; one still in flight for
   // the previous node is not shown under the next one's name.
-  const view = computed(() => (query.data.value && query.data.value.node_id === nodeId() ? query.data.value : undefined));
+  const view = computed(() => {
+    const read = query.data.value;
+    if (!read || read.node_id !== nodeId()) return undefined;
+    return realityWithheld() ? withoutReality(read) : read;
+  });
   return { query, view, missing };
 }
 

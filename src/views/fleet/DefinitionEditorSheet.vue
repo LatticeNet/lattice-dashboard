@@ -12,6 +12,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
 import { useI18n } from "vue-i18n";
 import { Plus, RefreshCw, Save, X } from "lucide-vue-next";
 
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { api, type CheckDefinitionPreview, type CheckDefinitionView, type CheckMethod, type GroupView, type MonitorType, type Node } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -376,7 +377,12 @@ const UNFIELDED = new Set<DefinitionProblem>(["name", "alertTls", "degraded"]);
 const pending = ref(false);
 const discardOpen = ref(false);
 
+/** The machines get their checks as settings, and none go out while orders are stopped for all of them. One machine's own switch is the server's to name. */
+const held = useOrderBlock();
+const heldBack = computed(() => held.reason(undefined, "setting"));
+
 async function save(): Promise<void> {
+  if (heldBack.value) return;
   if (problems.value.length || pending.value) return;
   if (editing.value && !dirty.value) return;
   pending.value = true;
@@ -733,8 +739,9 @@ const STEP = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
       <p v-else-if="previewable" class="me-auto basis-full text-xs text-muted-foreground sm:basis-auto" aria-hidden="true" data-testid="definition-footer-preview">
         {{ previewPending || !summary ? $t('fleet.monitoring.checkDefs.preview.checking') : headline }}
       </p>
+      <p v-if="heldBack" id="definition-held" class="me-auto basis-full text-xs text-warning-text sm:basis-auto" role="status">{{ heldBack }}</p>
       <Button variant="outline" size="sm" type="button" @click="requestClose">{{ $t('common.actions.cancel') }}</Button>
-      <Button type="submit" form="definition-editor" size="sm" :disabled="pending || problems.length > 0 || (editing && !dirty) || (previewable && previewPending) || !!refusals.conflict.value" data-testid="definition-save">
+      <Button type="submit" form="definition-editor" size="sm" :disabled="pending || problems.length > 0 || (editing && !dirty) || (previewable && previewPending) || !!refusals.conflict.value || !!heldBack" :aria-describedby="heldBack ? 'definition-held' : undefined" data-testid="definition-save">
         <RefreshCw v-if="pending" class="size-4 animate-spin" aria-hidden="true" />
         <Save v-else-if="editing" class="size-4" aria-hidden="true" />
         <Plus v-else class="size-4" aria-hidden="true" />

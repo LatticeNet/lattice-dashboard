@@ -10,9 +10,9 @@
  *   critical  node.offline, service.down, control.lost (and ssh.compromise_suspected)
  *             re-sent once when nobody acknowledges them, never held by
  *             quiet hours, and what a channel's fallback carries
- *   warning   monitor.down, agent.stalled, path.degraded, service.failed,
- *             service.crash_loop, cert.renewal_failing, ledger.drift,
- *             exposure.unexpected (and every other event)
+ *   warning   monitor.down, agent.stalled, path.degraded, policy.changed,
+ *             service.failed, service.crash_loop, cert.renewal_failing,
+ *             ledger.drift, exposure.unexpected (and every other event)
  *             never re-sent; quiet hours hold them
  *
  * A recovery has the severity of the incident it closes. A record can be worse
@@ -32,6 +32,8 @@ export const INCIDENT_KIND_TABLE = {
   "agent.stalled": { severity: "warning", recovery: "agent.recovered" },
   // Design 29 D13: a path set or check on down_and_degraded; quiet hours hold it, nothing escalates.
   "path.degraded": { severity: "warning", recovery: "path.recovered" },
+  // A node withholds more than the operator accepted (lib/nodeLevel).
+  "policy.changed": { severity: "warning", recovery: "policy.settled" },
   // Design 35 S2: one incident per protection, unit or certificate of a node.
   "control.lost": { severity: "critical", recovery: "control.restored" },
   "service.failed": { severity: "warning", recovery: "service.fixed" },

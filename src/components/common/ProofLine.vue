@@ -10,6 +10,10 @@
  * keeps the last good segments, muted, behind "last good 3m ago". A page that
  * does not poll prints no age, because nobody promised the next read.
  *
+ * The dot between two facts belongs to the second and lies in the gap before
+ * it; the line clips its left edge, so a fact that starts a new row on a
+ * phone has no dot before it and leaves none behind at the end of the last.
+ *
  * Bind it with useProof: `<ProofLine v-bind="proof" :segments="..." />`.
  */
 import { computed } from "vue";
@@ -78,6 +82,9 @@ function segmentClass(segment: ProofSegment): string {
   return TONE[segment.tone ?? "default"];
 }
 
+/** The dot before a fact, in the 24 px gap to its left. */
+const DOT = "relative before:absolute before:-left-4 before:text-muted-foreground/50 before:content-['·'/'']";
+
 const showSegments = computed(() => props.state !== "loading" && props.state !== "failed");
 const lead = computed(() => {
   switch (props.state) {
@@ -94,7 +101,7 @@ const lead = computed(() => {
 
 <template>
   <p
-    :class="cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs leading-5 tabular text-muted-foreground', props.class)"
+    :class="cn('-ms-0.5 flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1 overflow-x-clip ps-0.5 font-mono text-xs leading-5 tabular text-muted-foreground', props.class)"
     :data-state="state"
     data-testid="proof-line"
   >
@@ -116,28 +123,24 @@ const lead = computed(() => {
     </template>
 
     <template v-else>
-      <span v-if="lead" :class="state === 'stale' ? 'text-warning-text' : undefined">{{ lead }}</span>
-      <template v-if="state === 'stale'">
-        <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-        <span class="min-w-0 break-words text-warning-text">
-          {{ error ? $t('common.proof.refreshFailed', { reason: error }) : $t('common.proof.noAnswer') }}
-        </span>
-      </template>
-      <RefreshCw
-        v-if="state === 'refreshing'"
-        class="size-3 animate-spin text-muted-foreground/70"
-        aria-hidden="true"
-      />
+      <span v-if="lead || state === 'refreshing'" :class="cn('inline-flex items-center gap-2', state === 'stale' && 'text-warning-text')">
+        {{ lead }}
+        <RefreshCw v-if="state === 'refreshing'" class="size-3 animate-spin text-muted-foreground/70" aria-hidden="true" />
+      </span>
+      <span v-if="state === 'stale'" :class="cn('min-w-0 text-warning-text', lead && DOT)">
+        <span class="break-words">{{ error ? $t('common.proof.refreshFailed', { reason: error }) : $t('common.proof.noAnswer') }}</span>
+      </span>
       <template v-for="(segment, index) in showSegments ? segments : []" :key="segment.key">
-        <span v-if="index > 0 || lead || state === 'stale'" aria-hidden="true" class="text-muted-foreground/50">·</span>
-        <RouterLink
-          v-if="segment.to"
-          :to="segment.to"
-          :class="cn('rounded-sm underline decoration-dotted underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center', segmentClass(segment))"
-        >
-          {{ segment.text }}
-        </RouterLink>
-        <span v-else :class="segmentClass(segment)">{{ segment.text }}</span>
+        <span :class="(index > 0 || lead || state === 'stale') && DOT">
+          <RouterLink
+            v-if="segment.to"
+            :to="segment.to"
+            :class="cn('rounded-sm underline decoration-dotted underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center', segmentClass(segment))"
+          >
+            {{ segment.text }}
+          </RouterLink>
+          <span v-else :class="segmentClass(segment)">{{ segment.text }}</span>
+        </span>
       </template>
     </template>
   </p>
