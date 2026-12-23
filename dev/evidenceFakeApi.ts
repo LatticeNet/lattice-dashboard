@@ -125,7 +125,7 @@ const NODE_NAMES = [
   "falcon-fra",
   "openjobs-vpn-dmit-1",
   "openjobs-vpn-dmit-2",
-  "cd-xuezhang-jp-nat",
+  "cd-xenolith-jp-nat",
   "bwg-la-cn2",
   "racknerd-sj",
   "vultr-tokyo-hp",
@@ -263,7 +263,7 @@ if (READINESS) {
     { enabled: true, updated_at: iso(-2_000), collector: agentReport("off", { pending: true, received_at: iso(-6_000) }) },
     "no_clash_api",
   );
-  set("cd-xuezhang-jp-nat", { enabled: true, updated_at: iso(-3_000) });
+  set("cd-xenolith-jp-nat", { enabled: true, updated_at: iso(-3_000) });
   set("bwg-la-cn2", {
     enabled: true,
     collector: agentReport("ready", { level: "debug", stale: true, received_at: iso(-3 * MIN - 12_000) }),

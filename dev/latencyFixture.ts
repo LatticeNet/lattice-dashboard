@@ -184,7 +184,7 @@ function region(node: Node): string {
 const TARGETS = new Set([
   "[cd]-DMIT-pro-malibu", "[cd]-hetzner-fsn", "[cd]-hetzner-hel", "[cd]-racknerd-la", "[cd]-bandwagon-dc6",
   "[cd]-vultr-syd", "[cd]-linode-sgp", "[cd]-Akkocloud-UK-London-KVM", "[cd]-Oracle-KIX-arm", "[cd]-gomami-hk-turin-mini",
-  "[cd]-qqpw-vds-cd1", "[cd]-xuezhang-jp-nat", "[cd]-cloudcone-la", "[Metix]-DMIT-1", "[Metix]-DMIT-4",
+  "[cd]-qqpw-vds-cd1", "[cd]-xenolith-jp-nat", "[cd]-cloudcone-la", "[Metix]-DMIT-1", "[Metix]-DMIT-4",
   "[Metix]-DMIT-eb-wee", "[Metix]-Aaitr-ATT-VDS", "[Metix]-Aaitr-Frontier-NAT", "[Metix]-VIRCS-ATT-VDS", "[OpenJobs-Data]-TiDB-1",
 ]);
 function overseasBeyondTwenty(): string[] {

@@ -39,7 +39,7 @@ export function lineChains(): LineChainView[] {
   return [
     chain(1, "[Metix]-mkcloud-hr-iplc", "[cd]-gomami-hk-turin-mini", "converged"),
     chain(2, "[cd]-gomami-hk-turin-mini", "[cd]-DMIT-pro-malibu", "converged"),
-    chain(3, "[cd]-xuezhang-jp-nat", "[Metix]-DMIT-1", "drifted", { last_error: "target_line_changed" }),
+    chain(3, "[cd]-xenolith-jp-nat", "[Metix]-DMIT-1", "drifted", { last_error: "target_line_changed" }),
     chain(4, "[cd]-volcengine-shanghai", "[cd]-linode-sgp", "applying", { attempt: { operation: "set", approval_id: "apr_chain_4", status: "applying" } }),
     chain(5, "[Metix]-Aaitr-jp-softbank-NAT", "[Metix]-VIRCS-ATT-VDS", "failed", {
       attempt: { operation: "replace", approval_id: "apr_chain_5", status: "failed", error_code: "apply_failed", error: "sing-box check: outbound chain-exit: dial 203.0.113.35:443: connection refused" },

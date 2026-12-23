@@ -90,7 +90,7 @@ test("the body carries the threshold for tls and the assignment for agent probes
 
 const picked: ProbeAssignment = {
   assignAll: false,
-  nodeIds: ["node_ob46mh4ltshdpkhc", "xuezhang-jp"],
+  nodeIds: ["node_ob46mh4ltshdpkhc", "xenolith-jp"],
   intervalSec: 60,
   timeoutSec: 8,
 };

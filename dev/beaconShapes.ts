@@ -5,7 +5,7 @@
  * the beacon routes (dev/beaconFixture.ts), so the matrix, the node page and
  * the editors tell one story. Every address, port and time is invented.
  *
- *   [cd]-xuezhang-jp-nat           NAT, listening on its private address, a
+ *   [cd]-xenolith-jp-nat           NAT, listening on its private address, a
  *                                  mapped endpoint, NetGuard; cd-hs-sh admitted,
  *                                  hetzner-fsn uses it but waits (firewall pending)
  *   [Metix]-Aaitr-jp-softbank-NAT  NAT, listening, NetGuard, reached
@@ -70,7 +70,7 @@ export interface BeaconShape {
 }
 
 const SHAPES: Record<string, BeaconShape> = {
-  "[cd]-xuezhang-jp-nat": { enabled: true, agent: "listening", port: 47231, bind: "10.0.0.5", mappedPort: 50231, exposure: "netguard", approved: ["cd-hs-sh", "[cd]-DMIT-pro-malibu"], reach: "reachable", epoch: 3 },
+  "[cd]-xenolith-jp-nat": { enabled: true, agent: "listening", port: 47231, bind: "10.0.0.5", mappedPort: 50231, exposure: "netguard", approved: ["cd-hs-sh", "[cd]-DMIT-pro-malibu"], reach: "reachable", epoch: 3 },
   "[Metix]-Aaitr-jp-softbank-NAT": { enabled: true, agent: "listening", port: 44817, bind: "10.10.2.14", mappedPort: 50817, exposure: "netguard", approved: ["cd-hs-sh"], reach: "reachable", epoch: 1 },
   "[cd]-hetzner-hel": { enabled: true, agent: "listening", port: 51388, exposure: "internet", approved: ["cd-hs-sh"], reach: "filtered", epoch: 2 },
   "[Metix]-DMIT-1": { enabled: true, agent: "listening", port: 42006, exposure: "internet", approved: [], reach: "no_source", epoch: 1 },

@@ -20,7 +20,7 @@ test("singbox matches the runtime report, not the launch record", () => {
 });
 
 /**
- * [cd]-xuezhang-ca-NAT on 2026-09-02: launch says off, runtime says on. That
+ * [cd]-xenolith-ca-NAT on 2026-09-02: launch says off, runtime says on. That
  * is a fact worth filtering for. A side that never reported is not drift.
  */
 test("singbox-drift is launch and runtime disagreeing, never a missing side", () => {

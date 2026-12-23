@@ -87,7 +87,7 @@ const FLEET: FleetEntry[] = [
   // checked against the names that used to truncate.
   { name: "[OpenJobs-Data]-TiDB-1", ip: "203.0.113.24", host: "ip-10-0-12-184.ec2.internal", os: "Ubuntu 22.04", status: "online", country: "SG", sinceMs: 12 * DAY, cpu: 63 },
   { name: "[OpenJobs-Data]-scripts", ip: "203.0.113.25", host: "ip-10-0-8-182.ec2.internal", os: "Ubuntu 22.04", status: "online", country: "SG", sinceMs: 12 * DAY, cpu: 58 },
-  { name: "xuezhang-jp", ip: "203.0.113.26", host: "xuezhang-jp", os: "Debian 11", status: "online", country: "JP", sinceMs: 40 * DAY, cpu: 19 },
+  { name: "xenolith-jp", ip: "203.0.113.26", host: "xenolith-jp", os: "Debian 11", status: "online", country: "JP", sinceMs: 40 * DAY, cpu: 19 },
   { name: "[cd]-Oracle-KIX-arm", ip: "203.0.113.27", host: "kix-arm", os: "Ubuntu 22.04", status: "online", country: "JP", sinceMs: 60 * DAY, cpu: 5 },
   { name: "[Metix]-Oracle-KIX-arm", ip: "203.0.113.28", host: "metix-kix", os: "Ubuntu 22.04", status: "disabled", country: "JP", sinceMs: 2 * DAY, reason: "Disabled by an operator at 2026-08-31T10:00:00Z; the agent token is refused until the node is enabled again." },
   { name: "[cd]-hetzner-fsn", ip: "203.0.113.29", host: "fsn1", os: "Debian 12", status: "online", country: "DE", sinceMs: 90 * DAY, cpu: 14 },

@@ -108,7 +108,7 @@ const fleetNames = [
   "[Metix]-DMIT-1", "[Metix]-DMIT-2", "[Metix]-DMIT-3", "[Metix]-DMIT-4", "[cd]-DMIT-eb-wee",
   "[Metix]-VIRCS-ATT-VDS", "[Metix]-Aaitr-jp-softbank-NAT", "[cd]-gomami-jpn-pulse-nano", "[cd]-huoshan-shanghai",
   "[cd]-LegendVPS-SG-EVO", "[cd]-Akkocloud-UK-London-KVM", "[OpenJobs-Data]-TiDB-1", "[OpenJobs-Data]-TiDB-2",
-  "[cd]-xuezhang-jp-NAT", "[cd]-xuezhang-ca-NAT", "[cd]-mkcloud-hr-iplc", "grok-bot-lidonggui",
+  "[cd]-xenolith-jp-NAT", "[cd]-xenolith-ca-NAT", "[cd]-mkcloud-hr-iplc", "grok-bot-lidonggui",
 ];
 const nodes = [
   ...fleetNames.map((name, i) => ({ id: `node_${i}`, name, tags: ["cd"] })),

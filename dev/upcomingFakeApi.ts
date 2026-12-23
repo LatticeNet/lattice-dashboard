@@ -83,10 +83,10 @@ interface Entry {
 
 const FLEET: Entry[] = [
   // Within 30 days: 20 machines, the first on day 7.
-  { node: "cd-xuezhang-jp-nat", vendor: "xuezhang", region: "Tokyo", price: 3500, currency: "CNY", cycle: "monthly", due: 7 },
+  { node: "cd-xenolith-jp-nat", vendor: "xenolith", region: "Tokyo", price: 3500, currency: "CNY", cycle: "monthly", due: 7 },
   { node: "cd-volcengine-shanghai", vendor: "火山云", region: "Shanghai", price: 2890, currency: "CNY", cycle: "monthly", due: 9, auto: true },
   { node: "cd-cloudcone-la", vendor: "CloudCone", region: "Los Angeles", price: 333, currency: "USD", cycle: "monthly", due: 11, auto: true },
-  { node: "cd-xuezhang-canada-nat", vendor: "xuezhang", region: "Ontario", price: 3500, currency: "CNY", cycle: "monthly", due: 12 },
+  { node: "cd-xenolith-canada-nat", vendor: "xenolith", region: "Ontario", price: 3500, currency: "CNY", cycle: "monthly", due: 12 },
   { node: "cd-mkcloud-hr-iplc", vendor: "McCloud", region: "Hebei to Tokyo IPLC", price: 18800, currency: "CNY", cycle: "monthly", due: 14 },
   { node: "cd-aaitr-Frontier-nat", vendor: "AaiTr", region: "California", price: 3000, currency: "CNY", cycle: "monthly", due: 16, auto: true },
   { node: "cd-hk-turin-mini", vendor: "Turin", region: "Hong Kong", price: 800, currency: "USD", cycle: "monthly", due: 18, quiet: true },
@@ -116,7 +116,7 @@ const FLEET: Entry[] = [
   { node: "cd-homeserver", region: "Shanghai" },
   { node: "cd-mac-air", region: "Shanghai" },
   { node: "cd-nas-synology", region: "Shanghai" },
-  { node: "openjobs-office-gw", vendor: "China Telecom", region: "Shenzhen" },
+  { node: "branch-office-gw", vendor: "China Telecom", region: "Shenzhen" },
   { node: "cd-rpi-garage", region: "Shanghai" },
   { node: "cd-new-hkbn-hub", unprofiled: true },
 ];
