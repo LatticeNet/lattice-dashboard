@@ -6,6 +6,8 @@
  *   LATTICE_HARNESS=services LATTICE_HARNESS_PORT=5475 pnpm exec vite --config vite.harness.config.ts
  *   open http://127.0.0.1:5475/dev/services.html                   (Cloud Services)
  *   open http://127.0.0.1:5475/dev/services-node.html?id=node_024  (one node's Services layer)
+ *   open http://127.0.0.1:5475/dev/services-home.html              (Home, whose incidents lead to those rows)
+ *   open http://127.0.0.1:5475/dev/services-monitoring.html?view=incidents   (Monitoring's incident list)
  *
  * The switches are listed in servicesFakeApi.ts. Same shell as the other
  * harnesses: the view sits in the app's content measure without the sidebar
@@ -22,7 +24,9 @@ import { useThemeStore } from "@/stores/theme";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import CloudServicesView from "@/views/platform/CloudServicesView.vue";
+import MonitoringView from "@/views/fleet/MonitoringView.vue";
 import NodeDetailView from "@/views/fleet/NodeDetailView.vue";
+import OverviewView from "@/views/OverviewView.vue";
 
 import "@/style/app.css";
 
@@ -46,6 +50,8 @@ const router = createRouter({
   history: createWebHistory("/dev/"),
   routes: [
     { path: "/services.html", name: "platform-cloud-services", component: CloudServicesView },
+    { path: "/services-home.html", name: "overview", component: OverviewView },
+    { path: "/services-monitoring.html", name: "monitoring", component: MonitoringView },
     { path: "/platform/cloud", redirect: (to) => ({ path: "/services.html", query: to.query }) },
     // NodeDetailView reads route.params.id, which an .html entry cannot carry. The node opens on its Services layer.
     {
@@ -56,6 +62,8 @@ const router = createRouter({
     ...[
       ["nodes", "/nodes"],
       ["inventory", "/inventory"],
+      ["upcoming", "/upcoming"],
+      ["map", "/map"],
       ["approvals", "/approvals"],
       ["tasks", "/tasks"],
       ["audit", "/audit"],
