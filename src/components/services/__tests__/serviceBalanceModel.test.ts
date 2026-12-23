@@ -265,6 +265,8 @@ test("the new values of a 409 are judged as a freshly opened row is", () => {
   assert.equal(judged({ replaces: { ...replaces, state: "retired" } }, svc({ balance: "returned", declaration: { ...retired, snapshot }, proposed: { ...snapshot, replaces: { ...replaces, state: "retired" } } })), undefined);
   const { failed } = sortResults([row], [{ id: row.id, status: 409, error: "changed", observed_hash: "h2", proposed: { ...snapshot, replaces, seen_once: ["tcp/0.0.0.0:4000"] } }]);
   assert.deepEqual([failed[0]!.retry, failed[0]!.block], [undefined, "starting"]);
+  const other = sortResults([row], [{ id: row.id, status: 409, error: "changed", observed_hash: "h2", proposed: { ...snapshot, exe: "web", replaces: { ...replaces, revision: 9 } } }]).failed[0]!;
+  assert.deepEqual([other.moved, other.retry, other.block], [true, undefined, undefined], "a signature somebody changed is decided on again, never signed from here");
 });
 
 /* -------------------------- several in a table ----------------------- */

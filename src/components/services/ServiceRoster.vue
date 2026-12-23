@@ -544,6 +544,12 @@ function review(row: FleetService, action: LedgerAction = mainAction(row, maySig
   reviewOpen.value = true;
 }
 
+/** Somebody changed the signature while the dialog was open: a new decision on the row as it is now, with nothing carried over. */
+function reviewAgain(row: FleetService): void {
+  reviewed.value = { row, action: mainAction(row, maySign.value) };
+  void report.refresh();
+}
+
 const undeclared = shallowRef<FleetService | null>(null);
 const undeclareOpen = ref(false);
 const undeclaring = ref(false);
@@ -643,6 +649,10 @@ function openBulk(): void {
   const byId = new Map(ordered.value.map((row) => [row.id, row] as const));
   bulkRows.value = selectedIds().flatMap((id) => byId.get(id) ?? []);
   if (bulkRows.value.length) bulkOpen.value = true;
+}
+function openBulkAgain(rows: FleetService[]): void {
+  bulkRows.value = rows;
+  void report.refresh();
 }
 /** The services of the old records that can be signed, in the same dialog as a selection. */
 function openOldRecords(records: FleetService[]): void {
@@ -1099,8 +1109,8 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </template>
     </DataTable>
 
-    <ServiceReviewDialog v-model:open="reviewOpen" :row="reviewed?.row ?? null" :action="reviewed?.action ?? 'view'" :return-focus="returnFocus" @done="readAgain" />
-    <ServiceBulkSignDialog v-model:open="bulkOpen" :rows="bulkRows" :return-focus="returnFocus" @signed="onBulkSigned" />
+    <ServiceReviewDialog v-model:open="reviewOpen" :row="reviewed?.row ?? null" :action="reviewed?.action ?? 'view'" :return-focus="returnFocus" @done="readAgain" @reopen="reviewAgain" />
+    <ServiceBulkSignDialog v-model:open="bulkOpen" :rows="bulkRows" :return-focus="returnFocus" @signed="onBulkSigned" @reopen="openBulkAgain" />
     <ServiceBaselineDialog v-model:open="baselineOpen" :node-id="baselineNode" :machines="signatures?.baselines ?? []" :return-focus="returnFocus" @done="readAgain" />
     <ConfirmDialog
       v-model:open="undeclareOpen"

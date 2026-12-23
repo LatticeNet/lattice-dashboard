@@ -11,7 +11,7 @@ import { ChevronDown } from "lucide-vue-next";
 import type { FleetService, ServiceProposal } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-import { differencesOf, signatureChanges, signatureMoved } from "./serviceBalanceModel";
+import { differencesOf, signatureChanges } from "./serviceBalanceModel";
 import ServiceDifferences from "./ServiceDifferences.vue";
 import ServiceSnapshotList from "./ServiceSnapshotList.vue";
 import { useSigningWords } from "./useSigningWords";
@@ -36,7 +36,6 @@ const name = computed(() => words.serviceName(props.row));
 const now = computed(() => props.newer ?? props.row.proposed);
 const signed = computed(() => (now.value ? signatureChanges(props.row, now.value) : []));
 const since = computed(() => (props.newer && props.row.proposed ? differencesOf(props.row.proposed, props.newer) : []));
-const moved = computed(() => !!props.newer && signatureMoved(props.row, props.newer));
 const seenOnce = computed(() => (now.value ? words.seenOnce(now.value) : ""));
 const carried = computed(() => (now.value ? words.carried(now.value) : ""));
 const changes = computed(() => words.differences(props.newer ? since.value : signed.value));
@@ -50,7 +49,6 @@ const changes = computed(() => words.differences(props.newer ? since.value : sig
     </p>
     <p v-if="refusal">{{ refusal }}</p>
     <template v-if="!bare && now">
-      <p v-if="moved" class="text-xs text-warning-text">{{ t("fleet.services.signing.dialog.signatureMoved") }}</p>
       <p v-if="now.replaces?.state === 'retired'" class="text-xs text-warning-text">{{ t("fleet.services.signing.dialog.takesBack") }}</p>
       <p v-if="changes" class="text-xs text-warning-text [overflow-wrap:anywhere]">{{ t("fleet.services.signing.line.drifted", { change: changes }) }}</p>
       <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ newer ? t("fleet.services.signing.bulk.newValues", { values: words.values(now) }) : words.values(now) }}</p>

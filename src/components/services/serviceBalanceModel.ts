@@ -413,6 +413,8 @@ export interface FailedSignature {
   retry?: ServiceSignItem;
   /** Why the new values cannot be signed either. */
   block?: SignBlock;
+  /** Somebody signed, retired or removed it meanwhile: the decision has to be made again from fresh data. */
+  moved?: true;
 }
 
 /** Splits an answer. An item the server did not answer for counts as failed: it must never pass as signed. */
@@ -429,6 +431,10 @@ export function sortResults(rows: readonly FleetService[], results: readonly Ser
     const { proposed, observed_hash } = result;
     if (result.error !== "changed" || !proposed || !observed_hash) {
       failed.push({ row, result });
+      continue;
+    }
+    if (signatureMoved(row, proposed)) {
+      failed.push({ row, result, moved: true });
       continue;
     }
     const block = signBlock(withProposal(row, proposed, observed_hash));

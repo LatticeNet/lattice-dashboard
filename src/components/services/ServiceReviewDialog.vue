@@ -15,7 +15,10 @@
  * nobody decided on. It sends the hash of what it shows. When the server says
  * that something else would be signed by now, nothing was signed; the dialog
  * stays open, shows the new values, and the next press signs those, unless they
- * would not be offered on a freshly opened row either. A second
+ * would not be offered on a freshly opened row either. When somebody changed the
+ * signature itself meanwhile, the decision is over: nothing that was read or
+ * typed here is about the signature there is now, so the one way on is to open it
+ * again from fresh data. A second
  * factor that the server asks for in between is confirmed in its own dialog
  * above this one (lib/api/orders), and changes nothing here.
  */
@@ -43,7 +46,7 @@ const props = defineProps<{
   action: LedgerAction;
   returnFocus: () => HTMLElement | null;
 }>();
-const emit = defineEmits<{ "update:open": [open: boolean]; done: [] }>();
+const emit = defineEmits<{ "update:open": [open: boolean]; done: []; /** The row as the server has it now, for a new decision in place of this one. */ reopen: [row: FleetService] }>();
 
 const { t } = useI18n();
 const words = useSigningWords();
@@ -53,17 +56,25 @@ const noteId = useId();
 const notYetId = useId();
 const pending = ref(false);
 const failure = ref("");
+/** Somebody signed, retired or removed it meanwhile. */
+const moved = ref(false);
+const rereading = ref(false);
+let rereadNo = 0;
 /** What the server answered it would sign now, when it refused the hash. */
 const newer = ref<{ hash: string; values: ServiceProposal }>();
 
 const keptNote = computed(() => (props.action === "accept" ? (props.row?.declaration?.note ?? "") : ""));
+// Another row is another decision, also while the dialog stays open.
 watch(
-  () => props.open,
-  (open) => {
+  () => [props.open, props.row] as const,
+  ([open]) => {
+    rereadNo += 1;
+    rereading.value = false;
     if (!open) return;
     note.value = keptNote.value;
     failure.value = "";
     newer.value = undefined;
+    moved.value = false;
   },
   { immediate: true },
 );
@@ -80,6 +91,7 @@ const shown = computed((): ServiceProposal | undefined => {
 });
 
 const notice = ref<HTMLElement | null>(null);
+watch(moved, (is) => is && footer.value?.querySelector<HTMLElement>("[data-testid=service-review-reopen]")?.focus({ preventScroll: true }), { flush: "post" });
 // The button that was pressed can be a screen below the notice.
 watch(
   newer,
@@ -87,7 +99,7 @@ watch(
     if (!values) return;
     notice.value?.scrollIntoView({ block: "nearest" });
     // The button that had the focus can be off now.
-    if (notYet.value) footer.value?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    if (notYet.value) focusWayOut();
   },
   { flush: "post" },
 );
@@ -101,8 +113,6 @@ const signedDiff = computed(() => {
 });
 /** What moved while the dialog was open. */
 const sinceDiff = computed(() => (props.row?.proposed && newer.value ? differencesOf(props.row.proposed, newer.value.values) : []));
-/** Someone signed, retired or removed it meanwhile, so what the row says was signed is out of date. */
-const moved = computed(() => !!props.row && !!newer.value && signatureMoved(props.row, newer.value.values));
 
 /** Nothing current is known of an unsigned service: only some of its values are sent. */
 const partly = computed(() => !!props.row && !props.row.declaration && !props.row.proposed && healthOf(props.row.health) === "unknown");
@@ -174,10 +184,30 @@ async function confirm(): Promise<void> {
     emit("done");
   } catch (error) {
     const result = signs.value ? resultsInError(error)?.find((entry) => entry.id === row.id) : undefined;
-    if (result?.error === "changed" && result.proposed && result.observed_hash) newer.value = { hash: result.observed_hash, values: result.proposed };
+    if (result?.error === "changed" && result.proposed && signatureMoved(row, result.proposed)) moved.value = true;
+    else if (result?.error === "changed" && result.proposed && result.observed_hash) newer.value = { hash: result.observed_hash, values: result.proposed };
     else failure.value = result ? t("fleet.services.signing.dialog.failed", { reason: words.refusal(result) }) : words.failed(error);
   } finally {
     pending.value = false;
+  }
+}
+
+async function reopen(): Promise<void> {
+  const row = props.row;
+  if (!row || rereading.value) return;
+  const mine = ++rereadNo;
+  rereading.value = true;
+  failure.value = "";
+  try {
+    const { services } = await api.services.list({ node_id: row.node_id, system: 1 }, { fresh: true });
+    if (mine !== rereadNo) return;
+    const now = services.find((entry) => entry.id === row.id);
+    if (now) emit("reopen", now);
+    else failure.value = t("fleet.services.signing.dialog.failed", { reason: words.because("not_found") });
+  } catch (error) {
+    if (mine === rereadNo) failure.value = words.failed(error);
+  } finally {
+    if (mine === rereadNo) rereading.value = false;
   }
 }
 
@@ -191,8 +221,11 @@ const footer = ref<HTMLElement | null>(null);
 /** Focus starts on the way out, as in every confirmation here, without scrolling past what there is to read. */
 function onOpenAutoFocus(event: Event): void {
   event.preventDefault();
-  footer.value?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  focusWayOut();
 }
+const focusWayOut = (): void => footer.value?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+// Opened again in place: the button that did it is gone.
+watch(() => props.row, () => props.open && focusWayOut(), { flush: "post" });
 function onCloseAutoFocus(event: Event): void {
   const target = props.returnFocus();
   if (!target?.isConnected) return;
@@ -215,60 +248,70 @@ function onCloseAutoFocus(event: Event): void {
         <DialogTitle class="leading-snug [overflow-wrap:anywhere]">{{ t(`fleet.services.signing.dialog.${action}`, { name }) }}</DialogTitle>
         <DialogDescription class="break-words">
           {{ t("fleet.services.signing.dialog.on", { machine: row.node_name || row.node_id }) }}
-          {{ about }}
+          <template v-if="!moved">{{ about }}</template>
           <template v-if="signs">{{ t("fleet.services.signing.dialog.harmless") }}</template>
         </DialogDescription>
       </DialogHeader>
 
-      <p v-if="newer" ref="notice" :key="newer.hash" role="alert" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm" data-testid="service-review-changed">
+      <p v-if="newer && !moved" ref="notice" :key="newer.hash" role="alert" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm" data-testid="service-review-changed">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
-        <span>{{ t(moved ? "fleet.services.signing.dialog.signatureMoved" : "fleet.services.signing.dialog.changed") }}</span>
+        <span>{{ t("fleet.services.signing.dialog.changed") }}</span>
       </p>
-      <p v-if="signs && next?.replaces?.state === 'retired' && row.balance !== 'returned'" class="text-sm font-medium text-warning-text" data-testid="service-review-retired">{{ t("fleet.services.signing.dialog.takesBack") }}</p>
+      <p v-if="moved" role="alert" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm" data-testid="service-review-moved">
+        <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
+        <span>{{ t("fleet.services.signing.dialog.signatureMoved") }}</span>
+      </p>
+      <template v-else>
+        <p v-if="signs && next?.replaces?.state === 'retired' && row.balance !== 'returned'" class="text-sm font-medium text-warning-text" data-testid="service-review-retired">{{ t("fleet.services.signing.dialog.takesBack") }}</p>
 
-      <div class="min-w-0 space-y-4">
-        <ServiceDifferences
-          v-if="signedDiff.length"
-          :differences="signedDiff"
-          :title="t('fleet.services.signing.dialog.difference')"
-          :before-label="t('fleet.services.signing.dialog.signedColumn')"
-          :now-label="t('fleet.services.signing.dialog.nowColumn')"
-          data-part="signed"
-        />
-        <ServiceDifferences
-          v-if="sinceDiff.length"
-          :differences="sinceDiff"
-          :title="t('fleet.services.signing.dialog.sinceShown')"
-          :before-label="t('fleet.services.signing.dialog.shownColumn')"
-          :now-label="t('fleet.services.signing.dialog.nowColumn')"
-          data-part="since"
-        />
-        <section class="space-y-1.5">
-          <h3 class="text-sm font-medium">{{ valuesTitle }}</h3>
-          <ServiceSnapshotList :title="valuesTitle" :snapshot="shown" :known="partly" />
-          <p v-if="restsWithoutPorts" class="text-xs text-muted-foreground" data-testid="service-review-rests">{{ t("fleet.services.signing.dialog.restsWithoutPorts") }}</p>
-        </section>
-      </div>
+        <div class="min-w-0 space-y-4">
+          <ServiceDifferences
+            v-if="signedDiff.length"
+            :differences="signedDiff"
+            :title="t('fleet.services.signing.dialog.difference')"
+            :before-label="t('fleet.services.signing.dialog.signedColumn')"
+            :now-label="t('fleet.services.signing.dialog.nowColumn')"
+            data-part="signed"
+          />
+          <ServiceDifferences
+            v-if="sinceDiff.length"
+            :differences="sinceDiff"
+            :title="t('fleet.services.signing.dialog.sinceShown')"
+            :before-label="t('fleet.services.signing.dialog.shownColumn')"
+            :now-label="t('fleet.services.signing.dialog.nowColumn')"
+            data-part="since"
+          />
+          <section class="space-y-1.5">
+            <h3 class="text-sm font-medium">{{ valuesTitle }}</h3>
+            <ServiceSnapshotList :title="valuesTitle" :snapshot="shown" :known="partly" />
+            <p v-if="restsWithoutPorts" class="text-xs text-muted-foreground" data-testid="service-review-rests">{{ t("fleet.services.signing.dialog.restsWithoutPorts") }}</p>
+          </section>
+        </div>
 
-      <div v-if="row.declaration || unknown || notYet" class="space-y-1 text-sm text-muted-foreground">
-        <p v-if="row.declaration && !moved">{{ words.signature(row.declaration) }}</p>
-        <p v-if="row.declaration?.note && !moved" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: row.declaration.note }) }}</p>
-        <p v-if="unknown">{{ unknown }}</p>
-        <p v-if="notYet" :id="notYetId" :class="signs && 'font-medium text-foreground'" data-testid="service-review-not-yet">{{ notYet }}</p>
-      </div>
+        <div v-if="row.declaration || unknown || notYet" class="space-y-1 text-sm text-muted-foreground">
+          <p v-if="row.declaration">{{ words.signature(row.declaration) }}</p>
+          <p v-if="row.declaration?.note" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: row.declaration.note }) }}</p>
+          <p v-if="unknown">{{ unknown }}</p>
+          <p v-if="notYet" :id="notYetId" :class="signs && 'font-medium text-foreground'" data-testid="service-review-not-yet">{{ notYet }}</p>
+        </div>
 
-      <div v-if="action !== 'view'" class="space-y-1.5">
-        <label :for="noteId" class="text-sm">{{ t(action === "retire" ? "fleet.services.signing.dialog.noteRetire" : "fleet.services.signing.dialog.note") }}</label>
-        <Textarea :id="noteId" v-model="note" rows="2" class="min-h-16" :aria-invalid="tooLong || undefined" :aria-describedby="tooLong ? `${noteId}-hint` : undefined" />
-        <p v-if="tooLong" :id="`${noteId}-hint`" class="text-xs text-destructive">{{ t("fleet.services.signing.dialog.noteHint", { n: MAX_NOTE }) }}</p>
-      </div>
+        <div v-if="action !== 'view'" class="space-y-1.5">
+          <label :for="noteId" class="text-sm">{{ t(action === "retire" ? "fleet.services.signing.dialog.noteRetire" : "fleet.services.signing.dialog.note") }}</label>
+          <Textarea :id="noteId" v-model="note" rows="2" class="min-h-16" :aria-invalid="tooLong || undefined" :aria-describedby="tooLong ? `${noteId}-hint` : undefined" />
+          <p v-if="tooLong" :id="`${noteId}-hint`" class="text-xs text-destructive">{{ t("fleet.services.signing.dialog.noteHint", { n: MAX_NOTE }) }}</p>
+        </div>
+      </template>
 
       <p v-if="failure" role="alert" class="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]" data-testid="service-review-failure">{{ failure }}</p>
 
       <div ref="footer" class="contents">
         <DialogFooter class="sm:flex-wrap">
           <Button type="button" variant="outline" :disabled="pending" @click="setOpen(false)">{{ t(action === "view" ? "common.actions.close" : "common.actions.cancel") }}</Button>
-          <Button v-if="action !== 'view'" type="button" :disabled="pending || tooLong || !!notYet" :aria-describedby="notYet ? notYetId : undefined" data-testid="service-review-confirm" @click="confirm">
+          <Button v-if="moved" type="button" :disabled="rereading" data-testid="service-review-reopen" @click="reopen">
+            <RefreshCw v-if="rereading" class="size-4 animate-spin" aria-hidden="true" />
+            {{ t("fleet.services.signing.dialog.reopen") }}
+          </Button>
+          <Button v-else-if="action !== 'view'" type="button" :disabled="pending || tooLong || !!notYet" :aria-describedby="notYet ? notYetId : undefined" data-testid="service-review-confirm" @click="confirm">
             <RefreshCw v-if="pending" class="size-4 animate-spin" aria-hidden="true" />
             {{ t(`fleet.services.signing.dialog.confirm.${action}`) }}
           </Button>
