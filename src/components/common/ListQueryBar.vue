@@ -510,9 +510,10 @@ defineExpose({ focus: () => input.value?.focus() });
               </template>
 
               <p class="mt-3 text-xs font-medium text-muted-foreground">{{ t('common.listQuery.help.syntaxTitle') }}</p>
-              <dl class="mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+              <!-- On a phone the explanation goes under its query: beside the longest one it had 65 px. -->
+              <dl class="mt-1 grid gap-x-3 text-xs max-sm:grid-cols-1 sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)] sm:gap-y-1">
                 <template v-for="row in syntax" :key="row.key">
-                  <dt class="whitespace-pre font-mono text-foreground">{{ row.query }}</dt>
+                  <dt class="whitespace-pre font-mono text-foreground max-sm:not-first:mt-1.5">{{ row.query }}</dt>
                   <dd class="text-muted-foreground">{{ row.note }}</dd>
                 </template>
               </dl>
@@ -520,9 +521,9 @@ defineExpose({ focus: () => input.value?.focus() });
               <p class="mt-1 text-xs text-muted-foreground">{{ help.missing ?? t('common.listQuery.help.missing', { negated: '-cpu<50', plain: 'cpu>=50' }) }}</p>
 
               <p class="mt-3 text-xs font-medium text-muted-foreground">{{ t('common.listQuery.help.fields') }}</p>
-              <dl class="mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+              <dl class="mt-1 grid gap-x-3 text-xs max-sm:grid-cols-1 sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)] sm:gap-y-0.5">
                 <template v-for="field in helpFields" :key="field.key">
-                  <dt class="font-mono text-foreground">{{ fieldNames(field) }}</dt>
+                  <dt class="font-mono text-foreground max-sm:not-first:mt-1.5">{{ fieldNames(field) }}</dt>
                   <dd class="text-muted-foreground">{{ hintText({ hint: field.hint, type: field.type, kind: 'field' }) }}</dd>
                 </template>
               </dl>
