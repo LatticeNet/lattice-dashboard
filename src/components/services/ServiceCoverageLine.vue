@@ -46,6 +46,8 @@ function reason(gap: CoverageGap): string {
       return t("fleet.services.coverage.never", { version: SERVICE_AGENT_FLOOR });
     case "partial":
       return t("fleet.services.coverage.partial");
+    case "withheld":
+      return t("orders.withheld.services");
     default: {
       const ago = age(gap.observedAt);
       if (!ago) return t("fleet.services.coverage.staleBare");
@@ -54,7 +56,7 @@ function reason(gap: CoverageGap): string {
   }
 }
 
-const listed = computed(() => [...props.coverage.silent, ...props.coverage.cut]);
+const listed = computed(() => [...props.coverage.silent, ...props.coverage.cut, ...props.coverage.withheld]);
 const anyNever = computed(() => props.coverage.silent.some((machine) => machine.gaps.some((gap) => gap.kind === "never")));
 const canUpdateAgents = computed(() => auth.can("node:admin"));
 
@@ -65,6 +67,7 @@ const nodeLine = computed(() => {
   if (!gap) return props.coverage.oldest ? t("fleet.services.coverage.node.fresh", { age: age(props.coverage.oldest) }) : "";
   if (gap.kind === "never") return t("fleet.services.coverage.node.never", { version: SERVICE_AGENT_FLOOR });
   if (gap.kind === "partial") return t("fleet.services.coverage.node.partial");
+  if (gap.kind === "withheld") return t("orders.withheld.services");
   const ago = age(gap.observedAt);
   if (!ago) return t("fleet.services.coverage.node.staleBare");
   return gap.source === "containers" ? t("fleet.services.coverage.node.staleContainers", { age: ago }) : t("fleet.services.coverage.node.stale", { age: ago });
@@ -72,7 +75,7 @@ const nodeLine = computed(() => {
 </script>
 
 <template>
-  <div v-if="coverage.machines > 0" class="space-y-2 text-xs" data-testid="service-coverage" :data-complete="coverage.complete">
+  <div v-if="coverage.machines > 0 || coverage.withheld.length" class="space-y-2 text-xs" data-testid="service-coverage" :data-complete="coverage.complete">
     <!-- One node -->
     <p v-if="scope === 'node'" :class="cn('flex items-start gap-1.5 leading-5', coverage.complete ? 'text-muted-foreground' : 'text-warning-text')">
       <TriangleAlert v-if="!coverage.complete" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -86,12 +89,13 @@ const nodeLine = computed(() => {
         <span v-if="coverage.complete && coverage.oldest">
           {{ t("fleet.services.coverage.reportingOldest", { reporting: coverage.reporting, machines: coverage.machines, age: age(coverage.oldest) }) }}
         </span>
-        <span v-else :class="cn(!coverage.complete && 'font-medium text-warning-text')">
+        <span v-else-if="coverage.machines > 0" :class="cn(!coverage.complete && 'font-medium text-warning-text')">
           <TriangleAlert v-if="!coverage.complete" class="me-1 inline size-3.5 align-[-2px]" aria-hidden="true" />{{ t("fleet.services.coverage.reporting", { reporting: coverage.reporting, machines: coverage.machines }) }}
         </span>
         <!-- The count carries the warning; the sentences after it explain in the line's own grey. -->
         <span v-if="coverage.silent.length && coverage.reporting > 0">{{ t("fleet.services.coverage.missing", { n: coverage.silent.length }, coverage.silent.length) }}</span>
         <span v-if="coverage.cut.length">{{ t("fleet.services.coverage.cut", { n: coverage.cut.length }, coverage.cut.length) }}</span>
+        <span v-if="coverage.withheld.length" data-withheld>{{ t("orders.withheld.servicesFleet", { n: coverage.withheld.length }, coverage.withheld.length) }}</span>
         <span v-if="confined">{{ t("fleet.services.coverage.confined", { n: coverage.machines }, coverage.machines) }}</span>
         <button
           v-if="listed.length"

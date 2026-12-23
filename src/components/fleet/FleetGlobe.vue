@@ -344,9 +344,10 @@ const labels = computed(
         const parts = [ids.length === 1 ? t("fleet.map.cluster.one", { name: nameOf(ids[0]!), place }) : t("fleet.map.cluster.many", { n: ids.length, place })];
         if (down > 0 && ids.length > 1) parts.push(t("fleet.map.cluster.down", { n: down }));
         const held = servicesIn(ids);
-        if (held && (held.total || held.complete)) parts.push(t("fleet.map.card.pileServices", { n: held.total }, held.total));
+        if (held?.machines && (held.total || held.complete)) parts.push(t("fleet.map.card.pileServices", { n: held.total }, held.total));
         if (held?.failed) parts.push(t("fleet.map.card.failed", { n: held.failed }));
         if (held && !held.complete) parts.push(t("fleet.services.coverage.reporting", { reporting: held.reporting, machines: held.machines }));
+        if (held?.withheld) parts.push(t("orders.withheld.servicesFleet", { n: held.withheld }, held.withheld));
         if (ids.length > 1) parts.push(hintOf(cluster));
         return [cluster.key, parts.join(", ")];
       }),

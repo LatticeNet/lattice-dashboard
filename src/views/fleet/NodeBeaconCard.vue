@@ -38,6 +38,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 import { KeyRound, Power, RadioTower, ShieldAlert, SlidersHorizontal } from "lucide-vue-next";
 
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { api, type ApprovalView, type BeaconPlanAction, type BeaconView, type Node } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
@@ -301,6 +302,10 @@ function onFiled(): void {
 
 /* ---- Rotation ---- */
 
+/** Its settings and keys go out with the machine's configuration, which the switches hold back. Turning the beacon off stays possible to ask for. */
+const orderBlock = useOrderBlock();
+const heldBack = computed(() => orderBlock.reason(props.node, "setting"));
+
 const rotateOpen = ref(false);
 const rotating = ref(false);
 async function rotate(): Promise<void> {
@@ -459,15 +464,15 @@ const DD_TEXT = "min-w-0 text-xs break-words";
 
           <!-- What this session may do. -->
           <div v-if="anyAction" class="flex flex-wrap gap-2" data-testid="beacon-actions">
-            <Button v-if="actions.enable" size="sm" :variant="view.pending_approval_id ? 'outline' : 'default'" :disabled="!!actions.enableBlocked" data-testid="beacon-enable" @click="openPlan('enable')">
+            <Button v-if="actions.enable" size="sm" :variant="view.pending_approval_id ? 'outline' : 'default'" :disabled="!!actions.enableBlocked || !!heldBack" data-testid="beacon-enable" @click="openPlan('enable')">
               <Power class="size-4" aria-hidden="true" />
               {{ $t('fleet.monitoring.beacon.actions.enable') }}
             </Button>
-            <Button v-if="actions.change" size="sm" variant="outline" data-testid="beacon-change" @click="openPlan('change')">
+            <Button v-if="actions.change" size="sm" variant="outline" :disabled="!!heldBack" data-testid="beacon-change" @click="openPlan('change')">
               <SlidersHorizontal class="size-4" aria-hidden="true" />
               {{ $t('fleet.monitoring.beacon.actions.change') }}
             </Button>
-            <Button v-if="actions.rotate" size="sm" variant="outline" data-testid="beacon-rotate" @click="rotateOpen = true">
+            <Button v-if="actions.rotate" size="sm" variant="outline" :disabled="!!heldBack" data-testid="beacon-rotate" @click="rotateOpen = true">
               <KeyRound class="size-4" aria-hidden="true" />
               {{ $t('fleet.monitoring.beacon.actions.rotate') }}
             </Button>
@@ -476,6 +481,7 @@ const DD_TEXT = "min-w-0 text-xs break-words";
               {{ $t('fleet.monitoring.beacon.actions.disable') }}
             </Button>
           </div>
+          <p v-if="heldBack && (actions.enable || actions.change || actions.rotate)" class="text-xs text-warning-text" data-testid="beacon-held">{{ heldBack }}</p>
           <p v-if="view.pending_approval_id && (actions.enable || actions.change)" class="text-xs text-muted-foreground" data-testid="beacon-another-plan">
             {{ $t('fleet.monitoring.beacon.actions.anotherPlan') }}
           </p>

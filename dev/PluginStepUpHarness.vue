@@ -19,7 +19,7 @@ const outcome = ref("");
 
 async function open(): Promise<void> {
   const confirm = route.query.confirm === "1";
-  ask.value = { plugin: "VPN core", service: "latticenet.vpn-core/users-admin", method: "link_reveal", confirm };
+  ask.value = { plugin: "VPN core", service: "latticenet.vpn-core/users-admin", method: "link_reveal", words: "pluginViews.stepUp", confirm };
   outcome.value = "";
   if (confirm) return;
   try {

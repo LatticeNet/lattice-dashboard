@@ -26,6 +26,7 @@ import {
   Gauge,
   Globe,
   KeyRound,
+  OctagonPause,
   Power,
   RefreshCw,
   RotateCw,
@@ -68,7 +69,9 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useLayer } from "@/composables/useLayer";
 import { useProof } from "@/composables/useProof";
 import { useMetricBuffer } from "@/composables/useMetricBuffer";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import { hasNeverReported, statusMeta } from "@/lib/status";
 import {
   describeNodeStatus,
@@ -96,6 +99,11 @@ import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue"
 import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
 import SettingsSection from "@/components/fleet/SettingsSection.vue";
+import NodeLevelNotice from "@/components/fleet/NodeLevelNotice.vue";
+import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
+import WithheldMark from "@/components/common/WithheldMark.vue";
+import { levelStatus, withholds } from "@/lib/nodeLevel";
+import OrderStopPanel from "@/components/security/OrderStopPanel.vue";
 import AgentLoopPanel from "@/components/fleet/AgentLoopPanel.vue";
 import DataState from "@/components/common/DataState.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -392,6 +400,7 @@ const HASH_LAYER: Readonly<Record<string, NodeLayer>> = {
   "#node-geo": "settings",
   "#node-identity": "settings",
   "#node-updates": "settings",
+  "#node-orders": "settings",
   "#node-danger": "settings",
 };
 
@@ -579,9 +588,18 @@ const statusBadge = computed(() => ({
   label: t(statusInfo.value.labelKey),
 }));
 
-/** Why the header offers no terminal: the node is disabled, or its agent is not reporting. */
+/** Why an update cannot be planned for it: the machine itself takes no orders. The stop switches are no reason, a plan waits for them. */
+const updateRefused = computed(() => orderBlock.reason(node.value, "plan"));
+/** Orders to the machine: whether something keeps them from it, and the switch of its own. */
+const orderBlock = useOrderBlock();
+const stops = useOrderStopsStore();
+const terminalBlocked = computed(() => (node.value && isReporting(node.value) ? orderBlock.reason(node.value, "terminal") : ""));
+const ownStop = computed(() => (node.value ? stops.nodeStop(node.value.id) : null));
+
+/** Why the header offers no terminal: the node is disabled, its agent is not reporting, or it takes no orders. */
 const terminalOffText = computed(() => {
   const n = node.value;
+  if (terminalBlocked.value) return terminalBlocked.value;
   return n && (n.disabled || nodeStatus(n) === "disabled") ? t("fleet.nodes.detail.terminalOffDisabled") : t("fleet.nodes.detail.terminalOffNotReporting");
 });
 
@@ -613,10 +631,13 @@ const statusReason = computed(() => {
 const metricSample = computed(() => metricFreshness(node.value ?? {}, hasMetricSample(node.value?.metrics)));
 const metricsAreLive = computed(() => metricSample.value === "live");
 const noSample = computed(() => metricSample.value === "none");
+const levelHint = computed(() => levelStatus(node.value, statusInfo.value.status));
+const metricsWithheld = computed(() => withholds(node.value, "metrics"));
 const statusCardTitle = computed(() =>
-  metricsAreLive.value ? t("fleet.nodes.detail.liveStatus") : t("fleet.nodes.detail.lastKnownStatus"),
+  metricsAreLive.value || metricsWithheld.value ? t("fleet.nodes.detail.liveStatus") : t("fleet.nodes.detail.lastKnownStatus"),
 );
 const statusCardDesc = computed(() => {
+  if (metricsWithheld.value) return t("orders.withheld.metrics");
   if (metricsAreLive.value) return t("fleet.nodes.detail.liveStatusDesc");
   if (noSample.value) return t("fleet.nodes.detail.noStatusDesc");
   return t("fleet.nodes.detail.lastKnownStatusDesc", {
@@ -927,7 +948,7 @@ function goBack() {
 }
 
 function openTerminal() {
-  if (!canOpenTerminal.value || !node.value || !isReporting(node.value)) return;
+  if (!canOpenTerminal.value || !node.value || !isReporting(node.value) || terminalBlocked.value) return;
   router.push({ name: "terminal", query: { node_id: node.value.id, connect: "1" } });
 }
 
@@ -1300,8 +1321,19 @@ watch(
   { immediate: true },
 );
 
+/** A script runs on the machine, so saving one is an order; an address or resolvers are pushed as a setting. The server's answer explains the rest. */
+const ipSaveBlocked = computed(() => {
+  if (ipMode.value === "script") return orderBlock.reason(node.value, "ip_script");
+  const pushes = ["static", "resolver"].includes(ipMode.value) || (ipMode.value === "auto" && !!(ipStaticV4.value.trim() || ipStaticV6.value.trim() || ipResolvers.value.trim()));
+  return pushes ? orderBlock.reason(node.value, "setting") : "";
+});
+
 async function saveIPConfig() {
   if (!node.value || !canAdminNodes.value) return;
+  if (ipSaveBlocked.value) {
+    toast.error(ipSaveBlocked.value);
+    return;
+  }
   ipConfigPending.value = true;
   try {
     await api.nodes.ipConfig({
@@ -1362,6 +1394,11 @@ async function saveAutoUpdate() {
 
 async function planUpdate(force = false) {
   if (!node.value || !canPlanUpdates.value) return;
+  // Before anything is saved: the header menu, the button and the forced retry all come here.
+  if (updateRefused.value) {
+    toast.error(updateRefused.value);
+    return;
+  }
   planningUpdate.value = true;
   try {
     await api.agentUpdates.upsert(officialUpdateRequest(updateAuto.value));
@@ -1552,7 +1589,8 @@ const headerActions = computed<RowMenuItem[]>(() => {
       label: t("fleet.nodes.detail.actionsMenu.planUpdate"),
       icon: RefreshCw,
       hidden: !canPlanUpdates.value,
-      disabled: planningUpdate.value,
+      disabled: planningUpdate.value || !!updateRefused.value,
+      reason: updateRefused.value || undefined,
       run: () => void planUpdate(false),
     },
     {
@@ -1572,6 +1610,13 @@ const headerActions = computed<RowMenuItem[]>(() => {
       hidden: !canAdminNodes.value,
       disabled: pending.value,
       run: () => requestDisable(!n.disabled),
+    },
+    {
+      key: "stopOrders",
+      label: t("orders.stop.stopNode"),
+      icon: OctagonPause,
+      hidden: !stops.canStopNode || (stops.stateOf(n.id) === "on" && stops.sure),
+      run: () => stops.ask({ scope: "node", node_id: n.id }, n.name || n.id),
     },
     {
       key: "delete",
@@ -1610,11 +1655,12 @@ async function saveDebug(): Promise<void> {
     <div class="sticky top-0 z-20 flex min-w-0 items-center gap-2.5 border-b border-border bg-background px-4 py-2.5 sm:px-6">
       <StatusDot :status="statusInfo.health" />
       <h1 class="min-w-0 truncate text-lg font-semibold tracking-tight" :title="node.name || node.id">{{ node.name || node.id }}</h1>
+      <NodeLevelLabel :node="node" />
       <span :class="cn('shrink-0 text-sm', statusBadge.variant === 'destructive' ? 'text-destructive' : statusBadge.variant === 'warning' ? 'text-warning-text' : 'text-muted-foreground')">
         {{ statusBadge.label }}
       </span>
       <Button
-        v-if="canOpenTerminal && isReporting(node)"
+        v-if="canOpenTerminal && isReporting(node) && !terminalBlocked"
         size="sm"
         class="ms-auto shrink-0 pointer-coarse:min-w-11"
         :aria-label="$t('fleet.nodes.list.openTerminal')"
@@ -1666,7 +1712,13 @@ async function saveDebug(): Promise<void> {
             </span>
           </p>
           <!-- Why the word says what it says, printed rather than hidden behind a hover. -->
-          <p class="text-sm text-muted-foreground">{{ statusReason || $t(statusInfo.hintKey) }}</p>
+          <p class="text-sm text-muted-foreground">{{ statusReason || $t(levelHint ? `orders.level.status.${levelHint}` : statusInfo.hintKey) }}</p>
+          <p v-if="ownStop" class="flex flex-wrap items-baseline gap-x-2 text-sm text-warning-text" data-testid="node-orders-stopped">
+            <OctagonPause class="size-4 shrink-0 self-center" aria-hidden="true" />
+            {{ $t('orders.stop.nodeNotice') }}
+            <RouterLink :to="{ hash: '#node-orders' }" class="text-foreground underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{{ $t('orders.stop.bannerLink') }}</RouterLink>
+          </p>
+          <NodeLevelNotice :key="node.id" :node="node" :can-admin="canAdminNodes" @changed="nodesQuery.refresh" />
           <p v-if="node.comment" class="flex items-start gap-2 rounded-md bg-muted/30 p-2.5 text-sm text-muted-foreground">
             <ScrollText class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span class="whitespace-pre-wrap">{{ node.comment }}</span>
@@ -1786,7 +1838,7 @@ async function saveDebug(): Promise<void> {
                 </CardTitle>
                 <CardDescription>{{ statusCardDesc }}</CardDescription>
               </CardHeader>
-              <CardContent class="space-y-5">
+              <CardContent v-if="!metricsWithheld" class="space-y-5">
                 <div class="space-y-2.5">
                   <MetricBar
                     :label="$t('fleet.nodes.metric.cpu')"
@@ -1889,10 +1941,10 @@ async function saveDebug(): Promise<void> {
             <NodePostureCard :node="node" :can-admin="canAdminNodes" @refreshed="nodesQuery.refresh" />
 
             <!-- Whether now is normal: what its beats carried over days and months. -->
-            <NodeHistoryCard :node-id="node.id" />
+            <NodeHistoryCard :node-id="node.id" :withheld="metricsWithheld" />
 
             <!-- Is the agent doing its work, or only beating (node-agent 0.3.10+). -->
-            <AgentLoopPanel :health="node.loop_health" :now="loopNow.getTime()" />
+            <AgentLoopPanel :health="node.loop_health" :withheld="withholds(node, 'config')" :now="loopNow.getTime()" />
           </div>
 
           <!-- Right rail on Overview: Host facts, Addresses & Groups -->
@@ -1907,10 +1959,18 @@ async function saveDebug(): Promise<void> {
                 <CardDescription>{{ $t('fleet.nodes.detail.hostFactsDesc') }}</CardDescription>
               </CardHeader>
               <CardContent>
-                <dl v-if="node.host_facts" class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                <div v-if="withholds(node, 'host_facts')" class="space-y-3" data-withheld>
+                  <p class="text-sm text-muted-foreground">{{ $t('orders.withheld.hostFacts') }}</p>
+                  <dl v-if="node.host_facts?.os">
+                    <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factOs') }}</dt>
+                    <dd class="mt-0.5 text-sm">{{ node.host_facts.os }}</dd>
+                  </dl>
+                </div>
+                <dl v-else-if="node.host_facts" class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                   <div>
                     <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factHostname') }}</dt>
-                    <dd class="mt-0.5 truncate font-mono text-sm" :title="node.host_facts.hostname || $t('fleet.nodes.detail.notReported')">{{ node.host_facts.hostname || $t('fleet.nodes.detail.notReported') }}</dd>
+                    <dd v-if="withholds(node, 'hostname')" class="mt-0.5 text-sm"><WithheldMark /></dd>
+                    <dd v-else class="mt-0.5 truncate font-mono text-sm" :title="node.host_facts.hostname || $t('fleet.nodes.detail.notReported')">{{ node.host_facts.hostname || $t('fleet.nodes.detail.notReported') }}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.factOs') }}</dt>
@@ -1975,7 +2035,8 @@ async function saveDebug(): Promise<void> {
                 <CardDescription>{{ $t('fleet.nodes.detail.addressesDesc') }}</CardDescription>
               </CardHeader>
               <CardContent>
-                <div class="grid grid-cols-1 gap-3">
+                <p v-if="withholds(node, 'addresses')" class="text-sm text-muted-foreground" data-withheld>{{ $t('orders.withheld.addresses') }}</p>
+                <div v-else class="grid grid-cols-1 gap-3">
                   <div class="flex items-start justify-between gap-2 rounded-md border border-border p-3">
                     <div class="min-w-0">
                       <p class="text-xs text-muted-foreground">{{ $t('fleet.nodes.detail.publicIp') }}</p>
@@ -2350,7 +2411,8 @@ async function saveDebug(): Promise<void> {
             </p>
           </div>
           <template #actions>
-            <Button size="sm" :disabled="ipConfigPending || !ipDirty || !canSaveIPConfig" @click="saveIPConfig">
+            <span v-if="ipSaveBlocked" id="ip-save-blocked" class="text-xs text-warning-text">{{ ipSaveBlocked }}</span>
+            <Button size="sm" :disabled="ipConfigPending || !ipDirty || !canSaveIPConfig || !!ipSaveBlocked" :aria-describedby="ipSaveBlocked ? 'ip-save-blocked' : undefined" @click="saveIPConfig">
               <RefreshCw v-if="ipConfigPending" class="size-3.5 animate-spin" aria-hidden="true" />
               {{ $t('common.actions.save') }}
             </Button>
@@ -2623,7 +2685,8 @@ async function saveDebug(): Promise<void> {
               <RefreshCw v-if="savingUpdatePolicy" class="size-3.5 animate-spin" aria-hidden="true" />
               {{ $t('common.actions.save') }}
             </Button>
-            <Button v-if="canPlanUpdates" variant="outline" size="sm" :disabled="planningUpdate" @click="planUpdate()">
+            <span v-if="canPlanUpdates && updateRefused" id="update-refused" class="text-xs text-muted-foreground">{{ updateRefused }}</span>
+            <Button v-if="canPlanUpdates" variant="outline" size="sm" :disabled="planningUpdate || !!updateRefused" :aria-describedby="updateRefused ? 'update-refused' : undefined" @click="planUpdate()">
               <RefreshCw :class="cn('size-4', planningUpdate && 'animate-spin')" aria-hidden="true" />
               {{ $t('fleet.nodes.detail.planUpdate') }}
             </Button>
@@ -2730,6 +2793,10 @@ async function saveDebug(): Promise<void> {
               {{ $t('common.actions.save') }}
             </Button>
           </template>
+        </SettingsSection>
+
+        <SettingsSection v-if="stops.known" id="node-orders" class="scroll-mt-20" :title="$t('orders.stop.nodeTitle')" :description="$t('orders.stop.nodeDescription')">
+          <OrderStopPanel :node-id="node.id" :node-name="node.name || node.id" />
         </SettingsSection>
 
         <!-- Danger zone, last. Disable is reversible and is not drawn red (design 23, 3.8). -->

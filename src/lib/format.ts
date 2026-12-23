@@ -120,6 +120,11 @@ export function formatDateTime(input?: string | number | Date): string {
   });
 }
 
+/** The time of day alone, "02:52 PM", for a moment within the next hours. */
+export function formatClock(at: Date): string {
+  return at.toLocaleTimeString(activeLocale, { hour: "2-digit", minute: "2-digit" });
+}
+
 /**
  * A range's two ends as briefly as they still read unambiguously: no year
  * when both ends fall in the current year, and the end's date only when it

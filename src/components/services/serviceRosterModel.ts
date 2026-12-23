@@ -404,7 +404,9 @@ export const SERVICE_AGENT_FLOOR = "0.3.13";
 export type CoverageGap =
   | { kind: "never" }
   | { kind: "stale"; source: ServiceCoverage["source"]; observedAt?: string }
-  | { kind: "partial"; source: ServiceCoverage["source"] };
+  | { kind: "partial"; source: ServiceCoverage["source"] }
+  /** By its own setting: neither a gap nor a report. */
+  | { kind: "withheld" };
 
 export interface MachineCoverage {
   nodeId: string;
@@ -413,6 +415,7 @@ export interface MachineCoverage {
 }
 
 export interface CoverageSummary {
+  /** Machines that say what they run. One that withholds it is in `withheld` and in no count. */
   machines: number;
   /** Machines whose every source answered recently. A list cut short still counts: the machine reports. */
   reporting: number;
@@ -420,13 +423,15 @@ export interface CoverageSummary {
   silent: MachineCoverage[];
   /** Machines that report a list too long to send whole. */
   cut: MachineCoverage[];
+  /** Machines that do not report their services by their own setting. */
+  withheld: MachineCoverage[];
   /** The oldest report among the machines that report. */
   oldest?: string;
   /** False when any machine is in `silent` or `cut`: the list below is not the whole fleet. */
   complete: boolean;
 }
 
-const GAP_RANK: Record<CoverageGap["kind"], number> = { never: 0, stale: 1, partial: 2 };
+const GAP_RANK: Record<CoverageGap["kind"], number> = { never: 0, stale: 1, partial: 2, withheld: 3 };
 
 /**
  * One line per machine from the per-source rows. A machine that never sent
@@ -443,7 +448,8 @@ export function summarizeCoverage(rows: readonly ServiceCoverage[]): CoverageSum
       machine = { nodeId: row.node_id, nodeName: row.node_name || row.node_id, gaps: [] };
       byNode.set(row.node_id, machine);
     }
-    if (row.status === "never") {
+    if (row.status === "withheld") machine.gaps.push({ kind: "withheld" });
+    else if (row.status === "never") {
       if (row.source === "units") machine.gaps.push({ kind: "never" });
     } else if (row.status === "stale") machine.gaps.push({ kind: "stale", source: row.source, observedAt: validTime(row.observed_at) });
     else {
@@ -454,20 +460,25 @@ export function summarizeCoverage(rows: readonly ServiceCoverage[]): CoverageSum
   }
   const silent: MachineCoverage[] = [];
   const cut: MachineCoverage[] = [];
+  const withheld: MachineCoverage[] = [];
   for (const machine of byNode.values()) {
     machine.gaps.sort((a, b) => GAP_RANK[a.kind] - GAP_RANK[b.kind]);
-    if (machine.gaps.some((gap) => gap.kind !== "partial")) silent.push(machine);
+    if (machine.gaps.some((gap) => gap.kind === "withheld")) withheld.push({ ...machine, gaps: [{ kind: "withheld" }] });
+    else if (machine.gaps.some((gap) => gap.kind !== "partial")) silent.push(machine);
     else if (machine.gaps.length) cut.push(machine);
   }
   const byWorstThenName = (a: MachineCoverage, b: MachineCoverage) =>
     GAP_RANK[a.gaps[0]!.kind] - GAP_RANK[b.gaps[0]!.kind] || byText.compare(a.nodeName, b.nodeName);
   silent.sort(byWorstThenName);
   cut.sort(byWorstThenName);
+  withheld.sort(byWorstThenName);
+  const machines = byNode.size - withheld.length;
   return {
-    machines: byNode.size,
-    reporting: byNode.size - silent.length,
+    machines,
+    reporting: machines - silent.length,
     silent,
     cut,
+    withheld,
     oldest: fresh.length ? fresh.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)) : undefined,
     complete: silent.length === 0 && cut.length === 0,
   };

@@ -1509,6 +1509,7 @@ export default {
           monitor_down: "监控失败",
           agent_stalled: "agent 卡住",
           path_degraded: "路径劣化",
+          policy_changed: "机器上报的内容比以前少",
           control_lost: "防护缺失",
           service_failed: "服务失败",
           service_crash_loop: "服务反复重启",
@@ -1765,6 +1766,10 @@ export default {
           monitor_recovered: "监控恢复",
           path_degraded: "路径劣化",
           path_recovered: "路径恢复",
+          policy_changed: "机器上报的内容比以前少",
+          policy_settled: "机器上报的内容与已接受的一致",
+          security_cutoff: "已停止下发命令",
+          security_cutoff_lifted: "已恢复下发命令",
           agent_stalled: "agent 循环卡住",
           agent_recovered: "agent 循环恢复",
           ssh_login: "SSH 登录",
@@ -2501,7 +2506,7 @@ export default {
     stepUp: {
       title: "{plugin} 请求查看一项机密",
       description:
-        "服务器只在本控制台完成第二因素验证后才会响应这次调用。插件看不到你的验证码、通行密钥提示或授权凭据，只会拿到这次调用的结果。",
+        "服务器只在本控制台完成第二因素验证后才会响应这次调用。插件看不到你的验证码、通行密钥提示或验证所得的凭据，只会拿到这次调用的结果。",
       submit: "验证并查看",
       audit: "这次查看会以你的名义记入审计日志。",
       confirmHint: "你在一分钟内已通过一次验证。请确认是否也允许这次查看，或取消。在你选择之前不会泄露任何内容。",

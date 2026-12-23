@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   AlertTriangle,
   Check,
@@ -11,6 +11,7 @@ import {
   KeyRound,
   LockKeyhole,
   LogOut,
+  OctagonPause,
   Pencil,
   Plus,
   RefreshCw,
@@ -20,19 +21,23 @@ import {
   X,
 } from "lucide-vue-next";
 import { toast } from "@/lib/toast";
-import { api, ApiError, type TOTPEnrollResponse, type WebAuthnCredentialView } from "@/lib/api";
+import { api, ApiError, serverBoundsOrders, type TOTPEnrollResponse, type WebAuthnCredentialView } from "@/lib/api";
 import {
   isPasskeyCancellation,
   isWebAuthnSupported,
   startRegistration,
 } from "@/lib/webauthn";
 import { useStepUp } from "@/composables/useStepUp";
+import { stepUpRefusalText } from "@/lib/stepUpRefusal";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import { cn } from "@/lib/utils";
 
-import { formatDateTime } from "@/lib/format";
+import { formatClock, formatDateTime } from "@/lib/format";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import OrderStopPanel from "@/components/security/OrderStopPanel.vue";
+import AccountTokensChoice from "@/components/settings/AccountTokensChoice.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataState from "@/components/common/DataState.vue";
@@ -80,6 +85,38 @@ const isSuperuser = computed(() => (auth.principal?.scopes ?? []).includes("*"))
 const accountLabel = computed(
   () => auth.principal?.username || auth.principal?.actor_id || "",
 );
+/** The server asks for a second factor before orders, and this account has none to ask for. */
+const noSecondFactor = computed(() => auth.principal?.order_step_up === "no_second_factor");
+
+/** A passkey added or removed can change what the next order needs. */
+async function rereadPrincipal(): Promise<void> {
+  if (auth.principal?.order_step_up) await auth.bootstrap();
+}
+
+/* The banner on every page links here, to #stop-orders, and an order that needs a second factor the account does not have to #second-factor. */
+const stops = useOrderStopsStore();
+const route = useRoute();
+const stopSection = ref<HTMLElement | null>(null);
+const totpCard = ref<HTMLElement | null>(null);
+watch(
+  () => ({ "#stop-orders": stopSection.value, "#second-factor": totpCard.value })[route.hash],
+  async (section) => {
+    if (!section) return;
+    await nextTick();
+    section.scrollIntoView({ block: "start" });
+    section.focus({ preventScroll: true });
+  },
+  { immediate: true, flush: "post" },
+);
+
+/** From the notice to the enrolment itself, started and in view. */
+async function enrollFromNotice(): Promise<void> {
+  if (!enrollment.value) await startEnrollment();
+  await nextTick();
+  totpCard.value?.scrollIntoView({ block: "start" });
+  totpCard.value?.querySelector<HTMLInputElement>("#totp-activate-code")?.focus({ preventScroll: true });
+}
+
 const principalScopes = computed(() => auth.principal?.scopes ?? []);
 
 const passwordReady = computed(() => {
@@ -116,6 +153,10 @@ function validatePasswordForm(): string | undefined {
   return undefined;
 }
 
+/** The operator's own API tokens, offered once a new password is being typed, on a server that revokes them with it. */
+const revokeTokens = ref(false);
+const asksForTokens = computed(() => serverBoundsOrders(auth.principal) && newPassword.value.length > 0);
+
 async function submitPassword() {
   const validation = validatePasswordForm();
   if (validation) {
@@ -126,11 +167,12 @@ async function submitPassword() {
   passwordPending.value = true;
   passwordError.value = undefined;
   try {
-    await api.auth.changePassword(currentPassword.value, newPassword.value);
+    const answer = await api.auth.changePassword(currentPassword.value, newPassword.value, asksForTokens.value && revokeTokens.value);
+    const gone = answer?.tokens_revoked ?? 0;
     currentPassword.value = "";
     newPassword.value = "";
     confirmPassword.value = "";
-    toast.success(t("settings.security.password.changed"));
+    toast.success(t("settings.security.password.changed"), gone ? { description: t("orders.tokens.account.done", { n: gone }, gone) } : undefined);
     await clearSessionAndLogin();
   } catch (error) {
     passwordError.value = toMessage(error);
@@ -209,7 +251,7 @@ async function disableTotp() {
     toast.success(t("settings.security.totp.disabled"));
     await clearSessionAndLogin();
   } catch (error) {
-    totpError.value = toMessage(error);
+    totpError.value = stepUpRefusalText(error, t, formatClock) ?? toMessage(error);
     toast.error(t("settings.security.totp.disableFailed"));
   } finally {
     totpPending.value = undefined;
@@ -299,6 +341,7 @@ async function addPasskey() {
     passkeys.value = [...passkeys.value, res.credential];
     toast.success(t("settings.security.passkeys.added"));
     beginRename(res.credential); // let the operator name it right away
+    void rereadPrincipal();
   } catch (error) {
     if (!isPasskeyCancellation(error)) {
       passkeyError.value = toMessage(error);
@@ -359,6 +402,7 @@ async function confirmDeletePasskey() {
     await api.security.webauthn.delete(cred.id, grant);
     passkeys.value = passkeys.value.filter((c) => c.id !== cred.id);
     toast.success(t("settings.security.passkeys.deleted"));
+    void rereadPrincipal();
     deleteOpen.value = false;
     deleteTarget.value = undefined;
   } catch (error) {
@@ -448,6 +492,46 @@ onMounted(loadPasskeys);
       </div>
     </div>
 
+    <section
+      v-if="noSecondFactor"
+      class="flex flex-col gap-3 rounded-md border border-border bg-muted/20 p-4 text-sm sm:flex-row sm:items-start"
+      aria-labelledby="no-second-factor-title"
+      data-testid="no-second-factor"
+    >
+      <Fingerprint class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div class="min-w-0 space-y-3">
+        <div class="space-y-1">
+          <h2 id="no-second-factor-title" class="font-medium">{{ $t("orders.noSecondFactor.title") }}</h2>
+          <p class="max-w-prose text-muted-foreground">{{ $t("orders.noSecondFactor.body") }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" size="sm" :disabled="totpPending === 'enroll'" @click="enrollFromNotice">
+            <Smartphone class="size-4" aria-hidden="true" />
+            {{ $t("orders.noSecondFactor.authenticator") }}
+          </Button>
+          <Button v-if="supportsPasskey" type="button" size="sm" variant="outline" :disabled="passkeyAdding" @click="addPasskey">
+            <KeyRound class="size-4" aria-hidden="true" />
+            {{ $t("orders.noSecondFactor.passkey") }}
+          </Button>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="stops.known" id="stop-orders" ref="stopSection" tabindex="-1" class="scroll-mt-4 rounded-xl outline-none" aria-labelledby="stop-orders-title">
+      <Card>
+        <CardHeader>
+          <CardTitle id="stop-orders-title" class="flex items-center gap-2">
+            <OctagonPause class="size-4 text-muted-foreground" aria-hidden="true" />
+            {{ $t("orders.stop.title") }}
+          </CardTitle>
+          <CardDescription>{{ $t("orders.stop.description") }}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <OrderStopPanel />
+        </CardContent>
+      </Card>
+    </section>
+
     <div class="grid grid-cols-1 min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
       <Card>
         <CardHeader>
@@ -496,6 +580,8 @@ onMounted(loadPasskeys);
                 :aria-invalid="!!passwordError"
               />
             </div>
+
+            <AccountTokensChoice v-if="asksForTokens" v-model:revoke="revokeTokens" :actor-id="auth.principal?.actor_id" />
 
             <p
               v-if="passwordError"
@@ -573,6 +659,7 @@ onMounted(loadPasskeys);
       </Card>
     </div>
 
+    <div id="second-factor" ref="totpCard" tabindex="-1" class="scroll-mt-4 rounded-xl outline-none">
     <Card>
       <CardHeader>
         <CardTitle class="flex items-center gap-2">
@@ -748,6 +835,7 @@ onMounted(loadPasskeys);
         </form>
       </CardContent>
     </Card>
+    </div>
 
     <Card>
       <CardHeader>

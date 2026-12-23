@@ -10,9 +10,13 @@
  *
  * This hook resolves `@/x` to `src/x`, trying the extensions vite would try.
  * It is registered only by the test command and has no effect on the build.
+ *
+ * Relative imports without an extension (the api barrel writes them, as vite
+ * allows) get the same candidates, so the barrel itself can be tested against
+ * a stubbed fetch.
  */
 import { registerHooks } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -21,11 +25,16 @@ const CANDIDATES = ["", ".ts", ".mts", ".js", "/index.ts", "/index.js"];
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (/^\.{1,2}\//.test(specifier) && !path.extname(specifier) && context.parentURL?.startsWith("file:")) {
+      const sibling = `${path.resolve(path.dirname(fileURLToPath(context.parentURL)), specifier)}.ts`;
+      if (existsSync(sibling)) return nextResolve(pathToFileURL(sibling).href, context);
+    }
     if (!specifier.startsWith("@/")) return nextResolve(specifier, context);
     const base = path.join(SRC, specifier.slice(2));
     for (const ext of CANDIDATES) {
       const candidate = base + ext;
-      if (existsSync(candidate) && !candidate.endsWith("/")) {
+      // A file, not a directory: "@/lib/api" is the barrel inside it.
+      if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
         return nextResolve(pathToFileURL(candidate).href, context);
       }
     }

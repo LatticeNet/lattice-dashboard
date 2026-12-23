@@ -10,6 +10,7 @@ import { useAuthStore } from "@/stores/auth";
 import { missingRouteScopes } from "@/router/accessModel";
 import AppSidebar from "./components/AppSidebar.vue";
 import AppHeader from "./components/AppHeader.vue";
+import OrderStopBanner from "@/components/security/OrderStopBanner.vue";
 import TrustBanner from "./components/TrustBanner.vue";
 import CommandPalette from "@/components/common/CommandPalette.vue";
 import RouteProgress from "@/components/common/RouteProgress.vue";
@@ -81,6 +82,7 @@ watchEffect(() => {
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <!-- Outside what full screen hides: a warning that can be made to disappear is missing when it matters (TrustBanner). -->
+        <OrderStopBanner />
         <TrustBanner />
         <div :class="viewportPaneBare ? 'hidden' : 'contents'">
           <AppHeader

@@ -220,7 +220,7 @@ export default {
     stepUp: {
       code: "2FA passcode",
       passkey: "Use passkey",
-      rejected: "That passcode was not accepted. Enter the code your authenticator shows now.",
+      rejected: "That code was not accepted. A code works once: if you already used it, wait for the next one and enter that.",
     },
     // A save that did not go through (design 32 R6). The editor keeps the
     // draft in both cases.

@@ -11,6 +11,7 @@
  *
  * Pure functions only, like the sibling model: no i18n, no colours, no HTTP.
  */
+import { withholds, type LevelFields } from "@/lib/nodeLevel";
 import type {
   ApprovalView,
   GuardNodeReality,
@@ -287,7 +288,8 @@ export function describeSshdNow(ports: number[] | undefined, legacyPort = 22): S
 
 export interface RealityEvidence {
   /** unknown (never reported) | fresh | stale, from the server, never derived here. */
-  status: "unknown" | "fresh" | "stale" | string;
+  /** "withheld": the machine does not report its firewall and ports by its own setting, and nothing older is shown for it. */
+  status: "unknown" | "fresh" | "stale" | "withheld" | string;
   /** When the agent collected the snapshot. Absent until it has reported. */
   collectedAt?: string;
   /** When the snapshot stopped counting as fresh, from the server. */
@@ -312,8 +314,10 @@ export function foldReality(
   nodeId: string,
   summaries: ReadonlyMap<string, GuardRealitySummary>,
   details: ReadonlyMap<string, GuardNodeReality>,
+  withheld = false,
 ): RealityEvidence {
   const summary = summaries.get(nodeId);
+  if (withheld || summary?.snapshot_status === "withheld") return { status: "withheld" };
   const detail = details.get(nodeId);
   const out: RealityEvidence = { status: summary?.snapshot_status ?? "unknown" };
   if (summary?.collected_at) out.collectedAt = summary.collected_at;
@@ -553,8 +557,9 @@ export function membersToFile(members: readonly BatchMember[], retryBlocked: boo
  * evidence in the fallback, as it is on the server today. No facts at all is
  * `unknown`, never a guess.
  */
-export type SshPosture = GuardSSHPosture;
-export const SSH_POSTURES: readonly SshPosture[] = ["secured", "password_open", "partial", "unknown"];
+/** "withheld" beside the four: the machine does not report it by its own setting, so nothing is claimed for it. */
+export type SshPosture = GuardSSHPosture | "withheld";
+export const SSH_POSTURES: readonly SshPosture[] = ["secured", "password_open", "partial", "unknown", "withheld"];
 
 export function isSshPosture(value: unknown): value is SshPosture {
   return typeof value === "string" && (SSH_POSTURES as readonly string[]).includes(value);
@@ -593,8 +598,39 @@ export function knockGate(
   return (detail?.foreign_tables ?? []).some((t) => t.trim().toLowerCase() === KNOCK_TABLE);
 }
 
+/** Whether the machine keeps its firewall and ports to itself: by its own list, or by what the server says of its snapshot. */
+export function realityWithheld(node: LevelFields | undefined, summary: Pick<GuardRealitySummary, "snapshot_status"> | undefined): boolean {
+  return withholds(node, "guard_reality") || summary?.snapshot_status === "withheld";
+}
+
+/** What a row says of a machine now. */
+export interface RowPosture {
+  posture: SshPosture;
+  gate: boolean;
+  /** The server's own sentence for the posture, when it gave one. */
+  reason?: string;
+}
+
+/**
+ * The row's primary word and its knock gate together, because withheld comes
+ * before both: a status or a detail from before the machine stopped reporting
+ * them is no reading, whoever still serves it.
+ */
+export function rowPosture(
+  withheld: boolean,
+  status: Pick<SSHGuardNodeStatus, "posture" | "knock_gate"> | undefined,
+  knock: Pick<SSHGuardKnockStateResponse, "gate_present"> | undefined,
+  detail: Pick<GuardNodeReality, "sshd" | "foreign_tables"> | undefined,
+): RowPosture {
+  const posture = withheld ? "withheld" : sshPosture(status, detail);
+  if (posture === "withheld") return { posture, gate: false };
+  const row: RowPosture = { posture, gate: knockGate(status, knock, detail) };
+  if (status?.posture?.reason) row.reason = status.posture.reason;
+  return row;
+}
+
 /** The finding first: the order the table and the posture chips use. */
-export const POSTURE_ORDER: Record<SshPosture, number> = { password_open: 0, partial: 1, unknown: 2, secured: 3 };
+export const POSTURE_ORDER: Record<SshPosture, number> = { password_open: 0, partial: 1, unknown: 2, withheld: 3, secured: 4 };
 
 /**
  * The posture chips, in the table's order with "all" first. This is the
@@ -604,7 +640,7 @@ export const POSTURE_ORDER: Record<SshPosture, number> = { password_open: 0, par
  * still in motion), and the two filters compose.
  */
 export type PostureFilter = "all" | SshPosture;
-export const POSTURE_FILTERS: readonly PostureFilter[] = ["all", "password_open", "partial", "unknown", "secured"];
+export const POSTURE_FILTERS: readonly PostureFilter[] = ["all", "password_open", "partial", "unknown", "withheld", "secured"];
 
 export function isPostureFilter(value: unknown): value is PostureFilter {
   return typeof value === "string" && (POSTURE_FILTERS as readonly string[]).includes(value);
@@ -621,7 +657,7 @@ export function filterByPosture<T extends Pick<NodeGuardState, "nodeId">>(
 
 /** How many rows read each posture, for the proof line. */
 export function postureCounts(postures: Iterable<SshPosture>): Record<SshPosture, number> {
-  const out: Record<SshPosture, number> = { secured: 0, password_open: 0, partial: 0, unknown: 0 };
+  const out: Record<SshPosture, number> = { secured: 0, password_open: 0, partial: 0, unknown: 0, withheld: 0 };
   for (const p of postures) out[p] += 1;
   return out;
 }

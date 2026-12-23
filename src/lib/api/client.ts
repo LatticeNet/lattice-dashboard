@@ -10,67 +10,15 @@
 // ApiError.message is display-ready for toast-style call sites; serverMessage
 // keeps the raw text for views that render request_id separately.
 
-export interface ApiErrorBody {
-  error?: { code?: string; message?: string; request_id?: string; field?: string };
-}
+import { ApiError, type ApiErrorBody } from "./errors";
+import { withSecondFactor, type OrderOrigin } from "./orders";
 
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly serverMessage: string;
-  readonly requestId?: string;
-  /**
-   * The parsed error response, when there was one.
-   *
-   * Some refusals carry the reason as structured data rather than prose: the
-   * SSH Guard pre-check returns the findings that blocked the plan, and those
-   * findings are the operator's next move. Keeping only the message threw that
-   * away and left the screen with nothing to show but "conflict".
-   */
-  readonly body?: unknown;
-  /**
-   * The request field a refused save is about, a path into the request body
-   * ("name", "targets.exclude[1]"); undefined when the refusal names none.
-   * Read from the body, so a fake that passes `{ error: { field } }` as the
-   * body exercises the same path as the server.
-   */
-  readonly field?: string;
+export { ApiError, type ApiErrorBody };
 
-  constructor(status: number, code: string, message: string, requestId?: string, body?: unknown) {
-    super(messageWithRequestId(message, requestId));
-    this.name = "ApiError";
-    this.status = status;
-    this.code = code;
-    this.serverMessage = message;
-    this.requestId = requestId;
-    this.body = body;
-    const field = (body as ApiErrorBody | undefined)?.error?.field;
-    this.field = typeof field === "string" && field.trim() ? field.trim() : undefined;
-  }
-
-  /** True when a save named a version someone else already replaced. */
-  get isVersionConflict(): boolean {
-    return this.code === "version_conflict";
-  }
-
-  /** True for auth failures that should bounce the operator to login. */
-  get isAuth(): boolean {
-    return this.status === 401 || this.code === "unauthorized";
-  }
-
-  /** True when the current principal simply lacks scope for this resource. */
-  get isForbidden(): boolean {
-    return this.status === 403 || this.code === "forbidden" || this.code === "capability_denied";
-  }
-}
-
-function messageWithRequestId(message: string, requestId?: string): string {
-  const trimmed = message.trim();
-  const req = requestId?.trim();
-  if (!req) return trimmed;
-  if (!trimmed) return `request_id: ${req}`;
-  if (trimmed.includes(req)) return trimmed;
-  return `${trimmed} (request_id: ${req})`;
+/** Retry-After in seconds. The server sends whole seconds; a date or anything else counts as not said. */
+function retryAfterSeconds(header: string | null): number | undefined {
+  const seconds = header && /^\s*\d+\s*$/.test(header) ? Number(header) : 0;
+  return seconds > 0 ? seconds : undefined;
 }
 
 let csrfToken = "";
@@ -103,6 +51,23 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface RequestOptions {
   signal?: AbortSignal;
+}
+
+/** Options of a request that changes something. */
+export interface ChangeOptions extends RequestOptions {
+  /**
+   * Sent once whatever the server answers, and its answer handed back as it
+   * is. Every other change is sent a second time after a second factor check
+   * (withSecondFactor), so a new endpoint needs nothing here. For what must
+   * not be repeated: signing in and out, the check itself, a change that
+   * carries a code of its own, keystrokes in their order, and calls whose
+   * page asks in its own words.
+   */
+  once?: boolean;
+  /** What the order belongs to; the page it was given on unless the caller says otherwise. */
+  origin?: OrderOrigin;
+  /** A refusal because orders are stopped keeps the server's words: for the switch itself. */
+  ownRefusal?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -274,7 +239,7 @@ async function performRequest<T>(
       errBody?.error?.message ||
       (typeof data === "string" && data ? data : res.statusText || "Request failed");
     if (res.status === 401) reportUnauthorized(path);
-    throw new ApiError(res.status, code, message, requestId || errBody?.error?.request_id, data);
+    throw new ApiError(res.status, code, message, requestId || errBody?.error?.request_id, data, retryAfterSeconds(res.headers.get("Retry-After")));
   }
 
   return data as T;
@@ -284,7 +249,7 @@ async function request<T>(
   method: Method,
   path: string,
   body?: unknown,
-  opts?: RequestOptions,
+  opts?: ChangeOptions,
 ): Promise<T> {
   if (method === "GET" && body === undefined) {
     if (opts?.signal?.aborted) {
@@ -326,7 +291,8 @@ async function request<T>(
     return createAbortRace<T>(path, entry, opts?.signal);
   }
 
-  const result = await performRequest<T>(method, path, body, opts);
+  const send = (payload: unknown) => performRequest<T>(method, path, payload, opts);
+  const result = await (method === "GET" ? send(body) : withSecondFactor(`${method} ${path}`, body, send, opts));
   if (method !== "GET") {
     getCache.clear();
     getInflight.clear();
@@ -348,22 +314,22 @@ function withQuery(path: string, query?: Record<string, unknown>): string {
 export const http = {
   get: <T>(path: string, query?: Record<string, unknown>, opts?: RequestOptions) =>
     request<T>("GET", withQuery(path, query), undefined, opts),
-  post: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
+  post: <T>(path: string, body?: unknown, opts?: ChangeOptions) =>
     request<T>("POST", path, body, opts),
   // PATCH rather than PUT because the share update endpoint distinguishes "not
   // supplied" from "cleared": it takes pointers, so omitting expires_at leaves
   // the expiry alone while clear_expiry removes it. A PUT would invite callers
   // to send the whole record and silently drop whatever they forgot.
-  patch: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
+  patch: <T>(path: string, body?: unknown, opts?: ChangeOptions) =>
     request<T>("PATCH", path, body, opts),
   // PUT for a record that is always sent whole and versioned: the latency
   // probe configuration names the version it was read at, and the server
   // refuses a save made from a stale one, so nothing is dropped silently.
-  put: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
+  put: <T>(path: string, body?: unknown, opts?: ChangeOptions) =>
     request<T>("PUT", path, body, opts),
   // First DELETE the dashboard has needed. It goes through the same `request`
   // as the others, so it inherits the CSRF header that every unsafe method
   // requires. Which is the reason this belongs here rather than as a one-off
   // fetch at the call site.
-  del: <T>(path: string, opts?: RequestOptions) => request<T>("DELETE", path, undefined, opts),
+  del: <T>(path: string, opts?: ChangeOptions, body?: unknown) => request<T>("DELETE", path, body, opts),
 };

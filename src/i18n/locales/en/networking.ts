@@ -44,6 +44,7 @@ export default {
         passwordOpen: "{n} password open",
         partial: "{n} partial",
         postureUnknown: "{n} posture not reported",
+        postureWithheld: "{n} withheld",
       },
       // The row's primary word. It is what the node's own sshd -T says, never
       // what became of the last arm approval: a key-only node whose arm was
@@ -58,6 +59,8 @@ export default {
         partialTitle: "Password login is off, but either root may still log in with a password (PermitRootLogin yes) or the facts show no key path in, so key-only cannot be claimed.",
         unknown: "not reported",
         unknownTitle: "The node has not reported sshd facts, so the board does not guess at its posture.",
+        withheld: "withheld",
+        withheldTitle: "This machine does not report its sshd and firewall by its own setting, so nothing is claimed about them.",
       },
       actions: {
         armSelected: "Arm selected",
@@ -87,6 +90,7 @@ export default {
           password_open: "Password open",
           partial: "Partial",
           unknown: "Not reported",
+          withheld: "Withheld",
           secured: "Secured",
         },
         // The arm-history chips: what is still in motion, and what became of
@@ -831,6 +835,7 @@ export default {
         ok: "matches reality",
         drift: "drift",
         unknown: "unchecked",
+        withheld: "withheld",
       },
       name: "Name",
       nodeLabel: "Node",

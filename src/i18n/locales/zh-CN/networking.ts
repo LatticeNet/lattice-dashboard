@@ -43,6 +43,7 @@ export default {
         passwordOpen: "{n} 台密码登录开着",
         partial: "{n} 台部分加固",
         postureUnknown: "{n} 台姿态未上报",
+        postureWithheld: "{n} 台不上报",
       },
       posture: {
         secured: "已安全",
@@ -54,6 +55,8 @@ export default {
         partialTitle: "密码登录已关，但 root 仍可能用密码登录（PermitRootLogin yes），或者事实里看不到密钥通路，因此不能断言只认密钥。",
         unknown: "未上报",
         unknownTitle: "节点还没有上报 sshd 事实，看板不会替它猜姿态。",
+        withheld: "不上报",
+        withheldTitle: "这台机器按自己的设置不上报 sshd 和防火墙，所以这里不下任何结论。",
       },
       actions: {
         armSelected: "加固选中",
@@ -80,6 +83,7 @@ export default {
           password_open: "密码登录开着",
           partial: "部分加固",
           unknown: "未上报",
+          withheld: "不上报",
           secured: "已安全",
         },
         filterLabel: "按加固历史筛选舰队",
@@ -796,6 +800,7 @@ export default {
         ok: "与实况一致",
         drift: "有偏差",
         unknown: "未核对",
+        withheld: "不上报",
       },
       name: "名称",
       nodeLabel: "节点",

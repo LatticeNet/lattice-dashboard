@@ -229,6 +229,7 @@ export const UNKNOWN_REASONS = [
   "path_set_paused",
   "check_paused",
   "source_unavailable",
+  "source_withheld",
   "not_probeable",
   "no_data",
   "no_tcp_line",
@@ -313,7 +314,7 @@ export function isChosenUnknown(reason: string | undefined): boolean {
 /**
  * Reasons a check skips a pair (design 32 R2, lattice-sdk PathMeasurement):
  * the method has nothing to dial on the target, the source cannot run it or
- * its host refuses it, a beacon or firewall approval is pending, or the pair
+ * its host refuses it, the source runs no checks by its own setting, a beacon or firewall approval is pending, or the pair
  * is over the packet budget. The latency plan's endpoint notes say the same
  * as not_probeable. Facts about configuration, not the health of a path.
  */
@@ -324,6 +325,7 @@ const SKIPPED: ReadonlySet<PathReason> = new Set([
   "no_public_address",
   "no_inventory",
   "agent_too_old",
+  "source_withheld",
   "icmp_not_permitted",
   "packet_budget",
   "beacon_not_enabled",

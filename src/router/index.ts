@@ -4,8 +4,9 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
-import { setUnauthorizedListener } from "@/lib/api";
+import { leavePage, setUnauthorizedListener } from "@/lib/api";
 import { installSessionExpiry } from "./expiredSession";
+import { installOrderEndings } from "./orderEndings";
 import { installViewMemory } from "./viewMemory";
 import { NAV } from "./nav";
 import { concreteRoutes } from "./routeComponents";
@@ -204,6 +205,9 @@ router.afterEach(() => {
   }
   chunkReloadAttempted = false;
 });
+
+// What waits for the second factor belongs to the page it was given on (router/orderEndings).
+installOrderEndings(router, leavePage, typeof window === "undefined" ? undefined : window);
 
 // An expired session goes to sign-in with the way back (router/expiredSession).
 installSessionExpiry(router, useAuthStore, setUnauthorizedListener);

@@ -1,3 +1,4 @@
+import { beginOrder, isStepUpRequired } from "@/lib/api/orders";
 import { PLUGIN_VIEW_ROUTE_NAME } from "@/router/navigationState";
 
 export interface BridgeInterfaceMethod {
@@ -333,10 +334,6 @@ export interface PluginStepUpRequest {
   signal: AbortSignal;
 }
 
-function isStepUpRequired(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === STEP_UP_REQUIRED;
-}
-
 /** The server's code and status on a failed call, read from an API error without importing it. */
 function apiErrorDetail(error: unknown): { apiCode?: string; httpStatus?: number } {
   if (typeof error !== "object" || error === null) return {};
@@ -348,10 +345,43 @@ function apiErrorDetail(error: unknown): { apiCode?: string; httpStatus?: number
 }
 
 class StepUpCancelled extends Error {
-  constructor() {
-    super("Step-up was cancelled in the console, so nothing was revealed.");
+  constructor(message: string) {
+    super(message);
     this.name = "StepUpCancelled";
   }
+}
+
+/**
+ * Where the dialog's words for a plugin's call are. Revealing a secret was the
+ * only thing the server asked for, and one that asks before orders too gets
+ * here with calls that show nothing. A call is announced as an order only when
+ * its contract says that it changes or plans something; a reveal says so too,
+ * because it is recorded, and is known by its name.
+ */
+export function pluginStepUpWords(interfaces: readonly BridgeInterfaceContract[], service: string, method: string, boundsOrders: boolean): "pluginViews.stepUp" | "orders.plugin" {
+  const contract = interfaces.filter((entry) => entry.service === service).flatMap((entry) => entry.methods).find((entry) => typeof entry !== "string" && entry.name === method);
+  const changes = typeof contract === "object" && ["write", "plan"].includes(contract.effect);
+  return boundsOrders && changes && !/reveal/i.test(method) ? "orders.plugin" : "pluginViews.stepUp";
+}
+
+/**
+ * Prompts for plugin calls, one after the other. Each call keeps its own
+ * dialog, because every reveal is its own decision, so a second one waits
+ * instead of joining the first. What ends orders ends all of them: after a
+ * cancel the next one in line does not open.
+ */
+export function promptsInTurn(prompt: (request: PluginStepUpRequest) => Promise<string>): (request: PluginStepUpRequest) => Promise<string> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (request) => {
+    const order = beginOrder();
+    const mine = last.then(() => {
+      order.check();
+      if (request.signal.aborted) throw new Error("the plugin no longer waits");
+      return prompt(request);
+    });
+    last = mine.catch(() => undefined);
+    return mine;
+  };
 }
 
 export interface BridgeMessageEvent {
@@ -401,6 +431,8 @@ interface PluginBridgeOptions {
    * the server's answer as before. See STEP_UP_REQUIRED.
    */
   stepUp?: (request: PluginStepUpRequest) => Promise<string>;
+  /** The sentence a plugin gets for a call that ended at the prompt, in the console's language. */
+  stepUpCancelled?: () => string;
   maxPayloadBytes?: number;
   maxResultBytes?: number;
   maxClipboardBytes?: number;
@@ -695,20 +727,24 @@ export class PluginBridgeSession {
     };
     this.pending.set(id, pending);
     const payload = message.payload ?? null;
+    const cancelled = () => new StepUpCancelled(this.options.stepUpCancelled?.() ?? "Nothing was sent.");
     const callWithStepUp = async (): Promise<unknown> => {
+      const order = beginOrder();
       try {
         return await this.options.call(service, method, payload, controller.signal);
       } catch (error) {
         if (!isStepUpRequired(error) || !this.options.stepUp || !isPlainObject(payload)) throw error;
+        // Cancelled, or left, while the first answer was on its way: no prompt for it.
+        if (order.over()) throw cancelled();
         // The prompt waits for a person, so the call's clock stops while it is open.
         clearTimeout(pending.timer);
         let grant: string;
         try {
           grant = await this.options.stepUp({ service, method, signal: controller.signal });
         } catch {
-          throw new StepUpCancelled();
+          throw cancelled();
         }
-        if (controller.signal.aborted || !grant) throw new StepUpCancelled();
+        if (controller.signal.aborted || order.over() || !grant) throw cancelled();
         pending.timer = setTimeout(onTimeout, timeoutMs);
         return this.options.call(service, method, { ...payload, step_up_grant: grant }, controller.signal);
       }

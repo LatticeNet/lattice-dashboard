@@ -37,15 +37,19 @@ import { Ban, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardLis
 import {
   api,
   APPROVAL_STALE_AGENT_UPDATE_POLICY_CHANGED,
+  beginOrder,
+  pageOrderOrigin,
   isActionablePendingApproval,
   isAgentUpdateNoopError,
   isApprovalStaleError,
+  isOrderNotSent,
   isStaleAgentUpdateApprovalView,
   unwrap,
   type ApprovalCounts,
   type ApprovalView,
   type Node,
 } from "@/lib/api";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { bindLayer } from "@/composables/useLayer";
 import { provideNodeDirectory } from "@/composables/useNodeDirectory";
@@ -88,6 +92,7 @@ import {
   groupApprovalsIntoEvents,
   isApprovalMoving,
   isApprovalStuck,
+  notSentReason,
   partitionBatchResults,
   runWithConcurrency,
   type AgentUpdateStaleField,
@@ -733,11 +738,28 @@ function reviewNext(): void {
   focusSheetTitle();
 }
 
+/** Why an approval cannot be sent on to its machine now: Approve is off and says so. Rejecting is no order. */
+const orderBlock = useOrderBlock();
+function applyBlocked(approval: ApprovalView | null | undefined): string {
+  if (!approval) return "";
+  return orderBlock.reason(orderBlock.target(approval.node_id, nodes.value));
+}
+/** The first reason among a group's plans: the batch would fail on that one. */
+const groupBlocked = (items: readonly ApprovalView[]): string => items.map(applyBlocked).find(Boolean) ?? "";
+
 async function approve(approval: ApprovalView, queueApply: boolean): Promise<void> {
+  const blocked = queueApply ? applyBlocked(approval) : "";
+  if (blocked) {
+    toast.error(blocked);
+    return;
+  }
   pending.value = approval.id;
   decisionError.value = null;
+  const order = beginOrder(pageOrderOrigin(auth.principal));
   try {
-    await api.approvals.approve(approval.id, queueApply, await decisionDigest(approval));
+    const digest = await decisionDigest(approval);
+    order.check();
+    await api.approvals.approve(approval.id, queueApply, digest);
     decidedOpenId = approval.id;
     rememberSheetDecision(approval);
     toast.success(
@@ -886,6 +908,11 @@ const forceReplanOpen = computed({
 
 async function replan(approval: ApprovalView, force = false): Promise<void> {
   if (!canReplan(approval)) return;
+  const refused = orderBlock.reason(orderBlock.target(approval.node_id, nodes.value), "plan");
+  if (refused) {
+    toast.error(refused);
+    return;
+  }
   replanning.value = approval.id;
   try {
     const fresh = await api.agentUpdates.plan(approval.node_id, force || undefined);
@@ -1003,6 +1030,10 @@ function askRejectGroup(group: ApprovalEventGroup<ApprovalView>): void {
 async function askApproveGroup(group: ApprovalEventGroup<ApprovalView>): Promise<void> {
   const targets = group.items.filter((item) => item.status === "pending");
   if (!targets.length || batches.value[group.key]?.running) return;
+  if (groupBlocked(targets)) {
+    toast.error(groupBlocked(targets));
+    return;
+  }
   rememberOpener(group.key);
   let digests: Map<string, string>;
   try {
@@ -1041,19 +1072,32 @@ async function performBatch(
   targets: ApprovalView[],
   digests?: Map<string, string>,
 ): Promise<void> {
+  // Asked again at the confirmation: a switch may have gone on while the preview was read.
+  const blocked = mode === "approve-queue" ? groupBlocked(targets) : "";
+  if (blocked) {
+    toast.error(blocked);
+    return;
+  }
   batches.value = { ...batches.value, [group.key]: { running: true, done: 0, total: targets.length, failed: 0, error: "" } };
+  // One order for the whole batch: leaving the page or pressing cancel ends what is left of it.
+  const order = beginOrder(pageOrderOrigin(auth.principal));
   const results = await runWithConcurrency(
     targets,
     4,
     async (item) => {
-      if (mode === "approve-queue") await api.approvals.approve(item.id, true, digests?.get(item.id) ?? (await decisionDigest(item)));
-      else await api.approvals.reject(item.id);
+      if (mode === "approve-queue") {
+        const digest = digests?.get(item.id) ?? (await decisionDigest(item));
+        order.check();
+        await api.approvals.approve(item.id, true, digest);
+      } else await api.approvals.reject(item.id);
     },
     (done, total) => {
       const state = batches.value[group.key];
       if (state) batches.value = { ...batches.value, [group.key]: { ...state, done, total } };
     },
+    isOrderNotSent,
   );
+  const notSent = notSentReason(results);
   const { succeeded, failed } = partitionBatchResults(targets, results);
   const hidden = new Set(concealed.value);
   for (const item of succeeded) hidden.add(item.id);
@@ -1061,6 +1105,10 @@ async function performBatch(
   const next = { ...batches.value };
   if (failed.length === 0) {
     toast.success(t(`operations.approvals.events.${mode === "approve-queue" ? "toastBatchApproveDone" : "toastBatchRejectDone"}`, { count: succeeded.length }, succeeded.length));
+    delete next[group.key];
+  } else if (notSent && !succeeded.length) {
+    // The operator closed the second factor dialog: a decision, not a failure.
+    toast.info(notSent);
     delete next[group.key];
   } else {
     toast.warning(
@@ -1432,6 +1480,7 @@ function refreshAll(): void {
                   </p>
                   <p class="mt-0.5 break-words">{{ batches[group.key]?.error }}</p>
                 </div>
+                <p v-if="canDecide(group.items[0]) && groupBlocked(group.items)" class="text-xs text-warning-text" data-testid="approvals-card-stopped">{{ groupBlocked(group.items) }}</p>
                 <p v-if="!canDecide(group.items[0])" class="text-xs text-muted-foreground" data-testid="approvals-card-readonly">
                   {{ extraScope(group.items[0]!)
                     ? $t('operations.approvals.events.readOnlyScope', { scope: extraScope(group.items[0]!) }, group.items.length)
@@ -1455,7 +1504,7 @@ function refreshAll(): void {
                       type="button"
                       size="sm"
                       data-card-primary
-                      :disabled="!canDecide(group.items[0]) || !!batches[group.key]?.running"
+                      :disabled="!canDecide(group.items[0]) || !!batches[group.key]?.running || !!groupBlocked(group.items)"
                       @click="askApproveGroup(group)"
                     >
                       <Play class="size-4" aria-hidden="true" />
@@ -1758,7 +1807,8 @@ function refreshAll(): void {
            instead of sitting first with equal weight, and is not offered for
            line-user and managed-line plans, which the server refuses it for. -->
       <template v-if="openRecord && openRecord.status === 'pending' && !isStale(openRecord)" #actions>
-        <Button type="button" size="sm" :disabled="!canDecide(openRecord) || pending === openRecord.id" @click="approve(openRecord, true)">
+        <p v-if="canDecide(openRecord) && applyBlocked(openRecord)" class="w-full text-xs text-warning-text" data-testid="approvals-sheet-stopped">{{ applyBlocked(openRecord) }}</p>
+        <Button type="button" size="sm" :disabled="!canDecide(openRecord) || pending === openRecord.id || !!applyBlocked(openRecord)" @click="approve(openRecord, true)">
           <RefreshCw v-if="pending === openRecord.id" class="size-4 animate-spin" aria-hidden="true" />
           <Play v-else class="size-4" aria-hidden="true" />
           {{ appliesOnApproval(openRecord) ? $t('operations.approvals.approveAndApply') : $t('operations.approvals.approveAndQueue') }}

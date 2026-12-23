@@ -46,6 +46,11 @@ export function tableAttention(table: NodeNetworkTable): "replan" | "orphan" | "
   return undefined;
 }
 
+/** For a machine that does not report its firewall: what it last sent proves nothing now, so no table is in sync or drifted. */
+export function withoutReality(view: NodeNetworkView): NodeNetworkView {
+  return { ...view, tables: view.tables.map((table) => (table.drift_state ? { ...table, drift_state: "withheld" } : table)) };
+}
+
 /** Both columns read and hold the same ruleset. */
 export function tableInSync(table: NodeNetworkTable): boolean {
   const now = table.compile_now;

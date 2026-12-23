@@ -34,6 +34,7 @@ import { AlertTriangle, Network } from "lucide-vue-next";
 
 import type { Node, NodeNetworkPolicy, NodeNetworkSecurityGroup } from "@/lib/api";
 import { usePluginContributions } from "@/composables/usePluginContributions";
+import { withholds } from "@/lib/nodeLevel";
 import { proofReason } from "@/components/common/proofModel";
 
 import GroupChip from "@/components/networking/GroupChip.vue";
@@ -45,10 +46,11 @@ import { attentionTables, guardAttention, tableAttention } from "./nodeNetworkMo
 import { useNodeNetwork, useNodeNetworkText } from "./useNodeNetwork";
 
 const props = defineProps<{ node: Node }>();
+const realityWithheld = computed(() => withholds(props.node, "guard_reality"));
 
 const { t } = useI18n();
 const plugins = usePluginContributions();
-const { query, view, missing } = useNodeNetwork(() => props.node.id);
+const { query, view, missing } = useNodeNetwork(() => props.node.id, () => realityWithheld.value);
 const text = useNodeNetworkText();
 
 const rulesOpen = ref(false);
@@ -135,6 +137,7 @@ const attention = computed(() => {
       <CardDescription>{{ $t('fleet.nodeNetwork.description') }}</CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
+      <p v-if="realityWithheld" class="max-w-prose text-sm text-muted-foreground" data-withheld>{{ $t('orders.withheld.firewall') }}</p>
       <p v-if="query.error.value && !view" class="text-sm text-muted-foreground">{{ $t('fleet.nodeNetwork.notRead', { reason: proofReason(query.error.value) }) }}</p>
       <p v-else-if="!view" class="text-sm text-muted-foreground">{{ $t('fleet.nodeNetwork.reading') }}</p>
       <dl v-else class="grid grid-cols-1 gap-x-4 gap-y-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)]">

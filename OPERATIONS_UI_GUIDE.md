@@ -24,6 +24,92 @@ The Overview KPI cards are drill-through summaries, not miniature reports.
 - Counts are derived from the normal node list API and inherit the caller's
   scopes and server allowlist.
 
+## Orders
+
+An order is a request that makes a machine run something or hands out standing
+access: a task, a terminal, an approval that queues its apply, an enrollment or
+machine token, an address script, a user, a console token.
+
+### Second factor
+
+When the server answers an order `step_up_required`, one dialog asks for the
+passkey or a code and the same request goes out again, once. Only one other
+answer is followed by a second request: a body the server could not read because
+it carried the remembered check, which a server rolled back meanwhile does not
+know; it goes out once without. The shared client (`src/lib/api/client.ts`)
+does this for every request that changes something, so a new endpoint needs
+nothing in the console. The exceptions are marked `once` in
+`src/lib/api/index.ts`: signing in and out, the check itself, turning the
+authenticator off (its code works once), terminal keystrokes and size, and the two calls whose page asks in its own words (plugin calls and
+the sign-in provider). The answer to the dialog covers further
+orders until `order_expires_at`, in the memory of this tab only. Closing the
+dialog leaves the form as it was and says that nothing was sent.
+
+An order goes out only while the same person is signed in and nobody pressed
+cancel, and one given on a page only while that page is there. Cancel and signing
+out end every order that waits, and an answer that arrives later is thrown away.
+Leaving the page and the browser's back button end the orders of that page, and a
+batch stops where it is. What is given outside every page belongs to the session
+(`origin: "session"`) and goes on: the batch the command palette starts, and
+turning the switch on. On a server that does not ask before orders, a batch of
+the Approvals page goes on as well. Pages do not
+handle any of this: `src/lib/api/orders.ts` does, and a plugin page gets it from
+the host without seeing the answer.
+
+An account without a second factor is not asked. The Security page says so and
+leads to enrolling one. An older server asks for a few things all the same; the
+console then says what is missing and leads there.
+
+### Stop all orders
+
+The switch is on the Security page and in the command palette; each machine has
+one of its own under Settings on its page. Turning it on is one confirmation
+with an optional reason. Turning it off asks for the second factor. Machines,
+their services, their reports and sign-in go on. While the switch for all
+machines is on, every page shows a banner, and a button that would send an order
+is off and says why. A switch set on the server itself can only be lifted there.
+
+When the server counts the tasks that wait (`waiting_tasks`), turning a switch
+off first asks what becomes of them: cancel them, which is chosen, or let them
+run. With none waiting there is no question; when the number is not known the
+question says so and stays. The result says how many were cancelled or run, and
+whose tasks go on waiting behind a switch of their own. Such a server also
+refuses resolvers, static addresses, checks and beacon settings while a switch
+is on; those controls are off with the same reason as an order (the `setting`
+need in `src/lib/orderTarget.ts`).
+
+The page says on, off or not known. Off needs a read that succeeded in the last
+75 seconds; without one the state is not known, a retry is offered, and stopping
+stays possible. Turning the switch on is judged by the state read afterwards, not
+by the answer alone, and one that did not work stays on every page until it is
+retried or closed. Turning it off is judged the same way after an error: still
+on, off all the same, or not known.
+
+`src/lib/orderTarget.ts` decides whether an order can go to a machine: the switch
+for all, the switch of the machine, orders stopped on the machine, and its level.
+Every button, menu, confirmation and handler asks it through `useOrderBlock`.
+
+### Console tokens
+
+A new token ends after 7, 30 (the default) or 90 days; only the automation tier
+may have no end date. It can be limited to networks. The list shows the end, the
+networks and where a token was last used. Changing a password or a user's rights
+offers to revoke that account's tokens in the same step. That is chosen by
+default for a password and for rights that only go; when some go and others come,
+it is offered and not chosen.
+
+### What a machine sets for itself
+
+A machine can take no orders (`Observe only`) or report only that it is online
+(`Private`). The console shows this and cannot change it. An item the machine
+does not report reads `Withheld`: neutral, in no count of healthy or broken
+machines, and never replaced by an older reading. Buttons for orders the machine
+would refuse are off with the reason. When it withholds more than was accepted,
+its page lists the items with one action that accepts exactly that list.
+
+A server that has none of this sends none of its fields, and the console then
+shows none of it.
+
 ## Nodes page
 
 The Nodes page is the main fleet workbench. It is optimized for scan-many

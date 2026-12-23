@@ -337,9 +337,10 @@ function nameOf(id: string): string {
 function servicesLabel(ids: readonly string[]): string {
   const held = props.showServices && props.facts?.services ? servicesOf(ids, props.facts.services) : undefined;
   if (!held) return "";
-  const parts = held.total || held.complete ? [t("fleet.map.card.pileServices", { n: held.total }, held.total)] : [];
+  const parts = held.machines && (held.total || held.complete) ? [t("fleet.map.card.pileServices", { n: held.total }, held.total)] : [];
   if (held.failed) parts.push(t("fleet.map.card.failed", { n: held.failed }));
   if (!held.complete) parts.push(t("fleet.services.coverage.reporting", { reporting: held.reporting, machines: held.machines }));
+  if (held.withheld) parts.push(t("orders.withheld.servicesFleet", { n: held.withheld }, held.withheld));
   return `, ${parts.join(", ")}`;
 }
 

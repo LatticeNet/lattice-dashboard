@@ -31,6 +31,8 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RefreshCw, Save, Search } from "lucide-vue-next";
 
+import { useOrderBlock } from "@/composables/useOrderBlock";
+import { lostRace } from "@/lib/saveRefusal";
 import { api, type LatencyProbeNode, type LatencyProbePlan, type Node } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -227,8 +229,12 @@ function resumePair(source: string, target: string): void {
   draft.value = setPairEnabled(draft.value, source, target, true);
 }
 
+/** The machines get their checks as settings, and none go out while orders are stopped for all of them. One machine's own switch is the server's to name. */
+const held = useOrderBlock();
+const heldBack = computed(() => held.reason(undefined, "setting"));
+
 async function save(): Promise<void> {
-  if (problems.value.length || !dirty.value) return;
+  if (heldBack.value || problems.value.length || !dirty.value) return;
   pending.value = true;
   try {
     const next = await api.monitors.latency.save(draftToConfig(draft.value));
@@ -236,8 +242,7 @@ async function save(): Promise<void> {
     emit("saved", next);
     emit("close");
   } catch (error) {
-    const status = (error as { status?: number }).status;
-    if (status === 409) {
+    if (lostRace(error)) {
       toast.error(t("fleet.monitoring.latency.toast.conflict"));
       emit("reload");
       emit("close");
@@ -485,8 +490,9 @@ const STEP = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
         <template v-else-if="unknownPaths">{{ $t('fleet.monitoring.pathSet.countsUnknown', { sources: draft.sources.length, targets: targetCount, paths: pathCount, unknown: unknownPaths }) }}</template>
         <template v-else>{{ $t('fleet.monitoring.pathSet.counts', { sources: draft.sources.length, targets: targetCount, paths: pathCount }) }}</template>
       </p>
+      <p v-if="heldBack" id="path-set-held" class="me-auto basis-full text-xs text-warning-text sm:basis-auto" role="status">{{ heldBack }}</p>
       <Button variant="outline" size="sm" type="button" @click="requestClose">{{ $t('common.actions.cancel') }}</Button>
-      <Button type="submit" form="path-set" size="sm" :disabled="pending || !dirty || problems.length > 0" data-testid="latency-config-save">
+      <Button type="submit" form="path-set" size="sm" :disabled="pending || !dirty || problems.length > 0 || !!heldBack" :aria-describedby="heldBack ? 'path-set-held' : undefined" data-testid="latency-config-save">
         <RefreshCw v-if="pending" class="size-4 animate-spin" aria-hidden="true" />
         <Save v-else class="size-4" aria-hidden="true" />
         {{ $t('fleet.monitoring.latency.config.save') }}

@@ -407,8 +407,8 @@ test("no posture maps to the destructive badge; secured is calm, password open a
   assert.equal(postureTone("password_open"), "warning");
   assert.equal(postureTone("partial"), "warning");
   assert.equal(postureTone("unknown"), "muted");
-  assert.deepEqual(postureCounts(["secured", "secured", "password_open", "partial", "unknown"]), { secured: 2, password_open: 1, partial: 1, unknown: 1 });
-  assert.deepEqual(postureCounts([]), { secured: 0, password_open: 0, partial: 0, unknown: 0 });
+  assert.deepEqual(postureCounts(["secured", "secured", "password_open", "partial", "unknown"]), { secured: 2, password_open: 1, partial: 1, unknown: 1, withheld: 0 });
+  assert.deepEqual(postureCounts([]), { secured: 0, password_open: 0, partial: 0, unknown: 0, withheld: 0 });
 });
 
 test("the knock gate is the status row's answer, then the knock state's, then the snapshot's own table list", () => {
