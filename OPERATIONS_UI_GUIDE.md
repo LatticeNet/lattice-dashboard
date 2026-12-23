@@ -514,28 +514,35 @@ language, which takes both.
   phone the state stands under the name.
 - A dialog keeps the values it opened with and sends their hash. When something
   else runs by then, the server signs nothing (409), and the dialog shows the
-  new values. Signing several answers for each one: what worked stays, and every
+  new values. When someone else signed, retired or removed the signature
+  meanwhile, it says that instead. Signing several answers for each one: what worked stays, and every
   service that was not signed is named with the reason.
 - What gets signed can be read before it is signed: every value, and each port
   with its exact address. In a list of several the short line counts the port
-  entries it leaves out, and a button shows them all. The differences are the
-  server's own. The console never says that the rest is as it was signed, because
-  the server skips what it cannot compare, such as the ports of a stopped
-  service.
+  entries it leaves out, and a button shows them all. The values are the
+  server's proposal, never put together by the console. Those of a stopped
+  service that nobody can see now read `kept from the last signature, not visible
+  now`, and a port that only one report had reads `seen once, not signed`.
+- A signed service shows what was signed, also when it is missing.
+- A service that cannot be signed says why, in the menu and while selecting, and
+  cannot be selected. The server gives the reason as a code, and each code has one
+  sentence, which the row, the dialogs and the baseline share.
 - Missing means that a complete, current list of the machine no longer has the
   service. The server does not send when it was last seen, so the row says when
   it was signed and how old that list is.
-- Not known is never a change, and never a match either. The row says why: the
-  machine is silent, its list was cut, or the unit is one that something else
-  starts. Home says that no change was found and leads to these rows, because the
-  totals do not count them.
+- Not known is never a change, and never a match either. The row says why. Home
+  says that nothing changed only when every signed service could be compared;
+  otherwise it says how many could not, and leads to them.
+- On a machine that withholds its services, the signed ones read `Withheld`:
+  neither missing nor changed, and in no count of states. It cannot get a
+  baseline; one it has can be removed.
 - Retiring says that a service should not run any more. It stops nothing: until
   the operator does, the service shows as back again.
 - A baseline signs everything a machine runs apart from its system parts. From
   then on a port beyond the machine that nobody signed opens an incident. The
   dialog names every service that listens beyond the machine, because that is
-  what the baseline compares with, and names apart the ones whose port list the
-  machine cut short. It is set on the node page, in a row's menu, or in the
+  what the baseline compares with. It names what is left out with the reason, and
+  the retired services it signs again. It is set on the node page, in a row's menu, or in the
   header of a machine when the list is grouped by machine. A baseline can be
   removed also while its machine is silent.
 - The tab, the first chip and the share of signed services count the same rows:
@@ -549,8 +556,11 @@ A server from before signing sends none of this. The console sees that by the
 shape of its report and shows the list, the query and the Home card as they were,
 without a control or a word about signatures.
 
-Nothing here changes a machine. The old workload records are read-only under
-Workloads, where each says whether it was taken over or why not yet.
+Nothing here changes a machine. The old workload records sign nothing by
+themselves. While an operator has not decided on some, a short list above the
+services asks for it: it opens the dialog for several with exactly the ones that
+can be signed, and names the others with the reason. Under Workloads the records
+are read-only, and each says whether its service is signed.
 
 `Possible leftovers` under All services lists certificates that expired, exited
 containers and processes outside any service. It is a hint. Lattice cannot see
