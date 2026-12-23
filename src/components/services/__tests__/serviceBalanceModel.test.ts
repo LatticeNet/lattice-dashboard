@@ -322,16 +322,18 @@ test("a baseline says how many it signs, what it accepts, and names what is open
   assert.equal(plan.resting, 1);
   // A port that only the latest report has gets no signature, so the baseline does not list it as looked at.
   const once = { ...quiet, ports: ["tcp/0.0.0.0:90"], proposed: { supervisor: "compose", listen: [], seen_once: ["tcp/0.0.0.0:90"] } };
-  assert.deepEqual(baselinePlan({ services: [once], baselines: [base] }, "n1")!.open, []);
+  const apart = baselinePlan({ services: [once], baselines: [base] }, "n1")!;
+  assert.deepEqual([apart.open, apart.unconfirmed.map((entry) => [entry.row.id, entry.why, entry.listen[0]!.ports])], [[], [["quiet", "seenOnce", ["90"]]]]);
   assert.equal(baselinePlan({ services: [], baselines: [] }, "n1"), undefined);
 });
 
-test("what the baseline leaves out is not listed as looked at, and a job that listens is", () => {
+test("what the baseline leaves out is not listed as looked at, and the ports of a job are not called covered", () => {
   const cut = { ...web, signable: false, signable_reason: "listen_cut", observed_hash: undefined, proposed: undefined };
   const job = svc({ id: "job", title: "job", health: "running", signable_reason: "packaged_job", ports: ["tcp/0.0.0.0:99"] });
   const plan = baselinePlan({ services: [cut, db, quiet, job], baselines: [{ ...base, services: 2, left_out: [{ id: "web", reason: "listen_cut" }] }] }, "n1")!;
   assert.deepEqual(ids(plan.covered), ["db", "quiet"]);
-  assert.deepEqual(plan.open.map((entry) => entry.row.id), ["job", "db"]);
+  assert.deepEqual(plan.open.map((entry) => entry.row.id), ["db"]);
+  assert.deepEqual(plan.unconfirmed.map((entry) => [entry.row.id, entry.why]), [["job", "unknown"]]);
   assert.equal(plan.rows.get("web"), cut, "its name is found by the id the server lists");
   const signed = { ...stopped, id: "signed", declaration: declared };
   const rests = baselinePlan({ services: [stopped, signed], baselines: [{ ...base, left_out: [{ id: "stopped", reason: "not_running" }] }] }, "n1")!;
@@ -406,6 +408,7 @@ test("every key built from a value has words in both languages, and the server's
       ...["sign", "accept", "signAgain", "retire", "view"].map((key) => `dialog.${key}`),
       ...["sign", "accept", "signAgain", "retire"].flatMap((key) => [`dialog.confirm.${key}`, `done.${key}`]),
       ...["signed", "gone", "reason"].map((key) => `blocked.${key}`),
+      ...["seenOnce", "unknown"].map((key) => `baseline.why.${key}`),
       ...["drifted", "gone", "returned", "unexpected"].map((key) => `home.${key}`),
       ...["needs_signature", "not_running", "no_match", "system_part"].map((key) => `records.pending.${key}`),
       ...REFUSALS.map((key) => `refused.${key}`),

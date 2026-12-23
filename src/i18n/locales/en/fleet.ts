@@ -453,6 +453,11 @@ export default {
           resting: "{n} service does not run now and stays as it is. | {n} services do not run now and stay as they are.",
           open: "Open to other machines ({n})",
           openNote: "The baseline later compares with this list. A firewall in front may still block a port.",
+          unconfirmed: "Also open now ({n})",
+          why: {
+            seenOnce: "seen once, not part of the baseline",
+            unknown: "the server does not say whether this becomes part of the baseline",
+          },
           openNone: "Nothing there listens beyond the machine itself.",
           leftOut: "{n} service is left out, so its ports are not part of the baseline: | {n} services are left out, so their ports are not part of the baseline:",
           showAll: "Show everything that gets signed",

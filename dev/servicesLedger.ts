@@ -29,7 +29,8 @@
  * The answers to a baseline, `?baseline=`: `conflict` (409 once, with a new
  * port on the machine), `fail` (502), `none` (no machine has one). A machine
  * whose lists are old, cut or withheld cannot get one: node_012, node_034 and
- * node_031. On node_032 two services are left out, on node_009 one that does
+ * node_031. On node_003 a job and a
+ * port seen once are open and not covered. On node_032 two services are left out, on node_009 one that does
  * not run, on node_020 it brings back a retired one, and node_012 has one from before it went silent.
  */
 import { differencesOf } from "@/components/services/serviceBalanceModel";
@@ -74,7 +75,8 @@ const up = (row: FleetService) => row.health === "running" && row.active !== "ac
 const SEEN_ONCE = new Set(["tcp/0.0.0.0:18090", "tcp/0.0.0.0:18091", "udp/0.0.0.0:47123"]);
 /** Which ports it has cannot be told yet: here, because it started a moment ago. */
 const isStarting = (row: FleetService) => row.name === "gitea-runner.service";
-const isJob = (row: FleetService) => row.name === "certbot-renew.service";
+const JOBS = new Set(["certbot-renew.service", "mirror-sync.service"]);
+const isJob = (row: FleetService) => JOBS.has(row.name);
 const inContainers = (row: FleetService) => row.supervisor === "compose" || row.supervisor === "container";
 const observed = ({ supervisor, origin, enabled, exe, image, ports }: FleetService): ServiceSnapshot => ({ supervisor, origin, enabled, exe, image, listen: ports });
 

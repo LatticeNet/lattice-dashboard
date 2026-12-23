@@ -456,6 +456,12 @@ export interface OpenService {
   listen: ListenLine[];
 }
 
+/** Open now, and nothing that the baseline can be said to cover. */
+export interface UnconfirmedService extends OpenService {
+  /** "seenOnce": only the latest report has it, so it is not stored. "unknown": the server does not say, as for a packaged job. */
+  why: "seenOnce" | "unknown";
+}
+
 export interface BaselinePlan {
   baseline: ServiceBaseline;
   /** Every row of the machine by its id, for the names of what the server lists. */
@@ -465,8 +471,10 @@ export interface BaselinePlan {
   byRuns: { supervisor: string; count: number }[];
   /** Signed already and running differently: the baseline accepts these changes. */
   accepts: FleetService[];
-  /** Listening beyond this machine, parts of the system too. Never one that is left out. */
+  /** What the baseline stores of ports beyond this machine, parts of the system too. Never one that is left out. */
   open: OpenService[];
+  /** The other listeners beyond this machine, of services that are not left out. */
+  unconfirmed: UnconfirmedService[];
   /** Services that do not run now and stay as they were signed. One that was never signed is left out by name. */
   resting: number;
 }
@@ -476,9 +484,9 @@ function isUp(service: FleetService): boolean {
   return service.health === "running" && service.active !== "activating";
 }
 
-/** The ports a baseline goes by: those that get signed, never ones kept from the last signature, or, for a job, those it reports. */
-const portsInUse = (row: FleetService): readonly string[] => (row.proposed?.carried_over?.includes("listen") ? row.ports : (row.proposed?.listen ?? row.ports));
-const beyondMachine = (row: FleetService): ListenLine[] => listenLines(portsInUse(row)).filter((line) => line.reach !== "local");
+/** The ports a baseline stores for the row. Undefined when the server does not say: it proposes nothing for a job, and ports kept from the last signature are not what is open. */
+const storedPorts = (row: FleetService): readonly string[] | undefined => (row.proposed?.carried_over?.includes("listen") ? undefined : (row.proposed?.listen ?? undefined));
+const beyondMachine = (ports: readonly string[]): ListenLine[] => listenLines(ports).filter((line) => line.reach !== "local");
 
 /** What the server takes into a baseline without signing it: where the system parts and the packaged jobs listen. A part that starts at boot and does not run is no news yet. */
 const isWatchedOnly = (row: FleetService): boolean => (row.system && !!row.signable && (isUp(row) || row.enabled !== "enabled")) || row.signable_reason === "packaged_job";
@@ -494,16 +502,19 @@ export function baselinePlan(report: Pick<ServiceReport, "services" | "baselines
   const counts = new Map<string, number>();
   for (const row of covered) counts.set(row.supervisor, (counts.get(row.supervisor) ?? 0) + 1);
   const reach = (entry: OpenService) => REACH_ORDER.indexOf(entry.listen[0]?.reach ?? "any");
+  const listening = <T extends OpenService>(entries: T[]): T[] =>
+    entries
+      .filter((entry) => entry.listen.length > 0)
+      .sort((a, b) => Number(a.row.system) - Number(b.row.system) || reach(a) - reach(b) || serviceIdentity(a.row).name.localeCompare(serviceIdentity(b.row).name));
+  const taken = [...covered, ...own.filter(isWatchedOnly)];
   return {
     baseline,
     rows: new Map(own.map((row) => [row.id, row])),
     covered,
     byRuns: [...counts].map(([supervisor, count]) => ({ supervisor, count })).sort((a, b) => b.count - a.count),
     accepts: covered.filter(acceptsChange),
-    open: [...covered, ...own.filter(isWatchedOnly)]
-      .map((row): OpenService => ({ row, listen: beyondMachine(row) }))
-      .filter((entry) => entry.listen.length > 0)
-      .sort((a, b) => Number(a.row.system) - Number(b.row.system) || reach(a) - reach(b) || serviceIdentity(a.row).name.localeCompare(serviceIdentity(b.row).name)),
+    open: listening(taken.map((row) => ({ row, listen: beyondMachine(storedPorts(row) ?? []) }))),
+    unconfirmed: listening(taken.map((row) => ({ row, listen: beyondMachine(portsMinus(row.ports, storedPorts(row) ?? [])), why: storedPorts(row) ? ("seenOnce" as const) : ("unknown" as const) }))),
     resting: own.filter((row) => !row.system && row.signable && !isUp(row) && !leftOut.has(row.id)).length,
   };
 }
@@ -516,7 +527,10 @@ function treatment(plan: BaselinePlan): Map<string, string> {
     const reason = leftOut.get(id);
     if (reason) out.set(id, `out ${reason}`);
     else if (isCovered(row)) out.set(id, `sign ${row.observed_hash}`);
-    else if (isWatchedOnly(row) && beyondMachine(row).length) out.set(id, `watch ${portsInUse(row).join()}`);
+    else if (isWatchedOnly(row)) {
+      const ports = storedPorts(row) ?? row.ports;
+      if (beyondMachine(ports).length) out.set(id, `watch ${ports.join()}`);
+    }
   }
   return out;
 }

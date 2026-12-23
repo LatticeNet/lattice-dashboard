@@ -6,7 +6,9 @@
  * The dialog reads the machine for itself, with its system parts, because the
  * hash it sends has to name exactly what it lists. What counts later is what
  * listens beyond the machine, so that is named service by service; the rest is
- * a count that opens to every value. What the server leaves out, because its
+ * a count that opens to every value. That list has only ports the server will
+ * store. A port that one report had, and those of a job, for which the server
+ * proposes nothing, stand apart. What the server leaves out, because its
  * ports are not known, is named with the reason, and so are the retired services
  * that a baseline brings back. When something changed before the signature arrived, nothing was
  * signed: the dialog reads again, says what is different, and stays.
@@ -283,7 +285,19 @@ function onCloseAutoFocus(event: Event): void {
             </ul>
             <p class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.openNote") }}</p>
           </section>
-          <p v-else-if="!leftOut.length" class="text-muted-foreground">{{ t("fleet.services.signing.baseline.openNone") }}</p>
+          <section v-if="plan.unconfirmed.length" class="space-y-1.5" data-testid="service-baseline-unconfirmed">
+            <h3 class="font-medium">{{ t("fleet.services.signing.baseline.unconfirmed", { n: formatCount(plan.unconfirmed.length) }) }}</h3>
+            <ul class="max-h-[min(12rem,30vh)] divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.baseline.unconfirmed', { n: formatCount(plan.unconfirmed.length) })">
+              <li v-for="entry in plan.unconfirmed" :key="entry.row.id" class="grid gap-x-3 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ words.serviceName(entry.row) }} <span v-if="entry.row.system" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.systemPart") }}</span></span>
+                <span class="min-w-0 text-muted-foreground">
+                  <span v-for="line in entry.listen" :key="line.address" class="block tabular [overflow-wrap:anywhere]">{{ words.listener(line) }}</span>
+                  <span class="block text-xs">{{ t(`fleet.services.signing.baseline.why.${entry.why}`) }}</span>
+                </span>
+              </li>
+            </ul>
+          </section>
+          <p v-if="!plan.open.length && !plan.unconfirmed.length && !leftOut.length" class="text-muted-foreground" data-testid="service-baseline-open-none">{{ t("fleet.services.signing.baseline.openNone") }}</p>
         </div>
       </template>
 

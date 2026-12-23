@@ -137,6 +137,8 @@ function servicesOf(machine: string): Draft[] {
         ? [
             // A one-shot unit that failed: no process, and nothing restarts it.
             known("certbot-renew.service", "Certbot renewal", "certbot", "web", { origin: "package", health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY), enabled: "static", exe: "certbot" }),
+            // A packaged job at work: listed only now, and the server proposes nothing for it.
+            unit("mirror-sync.service", { origin: "package", enabled: "static", ports: ["tcp/0.0.0.0:8123"], since: ago(20 * MINUTE) }),
             { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: SERVICE_SHAPE === "healthy" ? ["tcp/0.0.0.0:8000"] : ["tcp/0.0.0.0:8000", "udp/0.0.0.0:47123"], since: ago(96 * DAY), local_name: "0/python3" },
           ]
         : []),
