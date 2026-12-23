@@ -220,7 +220,7 @@ const filtering = computed(() => query.filtering.value || shortcuts.value);
 /** The rows answer an earlier query: dimmed, and nothing in them can be pressed. An empty list keeps its buttons. */
 const staleRows = computed(() => query.invalid.value && rows.value.length > 0);
 
-// An address from before the query language can hold plain text that reads as a query with a mistake.
+// The first address may hold plain text that is a mistake as a query, such as an image and its tag.
 let checkedPlainText = false;
 watch(
   () => report.data.value,
@@ -264,8 +264,15 @@ const machinesNote = computed(() => {
     const failure = props.nodes.error.value;
     return failure ? t("fleet.services.query.machinesNotRead", { reason: failure.message }) : t("fleet.services.query.machinesReading");
   }
-  return groups.error.value && !groups.data.value ? t("fleet.services.query.groupsNotRead", { reason: groups.error.value.message }) : "";
+  return needs.value.group && groups.error.value && !groups.data.value ? t("fleet.services.query.groupsNotRead", { reason: groups.error.value.message }) : "";
 });
+
+/**
+ * The notices stand above the table when the table's own empty state does not:
+ * over rows, and over a failed read, which keeps the old table and its banner
+ * even when no row matches.
+ */
+const noticesAbove = computed(() => rows.value.length > 0 || !!report.error.value);
 
 /* --------------------------- a row opened by link --------------------------- */
 
@@ -284,10 +291,15 @@ function endLink(): void {
   linkedRow.value = "";
 }
 
+/** For an action that goes away with its notice: the focus would fall to the page. */
+function focusSearch(): void {
+  root.value?.querySelector<HTMLElement>(SEARCH_FIELD)?.focus();
+}
+
 function closeLinkNote(): void {
   linkNote.value = null;
   endLink();
-  root.value?.querySelector<HTMLElement>(SEARCH_FIELD)?.focus();
+  focusSearch();
 }
 
 async function showLinkedRow(id: string): Promise<void> {
@@ -566,6 +578,12 @@ const noMatchText = computed(() => {
 function readSystem(): void {
   if (showSystem.value) void report.refresh();
   else showSystem.value = true;
+  focusSearch();
+}
+
+function clearFromNotice(): void {
+  clearFilters();
+  focusSearch();
 }
 
 const NOTE_ACTION =
@@ -580,6 +598,8 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
     :aria-label="t('fleet.services.label')"
     data-testid="service-roster"
   >
+    <!-- What the search cannot see, said for a screen reader. Always here, because a region that arrives with its text is not read out; the visible notice is above the table or in its empty state. -->
+    <p class="sr-only" role="status" aria-live="polite" data-testid="service-notice-live">{{ [systemNote, machinesNote].filter(Boolean).join(" ") }}</p>
     <template v-if="hasData">
       <!-- What is broken, and whether the list is whole. The counts are the state filter. -->
       <div class="space-y-2">
@@ -673,13 +693,13 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </div>
 
       <!-- What the search cannot see, and the way out of the shortcuts. The empty list below has both itself. -->
-      <p v-if="rows.length > 0 && machinesNote" class="break-words text-xs text-muted-foreground" role="status" data-testid="service-machines-note">{{ machinesNote }}</p>
-      <p v-if="rows.length > 0 && (systemNote || shortcuts)" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span v-if="systemNote" role="status" data-testid="service-system-note">{{ systemNote }}</span>
+      <p v-if="noticesAbove && machinesNote" class="break-words text-xs text-muted-foreground" data-testid="service-machines-note">{{ machinesNote }}</p>
+      <p v-if="noticesAbove && (systemNote || shortcuts)" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span v-if="systemNote" data-testid="service-system-note">{{ systemNote }}</span>
         <button v-if="systemNote && system !== 'reading'" type="button" :class="NOTE_ACTION" @click="readSystem">
           {{ system === "hidden" ? t("fleet.services.system.show") : t("common.actions.retry") }}
         </button>
-        <button v-if="shortcuts" type="button" :class="NOTE_ACTION" @click="clearFilters">{{ t("fleet.services.clearFilters") }}</button>
+        <button v-if="shortcuts" type="button" :class="NOTE_ACTION" @click="clearFromNotice">{{ t("fleet.services.clearFilters") }}</button>
       </p>
     </template>
 
@@ -731,7 +751,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             <Button variant="outline" size="sm" type="button" @click="readSystem">
               {{ system === "hidden" ? t("fleet.services.system.show") : t("common.actions.retry") }}
             </Button>
-            <Button variant="ghost" size="sm" type="button" @click="clearFilters">
+            <Button variant="ghost" size="sm" type="button" @click="clearFromNotice">
               <X aria-hidden="true" />
               {{ t("fleet.services.clearFilters") }}
             </Button>
@@ -739,11 +759,11 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         </EmptyState>
         <EmptyState v-else-if="filtering && all.length > 0" :icon="Search" :title="t('fleet.services.empty.noMatchTitle')" :description="noMatchText">
           <div class="flex flex-wrap justify-center gap-2">
-            <Button variant="outline" size="sm" type="button" @click="clearFilters">
+            <Button variant="outline" size="sm" type="button" @click="clearFromNotice">
               <X aria-hidden="true" />
               {{ t("fleet.services.clearFilters") }}
             </Button>
-            <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="showSystem = true">
+            <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="readSystem">
               {{ t("fleet.services.system.show") }}
             </Button>
           </div>
@@ -755,7 +775,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           :description="t('fleet.services.empty.never', { version: SERVICE_AGENT_FLOOR })"
         />
         <EmptyState v-else :icon="Server" :title="t('fleet.services.empty.noneTitle')" :description="hiddenSystem ? t('fleet.services.empty.noneSystem', { n: formatCount(hiddenSystem) }) : t('fleet.services.empty.none')">
-          <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="showSystem = true">
+          <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="readSystem">
             {{ t("fleet.services.system.show") }}
           </Button>
         </EmptyState>
