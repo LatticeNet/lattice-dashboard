@@ -21,23 +21,54 @@
 import { ATTENTION_ORDER, type NodeStatus } from "@/lib/nodeStatus";
 
 export const MAP_WIDTH = 1000;
-export const MAP_HEIGHT = 500;
+/** Map units per radian: Mercator stretches north and south by the same factor as east and west. */
+const PER_RADIAN = MAP_WIDTH / (2 * Math.PI);
+const RAD = Math.PI / 180;
 
-/** Equirectangular: longitude to x, latitude to y, clamped to the map. */
-export function project(lon: number, lat: number, width = MAP_WIDTH, height = MAP_HEIGHT): { x: number; y: number } {
-  const lonClamped = Math.max(-180, Math.min(180, lon));
-  const latClamped = Math.max(-90, Math.min(90, lat));
-  return { x: ((lonClamped + 180) / 360) * width, y: ((90 - latClamped) / 180) * height };
+/** Mercator's distance from the equator, north positive, in map units. */
+function mercator(lat: number): number {
+  return PER_RADIAN * Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2));
 }
 
+/**
+ * The stretch of the world the map is about: from the north of Greenland's
+ * coast to below Cape Horn. y is 0 at its north end and MAP_HEIGHT at its
+ * south end; farther places have a y outside of that, and are drawn only when
+ * a frame is too tall for the stretch alone.
+ */
+export const NORTH_LIMIT = 78;
+export const SOUTH_LIMIT = -58;
+const TOP = mercator(NORTH_LIMIT);
+export const MAP_HEIGHT = TOP - mercator(SOUTH_LIMIT);
+/** The farthest a frame may show, in map units: 88 N to 85 S, drawn as ocean past the map's stretch (mapData.flatCoastline). */
+const FAR_NORTH = TOP - mercator(88);
+const FAR_SOUTH = TOP - mercator(-85);
+/** A pole is infinitely far away; the data is drawn to here, past what a frame can show, so nothing ends in a band. */
+const POLE = 89.9;
+
+/** Web Mercator, the map's one projection: degrees to map units, clamped to the world. unproject undoes it. */
+export function project(lon: number, lat: number): { x: number; y: number } {
+  const lonClamped = Math.max(-180, Math.min(180, lon));
+  const latClamped = Math.max(-POLE, Math.min(POLE, lat));
+  return { x: ((lonClamped + 180) / 360) * MAP_WIDTH, y: TOP - mercator(latClamped) };
+}
+
+/** Map units back to degrees; x in another copy of the world gives a longitude past 180. */
+export function unproject(x: number, y: number): { lon: number; lat: number } {
+  return { lon: (x / MAP_WIDTH) * 360 - 180, lat: (2 * Math.atan(Math.exp((TOP - y) / PER_RADIAN)) - Math.PI / 2) / RAD };
+}
+
+/** The y the data ends at in the south; an edge along it is no coast. */
+export const SOUTH_EDGE = project(0, -90).y;
+
 /** An SVG path for one ring of flat [lon, lat, lon, lat, ...] pairs. */
-export function ringPath(ring: readonly number[], width = MAP_WIDTH, height = MAP_HEIGHT): string {
+export function ringPath(ring: readonly number[]): string {
   let d = "";
   for (let i = 0; i + 1 < ring.length; i += 2) {
     const lon = ring[i];
     const lat = ring[i + 1];
     if (lon === undefined || lat === undefined) break;
-    const point = project(lon, lat, width, height);
+    const point = project(lon, lat);
     d += `${i === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)} `;
   }
   return d ? `${d}Z` : "";
@@ -48,6 +79,8 @@ export interface MapPoint {
   x: number;
   y: number;
   status: NodeStatus;
+  /** One of its services failed. */
+  failing?: boolean;
 }
 
 /** What a cluster's colour says, worst member first. */
@@ -61,10 +94,28 @@ export interface MapCluster {
   ids: string[];
   /** Members that are not reporting (offline or never reported). */
   down: number;
+  /** Members that need a hand: not reporting, or with a failed service. The one red number of a mark. */
+  trouble: number;
   tone: ClusterTone;
 }
 
 const DOWN = new Set<NodeStatus>(["offline", "never_reported"]);
+
+function inTrouble(member: MapPoint): boolean {
+  return DOWN.has(member.status) || !!member.failing;
+}
+function troubleOf(members: readonly MapPoint[]): number {
+  return members.filter(inTrouble).length;
+}
+
+/**
+ * The red number a mark carries, or 0 for none: how many of its machines need
+ * a hand. One machine that is not reporting carries none, its whole mark is
+ * red already.
+ */
+export function redNumber(cluster: Pick<MapCluster, "ids" | "down" | "trouble">): number {
+  return cluster.ids.length === 1 && cluster.down > 0 ? 0 : cluster.trouble;
+}
 
 /**
  * The colour a set of statuses earns: offline beats degraded beats the quiet
@@ -89,10 +140,10 @@ export interface ReachCircle {
 
 /**
  * The circles a cluster occupies, given its member count and how many of
- * them are down: its tap target or mark at the centre, and its
- * not-reporting badge at the upper right.
+ * them need a hand: its tap target or mark at the centre, and its red number
+ * at the upper right.
  */
-export type ClusterReach = (count: number, down: number) => readonly ReachCircle[];
+export type ClusterReach = (count: number, trouble: number) => readonly ReachCircle[];
 
 /** How far two clusters' circles overlap (negative when they are clear). */
 function reachOverlap(a: { x: number; y: number }, ac: readonly ReachCircle[], b: { x: number; y: number }, bc: readonly ReachCircle[]): number {
@@ -165,7 +216,7 @@ function heapPop(heap: OverlapPair[]): OverlapPair | undefined {
 function separate(clusters: Building[], reach: ClusterReach): Building[] {
   const live = clusters.map((cluster) => ({
     cluster,
-    circles: reach(cluster.members.length, cluster.members.filter((member) => DOWN.has(member.status)).length),
+    circles: reach(cluster.members.length, troubleOf(cluster.members)),
     version: 0,
     alive: true,
   }));
@@ -186,7 +237,7 @@ function separate(clusters: Building[], reach: ClusterReach): Building[] {
     recentre(keep.cluster);
     drop.alive = false;
     keep.version += 1;
-    keep.circles = reach(keep.cluster.members.length, keep.cluster.members.filter((member) => DOWN.has(member.status)).length);
+    keep.circles = reach(keep.cluster.members.length, troubleOf(keep.cluster.members));
     for (let k = 0; k < live.length; k += 1) {
       if (k === pair.i || !live[k]!.alive) continue;
       if (k < pair.i) measure(k, pair.i);
@@ -242,6 +293,7 @@ export function clusterPoints(points: readonly MapPoint[], radius: number, reach
       y: cluster.y,
       ids,
       down: statuses.filter((status) => DOWN.has(status)).length,
+      trouble: troubleOf(cluster.members),
       tone: clusterTone(statuses),
     };
   });
@@ -323,7 +375,7 @@ export interface Inset {
 }
 
 export const NO_INSET: Inset = { left: 0, top: 0, right: 0, bottom: 0 };
-/** A frame that shows the whole world at one px per map unit. */
+/** A frame that shows the map's stretch of the world at one px per map unit. */
 export const WORLD_FRAME: Frame = { width: MAP_WIDTH, height: MAP_HEIGHT };
 
 /**
@@ -348,13 +400,17 @@ export interface Viewport {
   y: number;
 }
 
+/** The smallest part of a frame's width one world may take; the next copy fills the rest. */
+const SMALLEST_WORLD = 0.7;
+
 /**
- * The smallest zoom: the world, never stretched, just covers the frame, so no
- * band is left empty beside or under it. On a frame narrower than 2:1 that
- * shows a part of the world, and the rest is a drag away.
+ * The smallest zoom. Up and down the world covers the frame, so no band is
+ * left empty: past the map's stretch there is ocean to show. Sideways the world repeats, so it may be narrower than the
+ * frame: the whole of it then fits beside the page's panel, and the next copy
+ * runs on under the panel.
  */
 export function minScaleFor(frame: Frame): number {
-  const scale = Math.max(frame.width / MAP_WIDTH, frame.height / MAP_HEIGHT);
+  const scale = Math.max((frame.width * SMALLEST_WORLD) / MAP_WIDTH, frame.height / (FAR_SOUTH - FAR_NORTH));
   return scale > 0 ? scale : 1;
 }
 
@@ -370,7 +426,7 @@ function clampTo(value: number, min: number, max: number): number {
 /**
  * The one wrapping rule: the world repeats sideways, so x only says where a
  * copy starts. It is kept in (-world, 0], which puts one copy's left edge at
- * or left of the frame's and lets that copy and the next fill the frame.
+ * or left of the frame's; that copy and the next ones fill the frame.
  */
 export function wrapX(x: number, scale: number): number {
   const world = MAP_WIDTH * scale;
@@ -380,13 +436,24 @@ export function wrapX(x: number, scale: number): number {
 }
 
 /**
+ * Where y may be at a zoom: the map's stretch (78 N to 58 S) covers the frame.
+ * In a frame taller than the stretch, all of it is in the frame instead, and
+ * what shows past it is still the world.
+ */
+function yRange(scale: number, frame: Frame): { min: number; max: number } {
+  const foot = frame.height - MAP_HEIGHT * scale;
+  return { min: Math.max(Math.min(foot, 0), frame.height - FAR_SOUTH * scale), max: Math.min(Math.max(foot, 0), -FAR_NORTH * scale) };
+}
+
+/**
  * A viewport the map may show: the zoom inside its limits, x wrapped, and y
- * held so the map covers the frame. Pan, zoom and glide all end here; zoom
- * and glide used to clamp x to one world and jumped back after a wrap.
+ * held (yRange). Pan, zoom and glide all end here; zoom and glide used to
+ * clamp x to one world and jumped back after a wrap.
  */
 export function clampViewport(next: Viewport, maxScale: number, frame: Frame = WORLD_FRAME): Viewport {
   const scale = clampTo(next.scale, minScaleFor(frame), maxScale);
-  return { scale, x: wrapX(next.x, scale), y: clampTo(next.y, frame.height - MAP_HEIGHT * scale, 0) || 0 };
+  const { min, max } = yRange(scale, frame);
+  return { scale, x: wrapX(next.x, scale), y: clampTo(next.y, min, max) || 0 };
 }
 
 /** Zoom to `scale` keeping the map point under `anchor` (px in the frame) where it is: the pointer, a pinch's middle. */
@@ -440,15 +507,20 @@ function busiestMiddle(sorted: readonly number[], width: number): number {
   return middle;
 }
 
+/** The room a mark with its count and its red number takes beside its spot, in px. */
+export const FIT_MARGIN_PX = 28;
+
 /**
- * The view that holds every point with a margin (map units), clear of what
- * lies over the frame. A fleet too wide for the frame gets the smallest zoom
- * over the stretch that holds the most of it. One point alone, or points on
- * one spot, get four times the smallest zoom: close enough to see the coast.
+ * The view that holds every point in the part of the frame nothing lies over,
+ * with `margin` px to spare. The row starts and ends at the widest stretch of
+ * longitude without a point (unrollPoints), so what the panel covers is ocean
+ * or a second copy. Only a frame too tall and narrow for all of it (a phone)
+ * gets the smallest zoom over the stretch that holds the most. Points on one
+ * spot get a close view: near enough to see the coast.
  */
-export function fitViewport(points: readonly { x: number; y: number }[], maxScale: number, frame: Frame = WORLD_FRAME, inset: Inset = NO_INSET, margin = 40): Viewport {
+export function fitViewport(points: readonly { x: number; y: number }[], maxScale: number, frame: Frame = WORLD_FRAME, inset: Inset = NO_INSET, margin = FIT_MARGIN_PX): Viewport {
   const min = minScaleFor(frame);
-  if (points.length === 0) return centreOn(MAP_WIDTH / 2, MAP_HEIGHT / 2, min, maxScale, frame);
+  if (points.length === 0) return centreOn(MAP_WIDTH / 2, MAP_HEIGHT / 2, Math.max(min, (frame.width - inset.left - inset.right) / MAP_WIDTH), maxScale, frame, inset);
   const row = unrollPoints(points);
   const xs = row.map((point) => point.x).sort((a, b) => a - b);
   const ys = row.map((point) => point.y);
@@ -459,11 +531,11 @@ export function fitViewport(points: readonly { x: number; y: number }[], maxScal
   const clearWidth = Math.max(1, frame.width - inset.left - inset.right);
   const clearHeight = Math.max(1, frame.height - inset.top - inset.bottom);
   const oneSpot = maxX - minX < 1 && maxY - minY < 1;
-  const scale = oneSpot ? min * 4 : Math.min(clearWidth / (maxX - minX + margin * 2), clearHeight / (maxY - minY + margin * 2));
-  // A crop this slight hides a sliver of world and shows nothing new.
-  const used = scale < min * 1.25 ? min : scale;
-  const room = clearWidth / used;
-  const middle = maxX - minX <= room ? (minX + maxX) / 2 : busiestMiddle(xs, Math.max(0, room - 20));
+  const room = (side: number, span: number) => Math.max(1, side - margin * 2) / Math.max(1e-9, span);
+  const scale = oneSpot ? (clearWidth / MAP_WIDTH) * 4 : Math.min(room(clearWidth, maxX - minX), room(clearHeight, maxY - minY));
+  const used = Math.max(min, scale);
+  const shown = (clearWidth - margin * 2) / used;
+  const middle = maxX - minX <= shown + 1e-6 ? (minX + maxX) / 2 : busiestMiddle(xs, Math.max(0, shown));
   return centreOn(middle, (minY + maxY) / 2, used, maxScale, frame, inset);
 }
 
@@ -491,13 +563,18 @@ export function viewportBetween(from: Viewport, to: Viewport, t: number, frame: 
 
 /**
  * Which copy of the world a mark is drawn in, counted from the copy that
- * starts at the viewport's x, for a mark `x` px into the world: the one that
- * puts it in the frame, or just left of it by up to `edge` px. A mark is
- * drawn once, where it is seen, so every mark the operator sees is the one
- * that answers the pointer and the keyboard.
+ * starts at the viewport's x, for a mark `x` px into the world: the first that
+ * puts it in the clear part of the frame, else the first in the frame, or just
+ * left of it by up to `edge` px. A mark is drawn once, where it is seen, so
+ * every mark the operator sees is the one that answers the pointer and the
+ * keyboard; at the smallest zoom two copies of a place can be in the frame,
+ * and the one beside the panel wins over the one under it.
  */
-export function copyOf(x: number, viewX: number, world: number, edge: number): number {
-  return -Math.floor((x + viewX + edge) / world) || 0;
+export function copyOf(x: number, viewX: number, world: number, edge: number, clear?: { left: number; right: number }): number {
+  const first = -Math.floor((x + viewX + edge) / world) || 0;
+  if (!clear) return first;
+  const inClear = -Math.floor((x + viewX - clear.left) / world) || 0;
+  return x + viewX + inClear * world <= clear.right ? inClear : first;
 }
 
 /** The copies in which something from `min` to `max` px into the world shows in the frame. */
@@ -505,6 +582,17 @@ export function copiesInView(min: number, max: number, viewX: number, world: num
   const out: number[] = [];
   for (let copy = Math.ceil((-max - viewX) / world); copy <= Math.floor((frameWidth - min - viewX) / world); copy += 1) out.push(copy || 0);
   return out;
+}
+
+/**
+ * The copies a line is drawn in. Usually every one it shows in; where the
+ * world is narrower than the frame, only those that touch a drawn mark (its
+ * ends are drawn in copies `a` and `b`), so no line ends at a place that has
+ * no mark in that copy.
+ */
+export function lineCopies(curve: LinkCurve, a: number, b: number, viewX: number, world: number, frameWidth: number): number[] {
+  const shown = copiesInView(curve.min, curve.max, viewX, world, frameWidth);
+  return world >= frameWidth ? shown : shown.filter((copy) => copy === a || copy + curve.shift === b);
 }
 
 /** The first zoom past `current` where the members fall into more than one mark, or undefined. */
@@ -869,9 +957,10 @@ export function nearestInDirection(
 
 /* ---------------------------------- arcs ---------------------------------- */
 
-/** A line between two marks: its path, and how far it reaches sideways, for the copies it shows in. */
+/** A line between two marks: its path, how far it reaches sideways, and how many worlds past its own its far end lies. */
 export interface LinkCurve {
   d: string;
+  shift: number;
   min: number;
   max: number;
 }
@@ -885,7 +974,8 @@ export interface LinkCurve {
  * between a point and itself.
  */
 export function linkCurve(from: { x: number; y: number }, to: { x: number; y: number }, world = MAP_WIDTH, bend = 0.2): LinkCurve | undefined {
-  const toX = to.x - Math.round((to.x - from.x) / world) * world;
+  const shift = -Math.round((to.x - from.x) / world) || 0;
+  const toX = to.x + shift * world;
   const dx = toX - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
@@ -897,6 +987,7 @@ export function linkCurve(from: { x: number; y: number }, to: { x: number; y: nu
   const f = (value: number) => value.toFixed(1);
   return {
     d: `M${f(from.x)} ${f(from.y)} Q${f(cx)} ${f(cy)} ${f(toX)} ${f(to.y)}`,
+    shift,
     min: Math.min(from.x, cx, toX),
     max: Math.max(from.x, cx, toX),
   };

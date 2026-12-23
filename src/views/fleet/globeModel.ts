@@ -6,7 +6,7 @@
  * Screen axes: x to the right, y down, in px from the middle of the globe;
  * depth is 1 at the point facing the viewer, 0 on the edge, negative behind.
  */
-import { MAP_HEIGHT, MAP_WIDTH, MAX_PX_PER_DEGREE, type Frame, type Inset } from "@/views/fleet/fleetMapModel";
+import { MAP_WIDTH, MAX_PX_PER_DEGREE, unproject, type Frame, type Inset } from "@/views/fleet/fleetMapModel";
 
 const RAD = Math.PI / 180;
 
@@ -23,10 +23,10 @@ export function vectorOf(lon: number, lat: number): Vector {
   return [cos * Math.cos(lon * RAD), cos * Math.sin(lon * RAD), Math.sin(lat * RAD)];
 }
 
-/** From map units (fleetMapModel.project) back to degrees; x may lie in any copy of the world. */
+/** From map units back to degrees (fleetMapModel.unproject), the longitude brought back into one world. */
 export function degreesAt(x: number, y: number): { lon: number; lat: number } {
-  const lon = (x / MAP_WIDTH) * 360 - 180;
-  return { lon: lon - Math.floor((lon + 180) / 360) * 360, lat: 90 - (y / MAP_HEIGHT) * 180 };
+  const { lon, lat } = unproject(x, y);
+  return { lon: wrapLon(lon), lat };
 }
 
 export interface Seen {
@@ -95,9 +95,27 @@ export function maxGlobeZoom(radius: number): number {
   return Math.max(2, MAX_PX_PER_DEGREE / (radius * RAD));
 }
 
-/** The flat map's scale with the same px per degree, so marks cluster by the same rule on both. */
+/** The scale of a sheet MAP_WIDTH units round with the same px per degree as the globe's middle: groundPoint is in its units. */
 export function flatScaleOf(radius: number): number {
   return (radius * RAD * 360) / MAP_WIDTH;
+}
+
+/**
+ * Where a machine is for the globe's marks: degrees, in units of a sheet
+ * MAP_WIDTH round. The flat map's units would not do: Mercator puts Helsinki
+ * and Stockholm twice as far apart as the globe draws them, so their marks
+ * would lie on each other here before the rule joined them.
+ */
+export function groundPoint(lon: number, lat: number): { x: number; y: number } {
+  return { x: ((lon + 180) / 360) * MAP_WIDTH, y: ((90 - lat) / 360) * MAP_WIDTH };
+}
+export function groundDegrees(x: number, y: number): { lon: number; lat: number } {
+  return { lon: wrapLon((x / MAP_WIDTH) * 360 - 180), lat: 90 - (y / MAP_WIDTH) * 360 };
+}
+
+/** How many map units one px of the globe covers at a latitude, for a reach in px: Mercator's units grow away from the equator. */
+export function mapUnitsPerPx(radius: number, lat: number): number {
+  return 1 / (flatScaleOf(radius) * Math.max(0.1, Math.cos(lat * RAD)));
 }
 
 /** The turn that faces the most of the points: toward their mean, or toward the first when they cancel out. */
@@ -143,26 +161,24 @@ export function overGlobe(from: Vector, to: Vector, see: (vector: Vector) => See
 /**
  * A line of map units as unit vectors, flat, with points added so no step is
  * longer than `step` degrees: a cable drawn straight on the flat map has to
- * follow the same places on the globe instead of cutting through it.
+ * follow the same places on the globe instead of cutting through it. The
+ * points are taken along the flat map's line, not between two latitudes.
  */
 export function vectorsOf(points: readonly number[], step = 2): Float32Array {
   const out: number[] = [];
   for (let i = 0; i + 1 < points.length; i += 2) {
-    const at = degreesAt0(points[i]!, points[i + 1]!);
+    // Not wrapped: a line that ends on the 180th meridian must not jump to the other side of it.
+    const at = unproject(points[i]!, points[i + 1]!);
     if (i > 0) {
-      const before = degreesAt0(points[i - 2]!, points[i - 1]!);
+      const before = unproject(points[i - 2]!, points[i - 1]!);
       const parts = Math.ceil(Math.max(Math.abs(at.lon - before.lon), Math.abs(at.lat - before.lat)) / step);
       for (let part = 1; part < parts; part += 1) {
         const t = part / parts;
-        out.push(...vectorOf(before.lon + (at.lon - before.lon) * t, before.lat + (at.lat - before.lat) * t));
+        const between = unproject(points[i - 2]! + (points[i]! - points[i - 2]!) * t, points[i - 1]! + (points[i + 1]! - points[i - 1]!) * t);
+        out.push(...vectorOf(between.lon, between.lat));
       }
     }
     out.push(...vectorOf(at.lon, at.lat));
   }
   return Float32Array.from(out);
-}
-
-/** degreesAt without the wrap, so a line that ends on the 180th meridian does not jump to the other side of it. */
-function degreesAt0(x: number, y: number): { lon: number; lat: number } {
-  return { lon: (x / MAP_WIDTH) * 360 - 180, lat: 90 - (y / MAP_HEIGHT) * 180 };
 }

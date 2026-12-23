@@ -22,13 +22,16 @@ export interface MachineServices {
   /** Failed or restarting over and over. */
   failed: number;
   categories: CategoryCount[];
-  /** The services a card names, broken ones first. */
+  /** The services a card names, broken ones first, plumbing last. */
   main: FleetService[];
+  /** What the map writes beside the mark: the titles of its two or three main services, never plumbing. */
+  label: string[];
   /** Services not in `main`. */
   more: number;
 }
 
 const MAIN_SHOWN = 4;
+const LABEL_SHOWN = 3;
 
 /**
  * Categories nearly every machine has: its agent, SSH, its metrics exporter.
@@ -42,8 +45,22 @@ export function isBroken(service: Pick<FleetService, "health">): boolean {
   return health === "failed" || health === "flapping";
 }
 
+/** What a machine is there for, most telling first: its proxy (sing-box), its databases, its web servers. */
+const PURPOSE = ["proxy", "database", "web"];
+
+/**
+ * Broken ones, then what the machine is there for, then the rest, then what
+ * was stopped, and its agent, SSH and exporters at the end. A broken service
+ * leads whatever it is: it is why the mark carries a red number.
+ */
 function mainFirst(services: readonly FleetService[]): FleetService[] {
-  const rank = (service: FleetService) => (isBroken(service) ? 0 : PLUMBING.has(service.category) ? 2 : healthOf(service.health) === "stopped" ? 3 : 1);
+  const rank = (service: FleetService) => {
+    if (isBroken(service)) return 0;
+    if (PLUMBING.has(service.category)) return 9;
+    if (healthOf(service.health) === "stopped") return 8;
+    const purpose = PURPOSE.indexOf(service.category);
+    return purpose < 0 ? 7 : 1 + purpose;
+  };
   // sortServices settles ties by title and id, and Array.sort is stable.
   return sortServices(services).sort((a, b) => rank(a) - rank(b));
 }
@@ -78,26 +95,29 @@ export function servicesByMachine(report: Pick<ServiceReport, "services" | "cove
   const out = new Map<string, MachineServices>();
   for (const id of new Set([...states.keys(), ...rows.keys()])) {
     const services = rows.get(id) ?? [];
-    const main = mainFirst(services).slice(0, shown);
+    const ordered = mainFirst(services);
+    const main = ordered.slice(0, shown);
     out.set(id, {
       state: states.get(id) ?? "reported",
       total: services.length,
       failed: services.filter(isBroken).length,
       categories: countCategories(services),
       main,
+      // A stopped service is not what the machine provides now.
+      label: [...new Set(ordered.filter((service) => !PLUMBING.has(service.category) && healthOf(service.health) !== "stopped").map((service) => service.title || service.name))].slice(0, LABEL_SHOWN),
       more: services.length - main.length,
     });
   }
   return out;
 }
 
-export interface ServiceBadge {
+export interface ServiceCount {
   total: number;
   failed: number;
 }
 
-/** The count a mark carries for its machines, or undefined when none of them reported a service. */
-export function serviceBadge(ids: readonly string[], byMachine: ReadonlyMap<string, MachineServices>): ServiceBadge | undefined {
+/** The services of a mark's machines together, for its spoken label, or undefined when none of them reported one. */
+export function servicesOf(ids: readonly string[], byMachine: ReadonlyMap<string, MachineServices>): ServiceCount | undefined {
   let total = 0;
   let failed = 0;
   for (const id of ids) {

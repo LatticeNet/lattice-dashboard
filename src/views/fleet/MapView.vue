@@ -38,7 +38,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
 import { useI18n } from "vue-i18n";
 import { useElementSize, useNow } from "@vueuse/core";
 import { toast } from "@/lib/toast";
-import { Maximize, Minimize } from "lucide-vue-next";
+import { Maximize2, Minimize2 } from "lucide-vue-next";
 
 import {
   api,
@@ -682,7 +682,7 @@ const STATUS_TEXT: Record<string, string> = {
           data-testid="map-fullscreen"
           @click="toggleFullscreen"
         >
-          <component :is="fullscreen.active.value ? Minimize : Maximize" class="size-4" aria-hidden="true" />
+          <component :is="fullscreen.active.value ? Minimize2 : Maximize2" class="size-4" aria-hidden="true" />
         </button>
       </template>
     </component>

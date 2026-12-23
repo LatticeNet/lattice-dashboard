@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
  * Where the fleet runs, as status clusters with counts (design 23, 4.1 and
- * 4.2). Home draws it as its one picture (`compact`: the whole world at 2:1,
- * no pan or zoom, one link the page wraps it in); the Map page draws it
+ * 4.2). Home draws it as its one picture (`compact`: 78 N to 58 S in its own
+ * shape, no pan or zoom, one link the page wraps it in); the Map page draws it
  * interactive, in whatever shape its area has.
  *
  * A cluster is coloured by its worst member (fleetMapModel.clusterTone) and
- * carries a red count of members not reporting, so an offline node never
- * hides under the green of the twelve beside it. Marks keep their size on
+ * carries one red number, its members that need a hand (not reporting, or
+ * with a failed service), so an offline node never hides under the green of
+ * the twelve beside it. From mapLabelsModel's zoom on, a mark of one machine
+ * has its name and main services written beside it where there is room. Marks keep their size on
  * screen as the map zooms; clusters are recomputed at every zoom, so they
  * split as the operator zooms in.
  *
@@ -15,7 +17,7 @@
  *   - the world repeats sideways without end and always covers the area; pan,
  *     zoom and glide share one wrapping rule (fleetMapModel.wrapX). A mark is
  *     drawn once, in the copy that is on screen, so every mark that is seen
- *     answers;
+ *     answers, beside the page's panel rather than under it;
  *   - land and submarine cables are a canvas under the marks (MapBackdrop);
  *     marks and lines between machines are SVG over it;
  *   - the wheel and a pinch zoom at the pointer, a drag pans, a double click
@@ -47,11 +49,14 @@ import { useI18n } from "vue-i18n";
 import { useElementSize, useMediaQuery } from "@vueuse/core";
 
 import { WORLD_RINGS } from "@/lib/map/worldGeo";
+import { useGlide } from "@/composables/useGlide";
 import { cableAt, cablesOfHit, sameHit, type CableHit, type CableLayer } from "@/lib/map/mapData";
 import { countryName } from "@/lib/fleet";
 import { compareByAttention, nodeStatus } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
 import {
+  FIT_MARGIN_PX,
+  MAP_HEIGHT,
   MAP_WIDTH,
   NO_INSET,
   cardBesideSpread,
@@ -63,15 +68,17 @@ import {
   clusterPoints,
   clusterRadius,
   clusterTone,
-  copiesInView,
   copyOf,
   fitViewport,
   leadersClear,
+  lineCopies,
   linkCurve,
   maxScaleFor,
   minScaleFor,
   nearestInDirection,
   project,
+  pxPerDegree,
+  redNumber,
   ringPath,
   spreadBox,
   spreadCapacity,
@@ -92,8 +99,9 @@ import {
   type SpreadSlot,
   type Viewport,
 } from "@/views/fleet/fleetMapModel";
-import { linkEmphasis, linkWidth, linksBetweenMarks, type LinkFocus, type MachineLink, type MarkLink } from "@/views/fleet/mapLinksModel";
-import { serviceBadge, type ServiceBadge } from "@/views/fleet/mapServicesModel";
+import { LABELS_FROM_PX_PER_DEGREE, placeLabels } from "@/views/fleet/mapLabelsModel";
+import { ARC_OPACITY, LINE_OPACITY, LIT_EXTRA_PX, linkEmphasis, linkWidth, linksBetweenMarks, openFocus, type LinkFocus, type MachineLink, type MarkLink } from "@/views/fleet/mapLinksModel";
+import { servicesOf } from "@/views/fleet/mapServicesModel";
 import type { FleetMapFacts, FleetMapNode } from "./fleetMapTypes";
 
 import FleetMapMark from "./FleetMapMark.vue";
@@ -129,7 +137,7 @@ const props = withDefaults(
     /** Group halo hex colors keyed by node id. */
     groupColorsByNode?: ReadonlyMap<string, string>;
     showGroups?: boolean;
-    /** Draw how many services each mark provides (from `facts`). */
+    /** Name the services beside the marks and count the failed ones into the red number (from `facts`). */
     showServices?: boolean;
     /** Submarine cables, once they are loaded and switched on. */
     cables?: CableLayer | null;
@@ -212,7 +220,7 @@ const located = computed(() =>
 const points = computed(() => {
   const all = located.value.map((node) => {
     const at = project(node.geo!.lon!, node.geo!.lat!);
-    return { id: node.id, x: at.x, y: at.y, status: nodeStatus(node) };
+    return { id: node.id, x: at.x, y: at.y, status: nodeStatus(node), failing: props.showServices && (props.facts?.services?.get(node.id)?.failed ?? 0) > 0 };
   });
   // Neighbours across the 180th meridian sit side by side; Home's picture is one world, where they do not.
   return props.compact ? all : unrollPoints(all);
@@ -233,13 +241,14 @@ function ownPx(count: number): number {
 
 /**
  * What a cluster occupies on screen, in map units: its target or mark, and
- * the not-reporting badge drawn at its upper right. Clusters whose circles
+ * the red number drawn at its upper right. Clusters whose circles
  * overlap merge, so no target sits on another and no badge on a neighbour.
  */
 function reachAt(scale: number): ClusterReach {
-  return (count, down) => {
+  return (count, trouble) => {
     const circles: ReachCircle[] = [{ dx: 0, dy: 0, r: ownPx(count) / scale }];
-    if (down > 0 && count > 1) {
+    // One machine's number reaches a px past its target, which is not worth moving a neighbour for.
+    if (trouble > 0 && count > 1) {
       const offset = (clusterRadius(count, MARK_PX) * 0.8) / scale;
       circles.push({ dx: offset, dy: -offset, r: 6.5 / scale });
     }
@@ -278,8 +287,11 @@ const landPath = props.compact ? WORLD_RINGS.map((ring) => ringPath(ring)).filte
  * 8 ms). A map point is placed in the copy of the world that is on screen.
  */
 function zoomPx(x: number, y: number): { x: number; y: number } {
-  const at = x * zoomLevel.value;
-  return { x: at + (props.compact ? 0 : copyOf(at, viewport.value.x, world.value, EDGE_PX) * world.value), y: y * zoomLevel.value };
+  return { x: x * zoomLevel.value + copyFor(x) * world.value, y: y * zoomLevel.value };
+}
+/** The copy of the world a map point is drawn in: beside the page's panel where there is one. */
+function copyFor(x: number, viewX = viewport.value.x): number {
+  return props.compact ? 0 : copyOf(x * zoomLevel.value, viewX, world.value, EDGE_PX, { left: clear.value.left, right: svgWidth.value - clear.value.right - EDGE_PX / 2 });
 }
 /** Zoom space to px from the map's top left, the pan added. */
 function panPx(at: { x: number; y: number }): { x: number; y: number } {
@@ -311,10 +323,10 @@ function nameOf(id: string): string {
 
 /** ", 7 services, 1 failed", for a mark's label; "" while the layer is off or nothing was reported. */
 function servicesLabel(ids: readonly string[]): string {
-  const badge = badgeOf(ids);
-  if (!badge) return "";
-  const total = t("fleet.map.card.pileServices", { n: badge.total }, badge.total);
-  return `, ${badge.failed ? `${total}, ${t("fleet.map.card.failed", { n: badge.failed })}` : total}`;
+  const held = props.showServices && props.facts?.services ? servicesOf(ids, props.facts.services) : undefined;
+  if (!held) return "";
+  const total = t("fleet.map.card.pileServices", { n: held.total }, held.total);
+  return `, ${held.failed ? `${total}, ${t("fleet.map.card.failed", { n: held.failed })}` : total}`;
 }
 
 function nodeLabel(id: string): string {
@@ -323,17 +335,14 @@ function nodeLabel(id: string): string {
 
 /* ------------------------------ pan and zoom ------------------------------ */
 
-let animation = 0;
-let afterAnimation: (() => void) | null = null;
+const glide = useGlide(reducedMotion);
 /** Where the running glide ends, so a second click on + zooms on from there rather than from mid-glide. */
 let animationTarget: Viewport | null = null;
 /** False until the operator moves the map: until then it follows the fleet, the filters and the panel. */
 let steered = false;
 
 function stopAnimation(): void {
-  if (animation) cancelAnimationFrame(animation);
-  animation = 0;
-  afterAnimation = null;
+  glide.stop();
   animationTarget = null;
 }
 
@@ -345,35 +354,28 @@ function setViewport(next: Viewport): void {
 
 /**
  * Glide to a viewport in 240 ms, easing out; any wheel, drag, pinch or key
- * zoom stops it where it is and carries on from there. Reduced motion jumps.
+ * zoom stops it where it is and carries on from there. With reduced motion,
+ * and in a page nobody sees, it is there at once (lib/glide).
  */
 function animateTo(target: Viewport, done?: () => void): void {
   stopAnimation();
   const to = clampViewport(target, maxScale.value, frame.value);
   const from = { ...viewport.value };
   const still = Math.abs(from.scale / to.scale - 1) < 1e-3 && Math.abs(from.x - to.x) < 0.5 && Math.abs(from.y - to.y) < 0.5;
-  if (reducedMotion.value || still) {
+  if (still) {
     viewport.value = to;
     done?.();
     return;
   }
-  afterAnimation = done ?? null;
   animationTarget = to;
-  const started = performance.now();
-  const step = (now: number) => {
-    const t = Math.max(0, Math.min(1, (now - started) / 240));
-    viewport.value = clampViewport(viewportBetween(from, to, 1 - Math.pow(1 - t, 3), frame.value), maxScale.value, frame.value);
-    if (t < 1) {
-      animation = requestAnimationFrame(step);
-      return;
-    }
-    animation = 0;
-    animationTarget = null;
-    const then = afterAnimation;
-    afterAnimation = null;
-    then?.();
-  };
-  animation = requestAnimationFrame(step);
+  glide.run(
+    240,
+    (t) => (viewport.value = t < 1 ? clampViewport(viewportBetween(from, to, 1 - Math.pow(1 - t, 3), frame.value), maxScale.value, frame.value) : to),
+    () => {
+      animationTarget = null;
+      done?.();
+    },
+  );
 }
 
 /** Zoom by a factor around the middle of the clear area, or around a point in px; from the end of a glide still running. */
@@ -399,7 +401,7 @@ function showPoints(target: readonly { x: number; y: number }[]): void {
   if (!target.length) return;
   steered = true;
   hideCard();
-  animateTo(fitViewport(target, maxScale.value, frame.value, clear.value, 12));
+  animateTo(fitViewport(target, maxScale.value, frame.value, clear.value, FIT_MARGIN_PX + 12));
 }
 
 // A new size keeps the middle of the map where it was; before the operator moved it, the fleet is fitted anew.
@@ -408,7 +410,7 @@ watch(
   ([width, height], [oldWidth, oldHeight]) => {
     if (!measured.value) return;
     if (props.compact) {
-      viewport.value = { scale: minScale.value, x: 0, y: 0 };
+      viewport.value = { scale: width / MAP_WIDTH, x: 0, y: 0 };
       return;
     }
     stopAnimation();
@@ -430,8 +432,6 @@ watch([placesKey, () => JSON.stringify(clear.value)], ([, inset], [places, oldIn
   if (places === "" && inset === oldInset) viewport.value = fleetView();
   else animateTo(fleetView());
 });
-
-onBeforeUnmount(stopAnimation);
 
 function svgPointAt(clientX: number, clientY: number): { x: number; y: number } {
   const rect = svg.value?.getBoundingClientRect();
@@ -697,7 +697,7 @@ function openSpread(cluster: MapCluster, fromKeyboard: boolean): boolean {
   const seq = ++spreadSeq;
   hideCard();
   emit("spread", { ids, box: spreadBox(anchor, slots, legHit.value) });
-  if (reducedMotion.value) spreadOpen.value = true;
+  if (glide.still()) spreadOpen.value = true;
   // Two frames: the legs paint on the spot first, so moving out is a transition.
   else requestAnimationFrame(() => requestAnimationFrame(() => (spreadOpen.value = seq === spreadSeq && !!spread.value)));
   if (fromKeyboard) focusMarker(`n:${ids[0]}`);
@@ -727,7 +727,7 @@ function collapseSpread(returnFocus: boolean, animate = true): void {
     spread.value = null;
     if (returnFocus) focusMarker(`c:${open.key}`);
   };
-  if (!animate || reducedMotion.value) finish();
+  if (!animate || glide.still()) finish();
   else foldTimer = setTimeout(finish, 200);
 }
 
@@ -752,24 +752,42 @@ onBeforeUnmount(() => clearTimeout(foldTimer));
 const visibleClusters = computed(() => (spread.value ? clusters.value.filter((cluster) => cluster.key !== spread.value!.key) : clusters.value));
 
 /**
- * Which copy of the world each mark is drawn in, as one string: it changes
+ * Which copy of the world each cluster is drawn in, as one string: it changes
  * only when a mark crosses the edge, so a pan frame that moves none past it
  * leaves every mark as it was.
  */
-const markCopies = computed(() => (props.compact ? "" : visibleClusters.value.map((cluster) => copyOf(cluster.x * zoomLevel.value, viewport.value.x, world.value, EDGE_PX)).join()));
+const markCopies = computed(() => clusters.value.map((cluster) => copyFor(cluster.x)).join());
+const copyByKey = computed(() => {
+  const copies = markCopies.value.split(",");
+  return new Map(clusters.value.map((cluster, index) => [cluster.key, Number(copies[index]) || 0]));
+});
 
 /** The drawn marks with their places in zoom space. */
-const marks = computed(() => {
-  const copies = markCopies.value.split(",");
-  return visibleClusters.value.map((cluster, index) => ({
+const marks = computed(() =>
+  visibleClusters.value.map((cluster) => ({
     cluster,
-    x: cluster.x * zoomLevel.value + (Number(copies[index]) || 0) * world.value,
+    x: cluster.x * zoomLevel.value + (copyByKey.value.get(cluster.key) ?? 0) * world.value,
     y: cluster.y * zoomLevel.value,
-  }));
+  })),
+);
+
+/** Names beside the marks of one machine, the machines that need a hand first (mapLabelsModel). None while a pile is spread over them. */
+const nameLabels = computed(() => {
+  if (props.compact || spread.value || pxPerDegree(zoomLevel.value) < LABELS_FROM_PX_PER_DEGREE) return [];
+  const byNeed = [...marks.value].sort((a, b) => b.cluster.trouble - a.cluster.trouble || a.cluster.key.localeCompare(b.cluster.key));
+  return placeLabels(
+    byNeed.map(({ cluster, x, y }) => {
+      const only = cluster.ids.length === 1 ? cluster.ids[0]! : undefined;
+      const radius = clusterRadius(cluster.ids.length, MARK_PX) + (redNumber(cluster) ? 6 : 2);
+      // The latency source has its name drawn with the arcs.
+      if (!only || cluster.key === sourceKey.value) return { key: cluster.key, x, y, radius };
+      return { key: cluster.key, x, y, radius, name: nameOf(only), services: props.showServices ? props.facts?.services?.get(only)?.label : undefined };
+    }),
+  );
 });
 
 /** The spread's spot in zoom space. It folds when the map moves, so it is worked out once per opening. */
-const spreadSpot = computed(() => (spread.value ? { x: spread.value.x * zoomLevel.value + copyOf(spread.value.x * zoomLevel.value, spread.value.view.x, world.value, EDGE_PX) * world.value, y: spread.value.y * zoomLevel.value } : undefined));
+const spreadSpot = computed(() => (spread.value ? { x: spread.value.x * zoomLevel.value + copyFor(spread.value.x, spread.value.view.x) * world.value, y: spread.value.y * zoomLevel.value } : undefined));
 
 /** The spread's legs: member, slot, and where the leg's mark is in zoom space. */
 const legs = computed(() => {
@@ -1242,9 +1260,10 @@ function curveBetween(a: string, b: string, bend: number): LinkCurve | undefined
   return linkCurve({ x: from.x * scale, y: from.y * scale }, { x: to.x * scale, y: to.y * scale }, world.value, bend);
 }
 
-/** Which copies each curve shows in, as one string per list, so a pan that changes none redraws none. */
-function copiesKey(curves: readonly { curve: LinkCurve }[]): string {
-  return curves.map(({ curve }) => copiesInView(curve.min, curve.max, viewport.value.x, world.value, svgWidth.value).join(" ")).join();
+/** Which copies each curve is drawn in (lineCopies), as one string per list, so a pan that changes none redraws none. */
+function copiesKey(curves: readonly { a: string; b: string; curve: LinkCurve }[]): string {
+  const copies = copyByKey.value;
+  return curves.map(({ a, b, curve }) => lineCopies(curve, copies.get(a) ?? 0, copies.get(b) ?? 0, viewport.value.x, world.value, svgWidth.value).join(" ")).join();
 }
 function withCopies<T>(curves: readonly T[], key: string): { line: T; copies: number[] }[] {
   const copies = key.split(",");
@@ -1294,18 +1313,16 @@ const arcCurves = computed(() => {
 const arcCopies = computed(() => copiesKey(arcCurves.value));
 const drawnArcs = computed(() => withCopies(arcCurves.value, arcCopies.value));
 
-/** What the lines react to: the line itself, or the mark whose lines light up. */
+/** What the lines react to: the line itself, the mark whose lines light up, or, with nothing pointed at, the machines that are open. */
 const lineFocus = computed<LinkFocus>(() => {
   const target = hot.value;
   if (panning.value) return null;
-  if (!target) return props.highlightId && spread.value ? { mark: spread.value.key } : null;
+  if (!target) return props.highlightId && spread.value ? { mark: spread.value.key } : openFocus(props.activeIds, markOf.value);
   if (target.kind === "link") return { link: target.key };
   if (target.kind === "arc") return { link: `arc ${target.key}` };
   if (target.kind === "node") return spread.value ? { mark: spread.value.key } : null;
   return { mark: target.key };
 });
-const LINE_OPACITY = { plain: 0.62, dim: 0.12, lit: 1 } as const;
-
 function linkState(link: Pick<MarkLink, "key" | "a" | "b">): keyof typeof LINE_OPACITY {
   return linkEmphasis(link, lineFocus.value);
 }
@@ -1361,10 +1378,6 @@ function clusterGroupColor(ids: readonly string[]): string | undefined {
   return undefined;
 }
 
-function badgeOf(ids: readonly string[]): ServiceBadge | undefined {
-  return props.showServices && props.facts?.services ? serviceBadge(ids, props.facts.services) : undefined;
-}
-
 defineExpose({
   /** Fold an open spread; with `returnFocus`, focus goes back to its pile (the page's list closing it from the keyboard). */
   collapse: (returnFocus = false) => collapseSpread(returnFocus),
@@ -1378,7 +1391,8 @@ defineExpose({
       <MapBackdrop v-if="!compact && measured" :frame="frame" :view="viewport" :cables="cables" :lit="litCables" />
       <svg
         ref="svg"
-        :class="cn('relative block select-none outline-none', compact ? 'aspect-[2/1] w-full' : 'size-full touch-none', !compact && (panning ? 'cursor-grabbing' : 'cursor-grab'))"
+        :class="cn('relative block select-none outline-none', compact ? 'w-full' : 'size-full touch-none', !compact && (panning ? 'cursor-grabbing' : 'cursor-grab'))"
+        :style="compact ? { aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}` } : undefined"
         :role="compact ? 'img' : 'group'"
         :aria-label="$t('fleet.map.aria', { located: located.length, total: nodes.length })"
         :aria-describedby="compact ? undefined : 'fleet-map-keys'"
@@ -1405,7 +1419,7 @@ defineExpose({
           transform, not every mark.
         -->
         <g :transform="`translate(${viewport.x} ${viewport.y})`">
-          <!-- VPN lines between marks, one per pair, as thick as they are many. -->
+          <!-- VPN lines between marks, one per pair, a little thicker the more they are. -->
           <g v-if="drawnLinks.length" data-testid="fleet-map-links" stroke-linecap="round" fill="none">
             <g
               v-for="{ line, copies } in drawnLinks"
@@ -1417,7 +1431,7 @@ defineExpose({
               @pointerleave="onMarkLeave"
             >
               <g v-for="copy in copies" :key="copy" :transform="copy ? `translate(${copy * world} 0)` : undefined">
-                <path :d="line.curve.d" :stroke="linkState(line) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="line.width" pointer-events="none" />
+                <path :d="line.curve.d" :stroke="linkState(line) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="line.width + (linkState(line) === 'lit' ? LIT_EXTRA_PX : 0)" pointer-events="none" />
                 <path :d="line.curve.d" stroke="transparent" :stroke-width="Math.max(10, line.width + 6)" pointer-events="stroke" />
               </g>
             </g>
@@ -1431,7 +1445,7 @@ defineExpose({
               :data-arc="arc.key"
               :data-tone="arc.tone.tone"
               :data-state="arcState(arc)"
-              :opacity="arcState(arc) === 'plain' ? 0.8 : LINE_OPACITY[arcState(arc)]"
+              :opacity="ARC_OPACITY[arcState(arc)]"
               @pointerenter="onMarkEnter($event, { kind: 'arc', key: arc.key })"
               @pointerleave="onMarkLeave"
             >
@@ -1466,12 +1480,19 @@ defineExpose({
             <circle v-if="!compact" :r="hitRadius(cluster.ids.length)" fill="transparent" />
             <FleetMapMark
               :count="cluster.ids.length"
-              :down="cluster.down"
+              :trouble="redNumber(cluster)"
               :tone="cluster.tone"
               :ring="ringFor(cluster.ids, { kind: 'cluster', key: cluster.key })"
               :group-color="clusterGroupColor(cluster.ids)"
-              :services="badgeOf(cluster.ids)"
             />
+          </g>
+
+          <!-- Names and main services where there is room; the mark's own label says both to a screen reader. -->
+          <g v-if="nameLabels.length" class="pointer-events-none" aria-hidden="true" data-testid="fleet-map-names" stroke="oklch(0.18 0.025 265)" stroke-width="3" stroke-linejoin="round" paint-order="stroke">
+            <text v-for="label in nameLabels" :key="label.key" :x="label.x" :y="label.y" :text-anchor="label.anchor" :data-name-of="label.key">
+              <tspan :x="label.x" class="fill-white font-mono" font-size="11">{{ label.name }}</tspan>
+              <tspan v-if="label.services" :x="label.x" dy="13" class="fill-white/75" font-size="10">{{ label.services }}</tspan>
+            </text>
           </g>
 
           <!-- A pile spread out: the shared spot, a leader line to each member, each member its own mark. -->
@@ -1518,10 +1539,9 @@ defineExpose({
               <FleetMapMark
                 leg
                 :count="1"
-                :down="0"
+                :trouble="pointById.get(leg.id)?.failing && clusterTone([nodeStatus(leg.node)]) !== 'destructive' ? 1 : 0"
                 :tone="clusterTone([nodeStatus(leg.node)])"
                 :ring="ringFor([leg.id], { kind: 'node', id: leg.id })"
-                :services="badgeOf([leg.id])"
               />
             </g>
           </g>
@@ -1570,6 +1590,7 @@ defineExpose({
       :can-zoom-in="viewport.scale < maxScale * 0.999"
       :can-zoom-out="viewport.scale > minScale * 1.001"
       :can-fit="points.length > 0"
+      :room="clearFrame.height - 24"
       @zoom-in="zoomBy(1.6)"
       @zoom-out="zoomBy(1 / 1.6)"
       @fit="fitFleet"

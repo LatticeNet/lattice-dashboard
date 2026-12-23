@@ -45,7 +45,7 @@ const layers = computed<{ key: string; label: string; title?: string; icon: Comp
   { key: "services", label: t("fleet.map.overlays.services"), title: props.denied.services, icon: Cloud, tint: "text-primary", on: services.value, disabled: !!props.denied.services, toggle: () => (services.value = !services.value) },
   { key: "lines", label: t("fleet.map.overlays.vpnRoutes"), title: props.denied.lines, icon: Shield, tint: "text-sky-500", on: lines.value, disabled: !!props.denied.lines, toggle: () => (lines.value = !lines.value) },
   { key: "latency", label: t("fleet.map.overlays.monitors"), title: props.denied.latency ?? props.latencyTitle, icon: Waypoints, tint: "text-emerald-500", on: latency.value, disabled: !!props.denied.latency, toggle: () => (latency.value = !latency.value) },
-  { key: "cables", label: t("fleet.map.overlays.cables"), icon: Cable, tint: "text-teal-500", on: cables.value, toggle: () => (cables.value = !cables.value) },
+  { key: "cables", label: t("fleet.map.overlays.cables"), icon: Cable, tint: "text-fuchsia-500", on: cables.value, toggle: () => (cables.value = !cables.value) },
   { key: "groups", label: t("fleet.map.overlays.groups"), icon: FolderTree, tint: "text-primary", on: halos.value, toggle: () => (halos.value = !halos.value) },
 ]);
 

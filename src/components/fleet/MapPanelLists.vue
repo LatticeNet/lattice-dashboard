@@ -77,7 +77,11 @@ const bands = computed(() => [
 
 const search = ref("");
 const found = computed(() => (props.cables ? findCables(props.cables, search.value) : []));
+/** Those with a route, and those of which only the landing places are known: two lists, so the second can say so once. */
+const foundRoutes = computed(() => found.value.filter((cable) => !cable.landed));
+const foundLanded = computed(() => found.value.filter((cable) => cable.landed));
 const unnamed = computed(() => props.cables?.cables.filter((cable) => !cable.name).length ?? 0);
+const landedTotal = computed(() => props.cables?.cables.filter((cable) => cable.landed).length ?? 0);
 
 function showCable(cable: Cable): void {
   emit("show", cable.lines.flatMap(({ points }) => Array.from({ length: points.length / 2 }, (_, i) => ({ x: points[i * 2]!, y: points[i * 2 + 1]! }))));
@@ -170,11 +174,11 @@ function showCable(cable: Cable): void {
           </li>
           <li class="flex items-start gap-2">
             <span class="w-9 shrink-0" aria-hidden="true"><span class="inline-grid size-4 place-items-center rounded-full bg-destructive font-mono text-[9px] font-semibold text-white">2</span></span>
-            {{ $t('fleet.map.legend.down') }}
+            {{ $t('fleet.map.legend.trouble') }}
           </li>
-          <li v-if="services.state === 'ready'" class="flex items-start gap-2">
-            <span class="w-9 shrink-0" aria-hidden="true"><span class="inline-block rounded-sm bg-destructive px-1 font-mono text-[9px] font-semibold leading-4 text-white">1/7</span></span>
-            {{ $t('fleet.map.legend.services') }}
+          <li class="flex items-start gap-2">
+            <span class="w-9 shrink-0 font-mono text-[9px] leading-4 text-foreground" aria-hidden="true">● web</span>
+            {{ $t('fleet.map.legend.names') }}
           </li>
           <li v-if="halosOn" class="flex items-start gap-2">
             <span class="w-9 shrink-0" aria-hidden="true"><span class="inline-block size-3.5 rounded-full border-2 border-amber-500" /></span>
@@ -184,13 +188,24 @@ function showCable(cable: Cable): void {
 
         <div v-if="linesOn" class="space-y-1">
           <p class="flex items-start gap-2">
-            <span class="mt-1 flex w-9 shrink-0 flex-col gap-1" aria-hidden="true"><span class="h-px w-7 bg-sky-500" /><span class="h-1 w-7 rounded-full bg-sky-500" /></span>
+            <span class="mt-1 flex w-9 shrink-0 flex-col gap-1" aria-hidden="true"><span class="h-px w-7 bg-sky-500" /><span class="h-0.5 w-7 rounded-full bg-sky-500" /></span>
             <span>{{ $t('fleet.map.links.legend') }}</span>
           </p>
           <p>{{ $t('fleet.map.links.straight') }}</p>
           <p v-if="undrawn.inside">{{ $t('fleet.map.links.inside', { n: undrawn.inside }, undrawn.inside) }}</p>
           <p v-if="undrawn.offMap">{{ $t('fleet.map.links.offMap', { n: undrawn.offMap }, undrawn.offMap) }}</p>
         </div>
+
+        <ul v-if="cables" class="space-y-1.5" data-testid="map-cable-legend">
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 w-9 shrink-0" aria-hidden="true"><span class="block w-7 border-t-2 border-fuchsia-500" /></span>
+            <span>{{ $t('fleet.map.cables.legendRoute') }}</span>
+          </li>
+          <li v-if="landedTotal" class="flex items-start gap-2">
+            <span class="mt-1.5 w-9 shrink-0" aria-hidden="true"><span class="block w-7 border-t-2 border-dashed border-fuchsia-500" /></span>
+            <span>{{ $t('fleet.map.cables.landingsOnly') }}</span>
+          </li>
+        </ul>
 
         <div v-if="latency" class="space-y-1" data-testid="map-latency-legend">
           <p class="text-foreground">{{ $t('fleet.map.layer.legend', { source: latency.source }) }}</p>
@@ -217,13 +232,25 @@ function showCable(cable: Cable): void {
       <div class="space-y-1.5 px-4 pb-2 text-muted-foreground">
         <p>{{ $t('fleet.map.cables.context') }}</p>
         <p>{{ $t('fleet.map.cables.incomplete', { km: formatCount(cables.source.kilometres), date: cables.source.date }) }}</p>
+        <p v-if="landedTotal">{{ $t('fleet.map.cables.pacificAdded', { n: landedTotal }, landedTotal) }}</p>
         <Input v-model="search" type="search" class="h-8 text-xs pointer-coarse:h-11" :placeholder="$t('fleet.map.cables.search')" :aria-label="$t('fleet.map.cables.search')" />
       </div>
       <ul class="max-h-72 overflow-y-auto pb-2" @pointerleave="emit('cable', null)">
-        <li v-for="cable in found" :key="cable.index">
+        <template v-if="foundLanded.length">
+          <li class="px-4 pt-1 pb-0.5 font-medium text-foreground">{{ $t('fleet.map.cables.pacific') }}</li>
+          <li v-for="cable in foundLanded" :key="cable.index" class="flex items-baseline pointer-coarse:items-center">
+            <button type="button" :class="cn(ROW, 'flex-1 pe-2')" @pointerenter="emit('cable', cable.index)" @focus="emit('cable', cable.index)" @blur="emit('cable', null)" @click="showCable(cable)">
+              <span class="min-w-0 flex-1 break-words">{{ cable.name }}</span>
+              <span class="shrink-0 font-mono tabular text-muted-foreground">{{ cable.landed!.year }}</span>
+            </button>
+            <a :href="cable.landed!.sources[0]" target="_blank" rel="noopener noreferrer" :class="cn(LINK, 'me-4 shrink-0 text-muted-foreground')" :aria-label="$t('fleet.map.cables.sourceOf', { name: cable.name })">{{ $t('fleet.map.cables.sourceLink') }}</a>
+          </li>
+          <li v-if="foundRoutes.length" class="px-4 pt-2 pb-0.5 font-medium text-foreground">{{ $t('fleet.map.cables.routes') }}</li>
+        </template>
+        <li v-for="cable in foundRoutes" :key="cable.index">
           <button type="button" :class="ROW" @pointerenter="emit('cable', cable.index)" @focus="emit('cable', cable.index)" @blur="emit('cable', null)" @click="showCable(cable)">
             <span class="min-w-0 flex-1 break-words">{{ cable.name }}</span>
-            <span class="shrink-0 font-mono tabular text-muted-foreground">{{ $t('fleet.map.cables.km', { km: formatCount(cable.km) }) }}</span>
+            <span class="shrink-0 font-mono tabular text-muted-foreground">{{ $t('fleet.map.cables.km', { km: formatCount(cable.km ?? 0) }) }}</span>
           </button>
         </li>
         <li v-if="!found.length" class="px-4 py-1.5 text-muted-foreground">{{ $t('fleet.map.cables.noMatch') }}</li>

@@ -3,11 +3,13 @@
  * (fleetMapModel.project), with boxes for leaving out what is off screen, and
  * the question "which cable is under the pointer".
  *
- * The files are built by scripts/map-data; docs/map-data.md names their
- * sources and licenses. This module only reads them, so it is tested on the
+ * The coastline and the cable routes are built by scripts/map-data; the
+ * Pacific cables, of which only the landing places are known, are entered by
+ * hand. docs/map-data.md names their sources and licenses. This module only reads them, so it is tested on the
  * real files without a browser.
  */
-import { MAP_HEIGHT, MAP_WIDTH, project } from "@/views/fleet/fleetMapModel";
+import { MAP_HEIGHT, MAP_WIDTH, SOUTH_EDGE, project } from "@/views/fleet/fleetMapModel";
+import { vectorOf } from "@/views/fleet/globeModel";
 
 export interface Box {
   minX: number;
@@ -90,7 +92,7 @@ export function coastOf(points: readonly number[]): number[][] {
   };
   for (let i = 0; i + 3 < points.length; i += 2) {
     const [x1, y1, x2, y2] = [points[i]!, points[i + 1]!, points[i + 2]!, points[i + 3]!];
-    const onEdge = (x1 === x2 && (x1 === 0 || x1 === MAP_WIDTH)) || (y1 === y2 && y1 === MAP_HEIGHT);
+    const onEdge = (x1 === x2 && (x1 === 0 || x1 === MAP_WIDTH)) || (y1 === y2 && y1 === SOUTH_EDGE);
     if (onEdge) {
       end();
       continue;
@@ -104,6 +106,17 @@ export function coastOf(points: readonly number[]): number[][] {
 
 function coastline(rings: number[][], holes: number[][], borders: number[][]): Coastline {
   return { land: rings.map(mapLine), lakes: holes.map(mapLine), coast: [...rings, ...holes].flatMap(coastOf).map(mapLine), borders: borders.map(mapLine) };
+}
+
+/**
+ * The coastline as the flat map draws it: without what lies wholly south of
+ * the map's stretch (58 S). Mercator blows Antarctica up to a fifth of a
+ * desktop's map, where no machine and no cable is; a frame taller than the
+ * stretch shows ocean there. The globe draws it.
+ */
+export function flatCoastline(coast: Coastline): Coastline {
+  const kept = (lines: readonly MapLine[]) => lines.filter((line) => line.box.minY < MAP_HEIGHT);
+  return { land: kept(coast.land), lakes: kept(coast.lakes), coast: kept(coast.coast), borders: kept(coast.borders) };
 }
 
 /** The outline bundled with the console: country rings of flat lon, lat pairs, whose edges are both coast and border. */
@@ -146,17 +159,42 @@ export interface CableFile {
   landings: [lon: number, lat: number, cables: number[]][];
 }
 
+/** One cable of data/pacific-cables.json. */
+export interface LandedCable {
+  name: string;
+  year: number;
+  /** service: in service since then, by its operator; reported: first in the FCC's yearly capacity figures for that year. */
+  yearMeans: "service" | "reported";
+  /** The pages it was read from. */
+  sources: string[];
+  /** Rows of places to join with a line: which place is joined to which is a drawing choice, not a fact. */
+  joins: string[][];
+}
+
+export interface LandedCableFile {
+  about: string;
+  /** The day the sources were read. */
+  read: string;
+  places: Record<string, { name: string; at: [lon: number, lat: number] }>;
+  cables: LandedCable[];
+}
+
 export interface Cable {
   index: number;
   /** Undefined where the source gives none. */
   name?: string;
-  km: number;
+  /** Undefined where the route is not known. */
+  km?: number;
   lines: MapLine[];
+  /** Set where only the landing places are known: the lines are great circles between them, drawn dashed. */
+  landed?: { year: number; yearMeans: LandedCable["yearMeans"]; sources: string[]; places: string[] };
 }
 
 export interface Landing {
   x: number;
   y: number;
+  /** Its name, where the source gives one. */
+  name?: string;
   /** Indexes of the cables that end here. */
   cables: number[];
 }
@@ -174,6 +212,60 @@ export function readCables(file: CableFile): CableLayer {
     cables: cables.map((cable, index) => ({ index, name: cable.name, km: cable.km, lines: cable.lines.map((line) => mapLine(decodeLine(line, precision))) })),
     landings: landings.map(([lon, lat, ids]) => ({ ...project(lon / precision, lat / precision), cables: ids })),
   };
+}
+
+/**
+ * The shortest way between two places as map lines, a point every two degrees
+ * and cut at the 180th meridian. Straight on the map it would be a line no
+ * ship ever lays.
+ */
+export function greatCircle(from: readonly [lon: number, lat: number], to: readonly [lon: number, lat: number]): number[][] {
+  const a = vectorOf(...from);
+  const b = vectorOf(...to);
+  const angle = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  const steps = Math.max(1, Math.ceil((angle * 180) / Math.PI / 2));
+  const degrees: [number, number][] = [[...from]];
+  for (let i = 1; i < steps; i += 1) {
+    const p = Math.sin((1 - i / steps) * angle);
+    const q = Math.sin((i / steps) * angle);
+    const [x, y, z] = [p * a[0] + q * b[0], p * a[1] + q * b[1], p * a[2] + q * b[2]];
+    degrees.push([(Math.atan2(y, x) * 180) / Math.PI, (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI]);
+  }
+  degrees.push([...to]);
+  const lines: number[][] = [[]];
+  let before: [number, number] | undefined;
+  const put = (lon: number, lat: number) => {
+    const at = project(lon, lat);
+    lines[lines.length - 1]!.push(at.x, at.y);
+  };
+  for (const [lon, lat] of degrees) {
+    if (before && Math.abs(lon - before[0]) > 180) {
+      const edge = before[0] > 0 ? 180 : -180;
+      const share = (edge - before[0]) / (lon + 2 * edge - before[0]);
+      const across = before[1] + (lat - before[1]) * share;
+      put(edge, across);
+      lines.push([]);
+      put(-edge, across);
+    }
+    put(lon, lat);
+    before = [lon, lat];
+  }
+  return lines;
+}
+
+/** The cable layer with the cables of which only the landing places are known, after those with a route. */
+export function withLandedCables(layer: CableLayer, file: LandedCableFile): CableLayer {
+  const first = layer.cables.length;
+  const cablesAt = new Map<string, number[]>();
+  const cables = file.cables.map(({ name, year, yearMeans, sources, joins }, offset): Cable => {
+    const index = first + offset;
+    const keys = [...new Set(joins.flat())];
+    for (const key of keys) cablesAt.set(key, [...(cablesAt.get(key) ?? []), index]);
+    const lines = joins.flatMap((row) => row.slice(1).flatMap((key, i) => greatCircle(file.places[row[i]!]!.at, file.places[key]!.at)));
+    return { index, name, lines: lines.map(mapLine), landed: { year, yearMeans, sources, places: keys.map((key) => file.places[key]!.name) } };
+  });
+  const landings = [...cablesAt].map(([key, ids]): Landing => ({ ...project(...file.places[key]!.at), name: file.places[key]!.name, cables: ids }));
+  return { ...layer, cables: [...layer.cables, ...cables], landings: [...layer.landings, ...landings] };
 }
 
 export type CableHit = { kind: "cable"; index: number } | { kind: "landing"; index: number };

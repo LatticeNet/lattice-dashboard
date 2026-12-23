@@ -20,17 +20,20 @@ import {
   fitViewport,
   latencyLayerState,
   leadersClear,
+  lineCopies,
   linkCurve,
   maxScaleFor,
   minScaleFor,
   nearestInDirection,
   project,
   pxPerDegree,
+  redNumber,
   ringPath,
   spreadBox,
   spreadCapacity,
   splitView,
   spreadSlots,
+  unproject,
   unrollPoints,
   viewportBetween,
   wrapX,
@@ -52,11 +55,30 @@ function cpuMs(): number {
   return (used.user + used.system) / 1000;
 }
 
-test("the projection puts 0,0 in the middle and clamps what is off the map", () => {
-  assert.deepEqual(project(0, 0), { x: 500, y: 250 });
-  assert.deepEqual(project(-200, 100), { x: 0, y: 0 });
-  assert.equal(ringPath([0, 0, 10, 0]), "M500.0 250.0 L527.8 250.0 Z");
+test("the projection is Mercator from 78 N to 58 S, and clamps what is off the world", () => {
+  const near = (value: number, want: number, by = 0.05) => assert.ok(Math.abs(value - want) < by, `${value} is not ${want}`);
+  assert.equal(project(0, 0).x, 500);
+  // By hand: ln(tan(45 + lat / 2)) * 1000 / 2 pi, from the same at 78 N.
+  near(project(0, 78).y, 0);
+  near(project(0, 0).y, 358.55);
+  near(project(0, 60).y, 148.95);
+  near(MAP_HEIGHT, 557.35);
+  near(project(0, -58).y, MAP_HEIGHT, 1e-9);
+  // Square on the ground: a degree is as long north as east, at any latitude.
+  for (const lat of [0, 35, 60]) near((project(0, lat).y - project(0, lat + 0.01).y) / (project(0.01, 0).x - 500), 1 / Math.cos((lat * Math.PI) / 180), 0.001);
+  assert.equal(project(-200, 0).x, 0);
+  assert.ok(Number.isFinite(project(0, -90).y) && project(0, -90).y > project(0, -85).y);
+  assert.equal(ringPath([0, 78, 10, 78]).startsWith("M500.0 "), true);
   assert.equal(ringPath([]), "");
+});
+
+test("unproject undoes the projection, in every copy of the world", () => {
+  for (const [lon, lat] of [[-118.24, 34.05], [179.9, -57], [0, 0], [24.94, 77]] as const) {
+    const at = project(lon, lat);
+    const back = unproject(at.x, at.y);
+    assert.ok(Math.abs(back.lon - lon) < 1e-9 && Math.abs(back.lat - lat) < 1e-9, `${back.lon},${back.lat}`);
+    assert.ok(Math.abs(unproject(at.x + MAP_WIDTH, at.y).lon - lon - 360) < 1e-9);
+  }
 });
 
 test("thirteen nodes on one city are one cluster with a count, and the offline one sets its colour", () => {
@@ -215,6 +237,15 @@ test("no two clusters' reaches overlap, whatever the points", () => {
   }
 });
 
+test("a mark's one red number is its machines that need a hand, and a lone offline machine needs none", () => {
+  const at = (id: string, status: MapPoint["status"], failing = false): MapPoint => ({ id, x: 10, y: 10, status, failing });
+  const [mixed] = clusterPoints([at("a", "online", true), at("b", "offline", true), at("c", "never_reported"), at("d", "online")], 5);
+  assert.deepEqual({ down: mixed!.down, trouble: mixed!.trouble, red: redNumber(mixed!) }, { down: 2, trouble: 3, red: 3 }, "a machine that is offline with a failed service counts once");
+  assert.equal(redNumber(clusterPoints([at("a", "online", true)], 5)[0]!), 1);
+  assert.equal(redNumber(clusterPoints([at("a", "offline", true)], 5)[0]!), 0);
+  assert.equal(redNumber(clusterPoints([at("a", "degraded")], 5)[0]!), 0);
+});
+
 test("a badge counts only where it is drawn: up and right of its mark", () => {
   const withBadge = (count: number, down: number) => [
     { dx: 0, dy: 0, r: 8 },
@@ -270,17 +301,25 @@ test("the deepest zoom gives a phone the ground detail a desktop gets", () => {
   assert.equal(minScaleFor({ width: 0, height: 0 }), 1);
 });
 
-test("the smallest zoom covers the frame with no empty band, whatever its shape, and no zoom goes under it", () => {
+test("the smallest zoom leaves no band above or below, whatever the frame's shape, and no zoom goes under it", () => {
+  const north = project(0, 88.01).y;
+  const south = project(0, -85.01).y;
   for (const frame of [DESK, WIDE, PHONE, WORLD_FRAME]) {
     const min = minScaleFor(frame);
-    assert.ok(MAP_WIDTH * min >= frame.width - 1e-9 && MAP_HEIGHT * min >= frame.height - 1e-9);
-    assert.ok(Math.abs(MAP_WIDTH * min - frame.width) < 1e-9 || Math.abs(MAP_HEIGHT * min - frame.height) < 1e-9, "and no more than covers it");
-    for (const y of [-99_999, -10, 0, 50, 99_999]) {
-      const view = clampViewport({ scale: min / 3, x: 123, y }, 46, frame);
-      assert.equal(view.scale, min);
-      assert.ok(view.y <= 1e-9 && view.y + MAP_HEIGHT * view.scale >= frame.height - 1e-9, `${y} leaves a band at ${view.y}`);
-      assert.ok(view.x <= 0 && view.x + 2 * MAP_WIDTH * view.scale >= frame.width, "two copies fill the frame sideways");
+    for (const zoom of [min / 3, min, 1, 3]) {
+      for (const y of [-99_999, -10, 0, 50, 99_999]) {
+        const view = clampViewport({ scale: zoom, x: 123, y }, 46, frame);
+        assert.ok(view.scale >= min);
+        const top = -view.y / view.scale;
+        const foot = (frame.height - view.y) / view.scale;
+        assert.ok(top >= north && foot <= south, `past the ends of the world: ${top.toFixed(0)} to ${foot.toFixed(0)}`);
+        // 78 N to 58 S covers the frame, or, where the frame is taller, is all in it.
+        const covers = top >= -1e-6 && foot <= MAP_HEIGHT + 1e-6;
+        const holds = top <= 1e-6 && foot >= MAP_HEIGHT - 1e-6;
+        assert.ok(covers || holds, `${frame.width}x${frame.height} at ${view.scale}: ${top.toFixed(1)} to ${foot.toFixed(1)}`);
+      }
     }
+    assert.ok(MAP_WIDTH * min >= frame.width * 0.7 - 1e-9, "never a row of small worlds");
   }
 });
 
@@ -344,6 +383,27 @@ test("a line is drawn in every copy it shows in, and only there", () => {
   assert.deepEqual(copiesInView(900, 1100, -1000, 2000, 2200), [0, 1]);
 });
 
+test("where two copies of a place are in the frame, the mark is in the one the panel does not cover", () => {
+  const clear = { left: 0, right: 748 };
+  // A world of 800 px in a frame of 1080, the panel from 748 on.
+  assert.equal(copyOf(760, 0, 800, 30, clear), 0, "under the panel, where its other copy is out of the frame");
+  assert.equal(copyOf(760, -100, 800, 30, clear), 0);
+  assert.equal(copyOf(10, -20, 800, 30, clear), 0, "half past the left edge, its other copy under the panel");
+  assert.equal(copyOf(10, -80, 800, 30, clear), 1);
+  assert.equal(copyOf(780, -30, 800, 30, { left: 200, right: 1080 }), 0);
+  assert.equal(copyOf(100, 0, 800, 30, { left: 200, right: 1080 }), 1, "a panel on the left works the same way");
+});
+
+test("in a world narrower than the frame a line is drawn only where one of its marks is", () => {
+  const curve = { d: "", shift: 0, min: 100, max: 300 };
+  assert.deepEqual(copiesInView(curve.min, curve.max, 0, 800, 1080), [0, 1]);
+  assert.deepEqual(lineCopies(curve, 0, 0, 0, 800, 1080), [0]);
+  assert.deepEqual(lineCopies(curve, 1, 0, 0, 800, 1080), [0, 1], "its ends are drawn in two copies, so it is too");
+  // Its far end lies one world to the right: the mark there, drawn in copy 0, belongs to the line one copy to the left.
+  assert.deepEqual(lineCopies({ d: "", shift: 1, min: 700, max: 900 }, 0, 0, 0, 800, 1080), [-1, 0]);
+  assert.deepEqual(lineCopies(curve, 5, 5, 0, 2000, 1080), [0], "a wider world draws every copy that shows, whatever its ends");
+});
+
 test("places on both sides of the 180th meridian are neighbours", () => {
   const fiji = { id: "fiji", ...project(178.4, -18.1) };
   const samoa = { id: "samoa", ...project(-171.8, -13.8) };
@@ -363,9 +423,9 @@ test("a zoom at the pointer keeps the map point under it in place", () => {
   assert.equal(next.scale, 3);
   assert.ok(Math.abs(next.x + under.x * next.scale - pointer.x) < 1e-9);
   assert.ok(Math.abs(next.y + under.y * next.scale - pointer.y) < 1e-9);
-  // Past the limits it stops there; back at the smallest zoom the pointer still holds its place sideways.
+  // Past the limits it stops there.
   assert.equal(zoomAround(start, 50, pointer, 8).scale, 8);
-  assert.deepEqual(zoomAround(start, 0.5, pointer, 8), { scale: 1, x: 56 - MAP_WIDTH, y: 0 });
+  assert.equal(zoomAround(start, 0.1, pointer, 8).scale, minScaleFor(WORLD_FRAME));
   assert.deepEqual(clampViewport({ scale: 4, x: 900, y: -99_999 }, 8), { scale: 4, x: 900 - 4 * MAP_WIDTH, y: MAP_HEIGHT * (1 - 4) });
 });
 
@@ -386,18 +446,49 @@ test("an animated zoom moves the centre in a straight line and the zoom by equal
 test("fit fleet holds every node; one spot alone gets a close view", () => {
   const fleet = [project(-118.24, 34.05), project(139.69, 35.68), project(151.2, -33.87), project(24.94, 60.17)];
   const view = fitViewport(fleet, 8);
-  // Across the Pacific the four span 217 degrees, so they get a closer view than the whole world.
+  // Across the Pacific the four span 217 degrees of longitude, so they get a closer view than the whole world.
   assert.ok(view.scale > 1.25 && view.scale < 2, String(view.scale));
   for (const point of fleet) {
     const { x, y } = drawnAt(view, point);
     assert.ok(x >= 0 && x <= MAP_WIDTH && y >= 0 && y <= MAP_HEIGHT, `${x},${y}`);
   }
-  const everywhere = [0, 90, 179, -90].map((lon) => project(lon, 20));
-  assert.equal(fitViewport(everywhere, 8).scale, 1, "machines on every side of the world are the whole world");
+  const everywhere = [0, 45, 90, 135, 179, -135, -90, -45].map((lon) => project(lon, 20));
+  const world = fitViewport(everywhere, 8).scale;
+  assert.ok(world > 1 && world < 1.1, `machines on every side of the world are about the whole world, not ${world}`);
   const europe = fitViewport([project(-0.12, 51.5), project(12.37, 50.48), project(24.94, 60.17)], 8);
   assert.ok(europe.scale > 4, String(europe.scale));
   assert.equal(fitViewport([project(103.82, 1.35), project(103.82, 1.35)], 8).scale, 4);
   assert.deepEqual(fitViewport([], 8), { scale: 1, x: 0, y: 0 });
+});
+
+/** Where the harness fleet is: machines on every side of the world, the widest gap (48 degrees) between Helsinki and Mumbai. */
+const EVERYWHERE = (
+  [[-118.24, 34.05], [-74.01, 40.71], [-157.86, 21.31], [-123.12, 49.28], [-46.63, -23.55], [139.69, 35.68], [103.82, 1.35], [151.21, -33.87], [178.44, -18.14], [-171.77, -13.83], [8.68, 50.11], [24.94, 60.17], [-21.94, 64.15], [72.88, 19.08], [18.42, -33.92]] as const
+).map(([lon, lat]) => project(lon, lat));
+
+test("the opening view holds the whole fleet beside the panel and under the toolbar on every desktop", () => {
+  const inset = { left: 0, top: 104, right: 332, bottom: 0 };
+  for (const [width, height] of [[1080, 844], [1560, 1024], [2200, 1384], [1000, 712]] as const) {
+    const frame = { width, height };
+    const view = fitViewport(EVERYWHERE, 46, frame, inset);
+    const world = MAP_WIDTH * view.scale;
+    for (const point of EVERYWHERE) {
+      const x = point.x * view.scale;
+      const at = view.x + x + copyOf(x, view.x, world, 30, { left: 0, right: width - inset.right }) * world;
+      const y = view.y + point.y * view.scale;
+      assert.ok(at >= 20 && at <= width - inset.right - 20 && y >= inset.top + 10 && y <= height - 20, `${width}x${height}: ${JSON.stringify(unproject(point.x, point.y))} at ${at.toFixed(0)},${y.toFixed(0)}`);
+    }
+    // The row starts and ends in the widest gap: Mumbai is the leftmost machine, Helsinki the rightmost.
+    const middle = unproject((width - inset.right) / 2 / view.scale - view.x / view.scale, 0).lon;
+    assert.ok(Math.abs(((middle % 360) + 360) % 360 - 228.9) < 1, `the middle is ${middle.toFixed(0)}`);
+  }
+});
+
+test("a phone, too narrow for a fleet on every side, opens at its smallest zoom on the busiest stretch", () => {
+  const view = fitViewport(EVERYWHERE, 46, PHONE, { left: 0, top: 130, right: 0, bottom: 0 });
+  assert.equal(view.scale, minScaleFor(PHONE));
+  const seen = EVERYWHERE.filter((point) => drawnAt(view, point).x <= PHONE.width).length;
+  assert.ok(seen >= 9, `${seen} of ${EVERYWHERE.length}`);
 });
 
 test("fit frames a fleet around the Pacific across it, clear of the panel", () => {
@@ -411,11 +502,11 @@ test("fit frames a fleet around the Pacific across it, clear of the panel", () =
 });
 
 test("a fleet wider than the frame opens on the stretch that holds the most of it", () => {
-  // Ten in California, one in London: a phone at the smallest zoom shows about 90 degrees.
-  const fleet = [...Array.from({ length: 10 }, () => project(-118.24, 34.05)), project(-0.12, 51.5)];
+  // Ten in California, one each in London, Mumbai and Sydney: more than a phone shows at the smallest zoom.
+  const fleet = [...Array.from({ length: 10 }, () => project(-118.24, 34.05)), project(-0.12, 51.5), project(72.88, 19.08), project(151.21, -33.87)];
   const view = fitViewport(fleet, 46, PHONE);
   const { x } = drawnAt(view, fleet[0]!);
-  assert.ok(x > 40 && x < PHONE.width - 40, String(x));
+  assert.ok(x >= 27 && x <= PHONE.width - 27, String(x));
 });
 
 function pairwiseClear(slots: readonly SpreadSlot[], spacing: number): boolean {
@@ -492,6 +583,7 @@ test("a probe arc goes the short way round, bowed north", () => {
   const pacific = linkCurve(shanghai, la)!;
   // It leaves east past the right edge, so it shows in the copy to the left as well, where it arrives from the left.
   assert.match(pacific.d, /^M837\.4 /);
+  assert.equal(pacific.shift, 1);
   assert.ok(pacific.max > MAP_WIDTH && pacific.min > 0);
   assert.deepEqual(copiesInView(pacific.min, pacific.max, 0, MAP_WIDTH, MAP_WIDTH), [-1, 0]);
   const south = linkCurve(shanghai, sydney)!;
@@ -575,7 +667,7 @@ test("a click's zoom keeps every member in the frame, and splits as far as that 
     8,
     20,
   )!;
-  assert.deepEqual(wide, { scale: 1.25, x: -62.5, y: -62.5 });
+  assert.deepEqual(wide, { scale: 1.25, x: -62.5, y: MAP_HEIGHT / 2 - 250 * 1.25 });
 });
 
 /** How far a point is from the segment from the origin to (x, y). */

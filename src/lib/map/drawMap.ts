@@ -12,18 +12,22 @@
 import { FINE_PX_PER_DEGREE, MAP_WIDTH, pxPerDegree, type Frame, type Viewport } from "@/views/fleet/fleetMapModel";
 import { viewFrom, vectorsOf, type Turn, type Vector } from "@/views/fleet/globeModel";
 
-import { boxesTouch, type CableLayer, type Coastline, type Landing, type MapLine } from "./mapData";
+import { boxesTouch, flatCoastline, type CableLayer, type Coastline, type Landing, type MapLine } from "./mapData";
 
 const LAND = "oklch(0.285 0.028 225)";
 /** The ground of the map (FleetMap's own background). */
 const WATER = "oklch(0.18 0.025 265)";
 const COAST = "oklch(0.5 0.045 212)";
 const BORDER = "oklch(0.42 0.035 215)";
-const CABLE = "oklch(0.74 0.085 185)";
-const CABLE_LIT = "oklch(0.93 0.1 180)";
+/** Magenta, as sea charts print cables: apart from the blue of the VPN lines, the grey of the coast and every colour a machine's state has. */
+const CABLE = "oklch(0.74 0.17 335)";
+const CABLE_LIT = "oklch(0.92 0.09 335)";
+const CABLE_PX = 1.25;
+/** Dash and gap, in px, of a line that joins landing places and is not a route. */
+const DASH = [5, 4];
 
-/** How strong the cables are drawn: quiet, quieter while one is lit, and the lit one. */
-const CABLE_ALPHA = { plain: 0.42, dim: 0.16, lit: 1 };
+/** How strong the cables are drawn: to be followed across an ocean, back while one is lit, and the lit one. */
+const CABLE_ALPHA = { plain: 0.8, dim: 0.28, lit: 1 };
 
 /** Below this many px per degree most of the world is on screen, and a layer is drawn as one path; above it only the lines that show. */
 const WHOLE_BELOW = FINE_PX_PER_DEGREE;
@@ -31,7 +35,8 @@ const WHOLE_BELOW = FINE_PX_PER_DEGREE;
 /** Built once per line; a WeakMap, so a data set that is dropped takes its paths with it. */
 const flatPaths = new WeakMap<MapLine, Path2D>();
 const wholePaths = new WeakMap<readonly MapLine[], Path2D>();
-const cableLines = new WeakMap<CableLayer, MapLine[]>();
+const cableLines = new WeakMap<CableLayer, { routes: MapLine[]; landed: MapLine[] }>();
+const flatCoasts = new WeakMap<Coastline, Coastline>();
 const globeVectors = new WeakMap<MapLine, Float32Array>();
 const landingVectors = new WeakMap<Landing, Vector>();
 
@@ -58,10 +63,23 @@ function wholePath(lines: readonly MapLine[]): Path2D {
   return path;
 }
 
-function linesOf(layer: CableLayer): MapLine[] {
+function flatOf(coast: Coastline): Coastline {
+  let flat = flatCoasts.get(coast);
+  if (!flat) {
+    flat = flatCoastline(coast);
+    flatCoasts.set(coast, flat);
+  }
+  return flat;
+}
+
+/** The lines that follow a route, and those that only join landing places. */
+function linesOf(layer: CableLayer): { routes: MapLine[]; landed: MapLine[] } {
   let lines = cableLines.get(layer);
   if (!lines) {
-    lines = layer.cables.flatMap((cable) => cable.lines);
+    lines = {
+      routes: layer.cables.filter((cable) => !cable.landed).flatMap((cable) => cable.lines),
+      landed: layer.cables.filter((cable) => cable.landed).flatMap((cable) => cable.lines),
+    };
     cableLines.set(layer, lines);
   }
   return lines;
@@ -102,10 +120,11 @@ function prepare(canvas: HTMLCanvasElement, frame: Frame, density: number): { ct
 }
 
 /** The flat map under its marks. */
-export function paintFlat(canvas: HTMLCanvasElement, view: Viewport, frame: Frame, density: number, coast: Coastline, cables?: CablePaint): void {
+export function paintFlat(canvas: HTMLCanvasElement, view: Viewport, frame: Frame, density: number, coastline: Coastline, cables?: CablePaint): void {
   const ready = prepare(canvas, frame, density);
   if (!ready) return;
   const { ctx, ratio } = ready;
+  const coast = flatOf(coastline);
   const { scale } = view;
   const world = MAP_WIDTH * scale;
   for (let copy = 0; view.x + copy * world < frame.width; copy += 1) {
@@ -136,13 +155,21 @@ export function paintFlat(canvas: HTMLCanvasElement, view: Viewport, frame: Fram
     if (!cables) continue;
     const { layer, lit } = cables;
     ctx.strokeStyle = CABLE;
-    ctx.lineWidth = 1 / scale;
+    ctx.lineWidth = CABLE_PX / scale;
     ctx.globalAlpha = lit.size ? CABLE_ALPHA.dim : CABLE_ALPHA.plain;
-    for (const path of pathsOf(linesOf(layer))) ctx.stroke(path);
+    const dash = DASH.map((px) => px / scale);
+    for (const path of pathsOf(linesOf(layer).routes)) ctx.stroke(path);
+    ctx.setLineDash(dash);
+    for (const path of pathsOf(linesOf(layer).landed)) ctx.stroke(path);
     ctx.globalAlpha = CABLE_ALPHA.lit;
     ctx.strokeStyle = CABLE_LIT;
     ctx.lineWidth = 2.25 / scale;
-    for (const index of lit) for (const line of layer.cables[index]?.lines ?? []) ctx.stroke(pathOf(line));
+    for (const index of lit) {
+      const cable = layer.cables[index];
+      ctx.setLineDash(cable?.landed ? dash : []);
+      for (const line of cable?.lines ?? []) ctx.stroke(pathOf(line));
+    }
+    ctx.setLineDash([]);
     paintLandings(ctx, layer, lit, landingRadius(pxPerDegree(scale)) / scale, (landing) =>
       landing.x >= seen.minX && landing.x <= seen.maxX && landing.y >= seen.minY && landing.y <= seen.maxY ? landing : undefined,
     );
@@ -150,7 +177,7 @@ export function paintFlat(canvas: HTMLCanvasElement, view: Viewport, frame: Fram
 }
 
 function landingRadius(perDegree: number): number {
-  return perDegree < 8 ? 1.4 : 2.4;
+  return perDegree < 8 ? 1.5 : 2.4;
 }
 
 function paintLandings(ctx: CanvasRenderingContext2D, layer: CableLayer, lit: ReadonlySet<number>, radius: number, place: (landing: Landing) => { x: number; y: number } | undefined): void {
@@ -159,7 +186,7 @@ function paintLandings(ctx: CanvasRenderingContext2D, layer: CableLayer, lit: Re
     if (!at) continue;
     const on = landing.cables.some((index) => lit.has(index));
     ctx.fillStyle = on ? CABLE_LIT : CABLE;
-    ctx.globalAlpha = on ? 1 : lit.size ? CABLE_ALPHA.dim * 1.6 : 0.7;
+    ctx.globalAlpha = on ? 1 : lit.size ? CABLE_ALPHA.dim * 1.6 : 0.9;
     ctx.beginPath();
     ctx.arc(at.x, at.y, on ? radius * 1.6 : radius, 0, Math.PI * 2);
     ctx.fill();
@@ -238,13 +265,18 @@ export function paintGlobe(
   if (cables) {
     const { layer, lit } = cables;
     ctx.strokeStyle = CABLE;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = CABLE_PX;
     ctx.globalAlpha = lit.size ? CABLE_ALPHA.dim : CABLE_ALPHA.plain;
-    strokeAll(linesOf(layer));
+    strokeAll(linesOf(layer).routes);
+    ctx.setLineDash(DASH);
+    strokeAll(linesOf(layer).landed);
     ctx.globalAlpha = CABLE_ALPHA.lit;
     ctx.strokeStyle = CABLE_LIT;
     ctx.lineWidth = 2.25;
-    strokeAll([...lit].flatMap((index) => layer.cables[index]?.lines ?? []));
+    const litCables = [...lit].map((index) => layer.cables[index]).filter((cable) => cable !== undefined);
+    strokeAll(litCables.filter((cable) => cable.landed).flatMap((cable) => cable.lines));
+    ctx.setLineDash([]);
+    strokeAll(litCables.filter((cable) => !cable.landed).flatMap((cable) => cable.lines));
     paintLandings(ctx, layer, lit, landingRadius((radius * Math.PI) / 180), (landing) => {
       let vector = landingVectors.get(landing);
       if (!vector) {

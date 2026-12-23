@@ -19,6 +19,7 @@ import { useI18n } from "vue-i18n";
 import { useElementSize, useMediaQuery } from "@vueuse/core";
 import { Orbit } from "lucide-vue-next";
 
+import { useGlide } from "@/composables/useGlide";
 import { cableAt, cablesOfHit, sameHit, type CableHit, type CableLayer } from "@/lib/map/mapData";
 import { countryName } from "@/lib/fleet";
 import { compareByAttention, nodeStatus } from "@/lib/nodeStatus";
@@ -30,6 +31,8 @@ import {
   clusterRadius,
   nearestInDirection,
   project,
+  pxPerDegree,
+  redNumber,
   unrollPoints,
   zoomToSplit,
   type ArcTone,
@@ -38,9 +41,10 @@ import {
   type MapCluster,
   type MapDirection,
 } from "@/views/fleet/fleetMapModel";
-import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
-import { linkEmphasis, linkWidth, linksBetweenMarks, type LinkFocus, type MachineLink } from "@/views/fleet/mapLinksModel";
-import { serviceBadge, type ServiceBadge } from "@/views/fleet/mapServicesModel";
+import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
+import { LABELS_FROM_PX_PER_DEGREE, placeLabels } from "@/views/fleet/mapLabelsModel";
+import { ARC_OPACITY, LINE_OPACITY, LIT_EXTRA_PX, linkEmphasis, linkWidth, linksBetweenMarks, openFocus, type LinkFocus, type MachineLink } from "@/views/fleet/mapLinksModel";
+import { servicesOf, type ServiceCount } from "@/views/fleet/mapServicesModel";
 import type { FleetMapFacts, FleetMapNode } from "./fleetMapTypes";
 
 import FleetMapCard from "./FleetMapCard.vue";
@@ -102,12 +106,15 @@ const centre = computed(() => ({ x: (props.inset.left + width.value - props.inse
 const globe = computed(() => ({ turn: view.value.turn, radius: radius.value, centre: centre.value }));
 const see = computed(() => viewFrom(view.value.turn, radius.value));
 
+const glide = useGlide(reducedMotion);
+/** The slow spin's frame. */
 let animation = 0;
 let steered = false;
 const spinning = ref(false);
 
 /** Whatever moves the globe stops where it is: a glide, the slow spin. */
 function stopAnimation(): void {
+  glide.stop();
   if (animation) cancelAnimationFrame(animation);
   animation = 0;
   spinning.value = false;
@@ -147,23 +154,14 @@ function animateTo(turn: Turn, zoom: number, done?: () => void): void {
   stopAnimation();
   const from = view.value;
   const to = { turn: clampTurn(turn), zoom: clampZoom(zoom) };
-  if (reducedMotion.value) {
-    view.value = to;
-    done?.();
-    return;
-  }
-  const started = performance.now();
-  const step = (now: number) => {
-    const linear = Math.max(0, Math.min(1, (now - started) / 320));
-    const t = 1 - Math.pow(1 - linear, 3);
-    view.value = linear < 1 ? { turn: turnBetween(from.turn, to.turn, t), zoom: from.zoom * Math.pow(to.zoom / from.zoom, t) } : to;
-    if (linear < 1) animation = requestAnimationFrame(step);
-    else {
-      animation = 0;
-      done?.();
-    }
-  };
-  animation = requestAnimationFrame(step);
+  glide.run(
+    320,
+    (linear) => {
+      const t = 1 - Math.pow(1 - linear, 3);
+      view.value = linear < 1 ? { turn: turnBetween(from.turn, to.turn, t), zoom: from.zoom * Math.pow(to.zoom / from.zoom, t) } : to;
+    },
+    done,
+  );
 }
 
 function zoomBy(factor: number): void {
@@ -175,11 +173,11 @@ const points = computed(() =>
   unrollPoints(
     props.nodes
       .filter((node) => typeof node.geo?.lat === "number" && typeof node.geo?.lon === "number")
-      .map((node) => ({ id: node.id, status: nodeStatus(node), ...project(node.geo!.lon!, node.geo!.lat!) })),
+      .map((node) => ({ id: node.id, status: nodeStatus(node), failing: props.showServices && (props.facts?.services?.get(node.id)?.failed ?? 0) > 0, ...groundPoint(node.geo!.lon!, node.geo!.lat!) })),
   ),
 );
 const vectorAt = (x: number, y: number) => {
-  const { lon, lat } = degreesAt(x, y);
+  const { lon, lat } = groundDegrees(x, y);
   return vectorOf(lon, lat);
 };
 const homeTurn = computed(() => (points.value.length ? turnToward(points.value.map((point) => vectorAt(point.x, point.y))) : { lon: 0, lat: 20 }));
@@ -189,11 +187,15 @@ function fitFleet(): void {
   steered = false;
 }
 
+/** Bring some of the flat map's points into view: a region, a cable. */
 function showPoints(target: readonly { x: number; y: number }[]): void {
   if (!target.length) return;
   steered = true;
   hideCard();
-  const vectors = target.map((point) => vectorAt(point.x, point.y));
+  const vectors = target.map((point) => {
+    const { lon, lat } = degreesAt(point.x, point.y);
+    return vectorOf(lon, lat);
+  });
   const turn = turnToward(vectors);
   const front = viewFrom(turn, 1);
   // The farthest of them from the middle sets how close the view may come.
@@ -245,8 +247,8 @@ function membersInOrder(ids: readonly string[]): FleetMapNode[] {
     .filter((node): node is FleetMapNode => !!node)
     .sort((a, b) => compareByAttention(a, b) || (a.name || a.id).localeCompare(b.name || b.id));
 }
-function badgeOf(ids: readonly string[]): ServiceBadge | undefined {
-  return props.showServices && props.facts?.services ? serviceBadge(ids, props.facts.services) : undefined;
+function servicesIn(ids: readonly string[]): ServiceCount | undefined {
+  return props.showServices && props.facts?.services ? servicesOf(ids, props.facts.services) : undefined;
 }
 function groupColor(ids: readonly string[]): string | undefined {
   return props.showGroups ? ids.map((id) => props.groupColorsByNode?.get(id)).find(Boolean) : undefined;
@@ -275,9 +277,9 @@ const labels = computed(
         const place = placeOf(ids);
         const parts = [ids.length === 1 ? t("fleet.map.cluster.one", { name: nameOf(ids[0]!), place }) : t("fleet.map.cluster.many", { n: ids.length, place })];
         if (down > 0 && ids.length > 1) parts.push(t("fleet.map.cluster.down", { n: down }));
-        const badge = badgeOf(ids);
-        if (badge) parts.push(t("fleet.map.card.pileServices", { n: badge.total }, badge.total));
-        if (badge?.failed) parts.push(t("fleet.map.card.failed", { n: badge.failed }));
+        const held = servicesIn(ids);
+        if (held) parts.push(t("fleet.map.card.pileServices", { n: held.total }, held.total));
+        if (held?.failed) parts.push(t("fleet.map.card.failed", { n: held.failed }));
         if (ids.length > 1) parts.push(hintOf(cluster));
         return [cluster.key, parts.join(", ")];
       }),
@@ -373,7 +375,7 @@ function pointAtCable(event: PointerEvent): void {
     const under = degreesUnder(view.value.turn, radius.value, at.x - centre.value.x, at.y - centre.value.y);
     if (under) {
       const spot = project(under.lon, under.lat);
-      hit = cableAt(props.cables, spot.x, spot.y, (event.pointerType === "touch" ? 16 : 6) / flatScale.value);
+      hit = cableAt(props.cables, spot.x, spot.y, (event.pointerType === "touch" ? 16 : 6) * mapUnitsPerPx(radius.value, under.lat));
       if (hit && !sameHit(hit, cableHit.value)) cablePointer.value = at;
     }
   }
@@ -502,10 +504,23 @@ function dashOf(tone: ArcTone): string | undefined {
   return tone.lossy ? "7 4" : undefined;
 }
 
-const OPACITY = { plain: 0.62, dim: 0.12, lit: 1 } as const;
+/** Names beside the near side's marks of one machine, as on the flat map; a mark seen from the side has none. */
+const nameLabels = computed(() => {
+  if (pxPerDegree(flatScale.value) < LABELS_FROM_PX_PER_DEGREE) return [];
+  const byNeed = [...marks.value].sort((a, b) => b.cluster.trouble - a.cluster.trouble || a.cluster.key.localeCompare(b.cluster.key));
+  return placeLabels(
+    byNeed.map(({ cluster, x, y, depth }) => {
+      const only = cluster.ids.length === 1 && depth > 0.3 ? cluster.ids[0]! : undefined;
+      const size = clusterRadius(cluster.ids.length) + (redNumber(cluster) ? 6 : 2);
+      return { key: cluster.key, x, y, radius: size, name: only && nameOf(only), services: only && props.showServices ? props.facts?.services?.get(only)?.label : undefined };
+    }),
+  );
+});
+
 const lineFocus = computed<LinkFocus>(() => {
   const target = hot.value;
-  if (!target || turning.value) return null;
+  if (turning.value) return null;
+  if (!target) return openFocus(props.activeIds, markOf.value);
   return target.kind === "mark" ? { mark: target.key } : { link: target.kind === "arc" ? `arc ${target.key}` : target.key };
 });
 
@@ -528,7 +543,7 @@ function noteFocus(element: Element, key: string): void {
   // Near the globe's edge a mark is seen from the side: turn it to the front.
   if (mark && (mark.depth < 0.35 || !inView)) {
     steered = true;
-    animateTo(degreesAt(mark.cluster.x, mark.cluster.y), view.value.zoom);
+    animateTo(groundDegrees(mark.cluster.x, mark.cluster.y), view.value.zoom);
   }
 }
 function focusMark(key: string): void {
@@ -581,7 +596,7 @@ function activate(cluster: MapCluster, opener: Element, fromKeyboard = false): v
   if (split) {
     hideCard();
     steered = true;
-    animateTo(degreesAt(cluster.x, cluster.y), view.value.zoom * (split / flatScale.value), () => {
+    animateTo(groundDegrees(cluster.x, cluster.y), view.value.zoom * (split / flatScale.value), () => {
       if (fromKeyboard && !svg.value?.querySelector(`[data-marker="${CSS.escape(`c:${cluster.key}`)}"]`)) svg.value?.focus({ preventScroll: true });
     });
     return;
@@ -643,11 +658,11 @@ defineExpose({ collapse: () => undefined, showPoints });
               :key="link.key"
               :data-link="link.key"
               :data-state="linkEmphasis(link, lineFocus)"
-              :opacity="OPACITY[linkEmphasis(link, lineFocus)]"
+              :opacity="LINE_OPACITY[linkEmphasis(link, lineFocus)]"
               @pointerenter="onEnter($event, { kind: 'link', key: link.key })"
               @pointerleave="onLeaveHot"
             >
-              <path :d="link.d" :stroke="linkEmphasis(link, lineFocus) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="link.width" pointer-events="none" />
+              <path :d="link.d" :stroke="linkEmphasis(link, lineFocus) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="link.width + (linkEmphasis(link, lineFocus) === 'lit' ? LIT_EXTRA_PX : 0)" pointer-events="none" />
               <path :d="link.d" stroke="transparent" :stroke-width="Math.max(10, link.width + 6)" pointer-events="stroke" />
             </g>
           </g>
@@ -657,7 +672,7 @@ defineExpose({ collapse: () => undefined, showPoints });
               :key="arc.key"
               :data-arc="arc.key"
               :data-tone="arc.tone.tone"
-              :opacity="OPACITY[linkEmphasis({ ...arc, key: `arc ${arc.key}` }, lineFocus)]"
+              :opacity="ARC_OPACITY[linkEmphasis({ ...arc, key: `arc ${arc.key}` }, lineFocus)]"
               @pointerenter="onEnter($event, { kind: 'arc', key: arc.key })"
               @pointerleave="onLeaveHot"
             >
@@ -684,7 +699,13 @@ defineExpose({ collapse: () => undefined, showPoints });
             @blur="onBlur"
           >
             <circle :r="hitRadius(cluster.ids.length)" fill="transparent" />
-            <FleetMapMark :count="cluster.ids.length" :down="cluster.down" :tone="cluster.tone" :ring="ringFor(cluster)" :group-color="groupColor(cluster.ids)" :services="badgeOf(cluster.ids)" />
+            <FleetMapMark :count="cluster.ids.length" :trouble="redNumber(cluster)" :tone="cluster.tone" :ring="ringFor(cluster)" :group-color="groupColor(cluster.ids)" />
+          </g>
+          <g v-if="nameLabels.length" class="pointer-events-none" aria-hidden="true" data-testid="fleet-map-names" stroke="oklch(0.18 0.025 265)" stroke-width="3" stroke-linejoin="round" paint-order="stroke">
+            <text v-for="label in nameLabels" :key="label.key" :x="label.x" :y="label.y" :text-anchor="label.anchor">
+              <tspan :x="label.x" class="fill-white font-mono" font-size="11">{{ label.name }}</tspan>
+              <tspan v-if="label.services" :x="label.x" dy="13" class="fill-white/75" font-size="10">{{ label.services }}</tspan>
+            </text>
           </g>
         </g>
       </svg>
@@ -715,6 +736,7 @@ defineExpose({ collapse: () => undefined, showPoints });
       :can-zoom-in="view.zoom < maxZoom * 0.999"
       :can-zoom-out="view.zoom > MIN_ZOOM * 1.001"
       :can-fit="points.length > 0"
+      :room="height - inset.top - inset.bottom - 24"
       @zoom-in="zoomBy(1.6)"
       @zoom-out="zoomBy(1 / 1.6)"
       @fit="fitFleet"

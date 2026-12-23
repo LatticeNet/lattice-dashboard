@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MAX_PX_PER_DEGREE, project, pxPerDegree } from "../fleetMapModel.ts";
-import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
+import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
 
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 
@@ -77,4 +77,31 @@ test("a long cable step gets points between, so it follows the globe, and one on
   assert.equal(vectorsOf([before.x, before.y, edge.x, edge.y]).length / 3, 2);
   const back = degreesAt(project(-118, 34).x + 1000, project(-118, 34).y);
   near(back.lon, -118);
+});
+
+test("a cable step on the globe follows the flat map's line, not the mean of its latitudes", () => {
+  const from = project(0, 0);
+  const to = project(40, 68);
+  const vectors = vectorsOf([from.x, from.y, to.x, to.y]);
+  const middle = (vectors.length / 3 - 1) / 2;
+  near((Math.asin(vectors[middle * 3 + 2]!) * 180) / Math.PI, 42.4, 0.1);
+});
+
+test("the globe's marks are measured in degrees: Helsinki and Stockholm are as far apart as it draws them", () => {
+  const a = groundPoint(24.94, 60.17);
+  const b = groundPoint(24.94, 59.17);
+  // One degree at 500 px of radius is 8.7 px on the ground sheet, and 17 on Mercator's.
+  near(Math.hypot(a.x - b.x, a.y - b.y) * flatScaleOf(500), (500 * Math.PI) / 180, 1e-6);
+  const back = groundDegrees(groundPoint(-171.77, -13.83).x + 1000, groundPoint(-171.77, -13.83).y);
+  near(back.lon, -171.77);
+  near(back.lat, -13.83);
+});
+
+test("a reach in px on the globe is the same reach in map units at any latitude", () => {
+  for (const lat of [0, 60]) {
+    const px = 6;
+    const degrees = px / ((500 * Math.PI) / 180);
+    const units = project(0, lat).y - project(0, lat + degrees).y;
+    near(units / (px * mapUnitsPerPx(500, lat)), 1, 0.02);
+  }
 });

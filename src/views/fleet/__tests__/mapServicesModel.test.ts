@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { FleetService, ServiceCoverage } from "../../../lib/api/sovereignTypes.ts";
-import { countCategories, serviceBadge, serviceLayerState, serviceTotals, servicesByMachine } from "../mapServicesModel.ts";
+import { countCategories, serviceLayerState, serviceTotals, servicesByMachine, servicesOf } from "../mapServicesModel.ts";
 
 let next = 0;
 function service(node: string, title: string, category: string, over: Partial<FleetService> = {}): FleetService {
@@ -29,8 +29,20 @@ const report = {
 
 test("a card names what is broken, then what the machine provides, and its plumbing last", () => {
   const edge = servicesByMachine(report, 6).get("edge")!;
-  assert.deepEqual(edge.main.map((row) => row.title), ["Certbot renewal", "worker", "AdGuard Home", "sing-box", "Lattice agent", "Node exporter"]);
+  assert.deepEqual(edge.main.map((row) => row.title), ["Certbot renewal", "worker", "sing-box", "AdGuard Home", "old", "Lattice agent"]);
   assert.equal(edge.more, 2);
+});
+
+test("sing-box, databases and web servers come first, whatever their names, and the agent and SSH last", () => {
+  const services = [service("a", "OpenSSH server", "access"), service("a", "AdGuard Home", "dns"), service("a", "Lattice agent", "lattice"), service("a", "nginx", "web"), service("a", "PostgreSQL", "database"), service("a", "sing-box", "proxy"), service("a", "app", "other")];
+  const machine = servicesByMachine({ services, coverage: [covered("a", "fresh")] }, 9).get("a")!;
+  assert.deepEqual(machine.main.map((row) => row.title), ["sing-box", "PostgreSQL", "nginx", "AdGuard Home", "app", "Lattice agent", "OpenSSH server"]);
+});
+
+test("beside a mark stand at most three services, once each: no agent, SSH or exporter even when it failed, and nothing stopped", () => {
+  const services = [service("a", "OpenSSH server", "access", { health: "failed" }), service("a", "nginx", "web"), service("a", "nginx", "web"), service("a", "sing-box", "proxy"), service("a", "PostgreSQL", "database"), service("a", "app", "other"), service("a", "Redis", "database", { health: "stopped" })];
+  assert.deepEqual(servicesByMachine({ services, coverage: [covered("a", "fresh")] }).get("a")!.label, ["sing-box", "PostgreSQL", "nginx"]);
+  assert.deepEqual(servicesByMachine({ services: [service("b", "Node exporter", "monitoring")], coverage: [] }).get("b")!.label, []);
 });
 
 test("plumbing that is broken is named before what works", () => {
@@ -64,9 +76,9 @@ test("categories with something broken come first, then the fullest", () => {
 
 test("a mark counts its machines together, and carries nothing when none reported a service", () => {
   const machines = servicesByMachine(report);
-  assert.deepEqual(serviceBadge(["edge", "quiet", "old"], machines), { total: 9, failed: 2 });
-  assert.equal(serviceBadge(["old"], machines), undefined);
-  assert.equal(serviceBadge(["not in the report"], machines), undefined);
+  assert.deepEqual(servicesOf(["edge", "quiet", "old"], machines), { total: 9, failed: 2 });
+  assert.equal(servicesOf(["old"], machines), undefined);
+  assert.equal(servicesOf(["not in the report"], machines), undefined);
 });
 
 test("the panel's totals follow the filters", () => {
