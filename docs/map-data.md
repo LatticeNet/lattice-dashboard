@@ -26,7 +26,8 @@ this repository's license: ODbL 4.5 a does not extend share-alike to a
 collection that holds the database. Commercial use is allowed (3.1). The ODbL
 asks for a notice where the result is shown (4.3), so the map prints
 "© OpenStreetMap contributors, ODbL" with a link while the layer is on. Do not
-remove it. License text: <https://opendatacommons.org/licenses/odbl/1-0/>.
+remove it, and keep cards and lists off it. License text:
+<https://opendatacommons.org/licenses/odbl/1-0/>.
 
 **Not used.** TeleGeography's map is CC BY-NC-SA, which a public repository
 with this license cannot take. NOAA's layer of US waters is in the public

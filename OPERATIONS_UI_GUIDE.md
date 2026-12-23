@@ -275,13 +275,16 @@ map. Regions, machines without a place, service totals, the legend and the list
 of cables are in one panel, which remembers whether it was closed (this browser
 only). On a phone it is a sheet from the bottom, closed at first. The map keeps
 its own view clear of whatever covers it. The full screen button hides the
-console around the map; Escape leaves it.
+console around the map; Escape leaves it. The warning about an unofficial
+publisher or an unsigned plugin stays.
 
 ### Moving
 
 - a drag pans, the wheel or a pinch zooms at the pointer, a double click zooms in (with Shift, out)
 - `+`, `-` and `0` zoom and fit the fleet; the arrow keys go from mark to mark and bring the next one into view
-- a region or a cable in the panel brings itself into view
+- `Page Down` and `Page Up` go through every mark in one order, on the globe the far side's too
+- a region in the panel brings itself into view and opens to its machines; each of them puts itself on the map, in focus and with its own card, also where it shares a mark
+- a cable in the panel brings itself into view
 - in a page nobody sees, and with reduced motion, a move is at its end at once
 - until someone moves the map it follows the fleet, the filters and the panel; fitting it hands it back
 
@@ -307,11 +310,18 @@ tap on a machine shows its card, and Open on the card opens the machine.
 
 The card names a machine's main services: broken ones first, then proxies
 (sing-box), databases and web servers, then the rest, with the agent, SSH and
-exporters last. Each is a link to its row on the node's Services tab. The numbers come from `GET /api/services`. A
-machine that never reported is said to have never reported, and a server without
-the route is said to be one; neither reads as zero.
+exporters last. Each is a link to its row on the node's Services tab. The numbers
+come from `GET /api/services`. A machine that never reported is said to have
+never reported, and a server without the route is said to be one; neither reads
+as zero.
 
 ### Lines
+
+A machine's card lists the machines it has VPN lines with, how many each way,
+how the server knows of them (committed, declared or inferred) and what is known
+to have failed or drifted. A tap or a click on a line opens the line's own card.
+A server without the topology route is drawn from its line chains, one line per
+source line.
 
 VPN lines between two marks are one line, 1 to 2 px wide by how many there are,
 with the machines and both directions on its card. They rest at a fifth of full
@@ -323,6 +333,18 @@ last hour's p50.
 
 A line is a straight connection between two points. It does not show the way
 the traffic takes.
+
+### How old it is
+
+The title says how fresh the node list is. Services, incidents, latency and VPN
+lines are read apart from it. When a newer read of one fails or is overdue, its
+last answer stays on the map, and a line over the map names it with its age, the
+reason and a retry; the card and the panel give the age again beside the
+numbers.
+
+Whether a machine's service list is whole is the service list's own judgement. A
+machine that never reported, went quiet, or sent a list cut short says so on its
+card and in the panel, also when the number is zero.
 
 ### Submarine cables
 
