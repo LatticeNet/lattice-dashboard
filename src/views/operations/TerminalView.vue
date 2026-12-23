@@ -31,6 +31,7 @@ import { describeNodeStatus } from "@/lib/nodeStatus";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import type { QueryValue } from "@/components/common/tableUrlState";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAuthStore } from "@/stores/auth";
 import { claimViewportPane } from "@/layout/viewportPane";
 import { formatDateTime, shortId } from "@/lib/format";
@@ -169,12 +170,14 @@ watch(transportMode, (mode) => {
   }
 });
 
-const readiness = computed(() => connectReadiness(selectedNode.value, transportMode.value));
+const orderBlock = useOrderBlock();
+const ordersOff = computed(() => orderBlock.reason(selectedNode.value, "terminal"));
+const readiness = computed(() => connectReadiness(selectedNode.value, transportMode.value, !!ordersOff.value));
 const counts = computed(() => sessionCounts(sessions.value, selectedNodeId.value));
 
 // --- proof line -------------------------------------------------------------
 
-const BLOCKED_KEY: Record<BlockedReason, string> = {
+const BLOCKED_KEY: Record<Exclude<BlockedReason, "orders">, string> = {
   "no-node": "operations.terminal.proof.blockedNoNode",
   disabled: "operations.terminal.proof.blockedDisabled",
   offline: "operations.terminal.proof.blockedOffline",
@@ -198,7 +201,7 @@ function proofText(label: ProofLabel): string {
     case "liveOwn":
       return t("operations.terminal.proof.liveOwn", { count: label.count });
     case "blocked":
-      return t(BLOCKED_KEY[label.reason]);
+      return label.reason === "orders" ? ordersOff.value : t(BLOCKED_KEY[label.reason]);
     case "audited":
       return t("operations.terminal.proof.audited");
   }

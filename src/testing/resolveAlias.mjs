@@ -16,7 +16,7 @@
  * a stubbed fetch.
  */
 import { registerHooks } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -33,7 +33,8 @@ registerHooks({
     const base = path.join(SRC, specifier.slice(2));
     for (const ext of CANDIDATES) {
       const candidate = base + ext;
-      if (existsSync(candidate) && !candidate.endsWith("/")) {
+      // A file, not a directory: "@/lib/api" is the barrel inside it.
+      if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
         return nextResolve(pathToFileURL(candidate).href, context);
       }
     }

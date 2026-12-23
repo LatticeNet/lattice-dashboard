@@ -18,10 +18,11 @@ import {
   ComboboxItem,
   VisuallyHidden,
 } from "reka-ui";
-import { ArrowRight, CalendarCheck, Keyboard, Link2, ListChecks, Search, Server, Share2, ShieldCheck, UserPlus, UserRound, Zap } from "lucide-vue-next";
+import { ArrowRight, CalendarCheck, Keyboard, Link2, ListChecks, OctagonPause, Play, Search, Server, Share2, ShieldCheck, UserPlus, UserRound, Zap } from "lucide-vue-next";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import type { NavItem } from "@/router/nav";
 import { api, isActionablePendingApproval, isOrderNotSent, unwrap, type ApprovalView, type Node } from "@/lib/api";
 import { sha256Hex } from "@/lib/crypto";
@@ -97,6 +98,7 @@ const emit = defineEmits<{ (e: "update:open", value: boolean): void }>();
 
 const router = useRouter();
 const auth = useAuthStore();
+const stops = useOrderStopsStore();
 const { t } = useI18n();
 
 const RECENTS_KEY = "lattice.ui.commandRecents";
@@ -121,7 +123,7 @@ const isOpen = computed({
   set: (v: boolean) => emit("update:open", v),
 });
 
-type ActionId = "approve-system-events" | "keyboard-shortcuts";
+type ActionId = "approve-system-events" | "keyboard-shortcuts" | "stop-orders";
 type Payload =
   | { type: "nav"; item: NavItem; icon: Component }
   | { type: "go"; to: RouteLocationRaw; icon: Component; object?: RecentObject }
@@ -300,7 +302,7 @@ async function refreshApprovals(): Promise<void> {
 }
 
 const showSystemApproveAction = computed(
-  () => pendingSystemApprovals.value.length > 0 && auth.can("network:apply"),
+  () => pendingSystemApprovals.value.length > 0 && auth.can("network:apply") && !stops.fleet,
 );
 
 function approvalTitle(approval: ApprovalView): string {
@@ -527,6 +529,21 @@ const actionEntries = computed<Entry[]>(() => {
       payload: { type: "nav", item: upcoming, icon: CalendarCheck },
     });
   }
+  // One of the two: stop, or the way to the switch that is on.
+  if (stops.canStopFleet) {
+    const stopped = !!stops.fleet;
+    const words = [t("orders.stop.paletteTerms"), t("orders.stop.paletteTerms", {}, { locale: "en" }), t("orders.stop.stopAll", {}, { locale: "en" })];
+    out.push({
+      key: "action:stop-orders",
+      group: "action",
+      label: stopped ? t("orders.stop.allow") : t("orders.stop.stopAll"),
+      detail: stopped ? t("orders.stop.paletteAllowDetail") : t("orders.stop.paletteDetail"),
+      terms: words,
+      payload: stopped
+        ? { type: "go", to: { name: "settings-security", hash: "#stop-orders" }, icon: Play }
+        : { type: "action", id: "stop-orders", icon: OctagonPause },
+    });
+  }
   out.push({
     key: "action:keyboard-shortcuts",
     group: "action",
@@ -622,6 +639,10 @@ function onPick(value: unknown) {
   if (!payload) return;
   if (payload.type === "action") {
     if (payload.id === "approve-system-events") void runApproveSystemEvents();
+    if (payload.id === "stop-orders") {
+      isOpen.value = false;
+      setTimeout(() => stops.ask({ scope: "fleet" }), 0);
+    }
     if (payload.id === "keyboard-shortcuts") {
       isOpen.value = false;
       // After the palette has let go of focus, or its close would take it back.

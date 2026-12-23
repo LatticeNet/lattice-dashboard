@@ -19,6 +19,8 @@ import { toast } from "@/lib/toast";
 import { Ban, CheckCircle2, ClipboardList, Lock, Play, RefreshCw, Search, TriangleAlert } from "lucide-vue-next";
 
 import { api, ApiError, type CapabilityImpact, type Node, type TaskView } from "@/lib/api";
+import { useOrderBlock } from "@/composables/useOrderBlock";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { describeNodeStatus, isReporting } from "@/lib/nodeStatus";
 import { statusMeta } from "@/lib/status";
@@ -149,6 +151,13 @@ const creating = ref(false);
 
 const nodesById = computed<Record<string, Node>>(() => Object.fromEntries(props.nodes.map((n) => [n.id, n])));
 const taskExecutionDisabled = computed(() => props.executionDisabled);
+const stops = useOrderStopsStore();
+const orderBlock = useOrderBlock();
+const disabledText = computed(() => (stops.known ? t("orders.block.fleet") : t("operations.tasks.taskExecutionDisabled")));
+/** Chosen machines that take no orders; the server refuses the whole task for one of them. */
+const refusingTargets = computed(() =>
+  taskExecutionDisabled.value ? [] : selectedTargets.value.filter((id) => orderBlock.blockOf(props.nodes.find((node) => node.id === id) ?? { id })),
+);
 
 function nodeRegion(node: Node): string {
   return [node.geo?.country, node.geo?.region].filter(Boolean).join(" / ") || t("operations.tasks.unknownRegion");
@@ -315,13 +324,16 @@ const queueBlocked = computed(() => {
   const noScript = !script.value.trim();
   if (noTargets && noScript) return t("operations.tasks.queueNeedsBoth");
   if (noTargets) return t("operations.tasks.queueNeedsTargets");
+  if (refusingTargets.value.length) {
+    return t("orders.block.targets", { names: preflightNames(refusingTargets.value.map((id) => props.nodes.find((node) => node.id === id)?.name || id)) });
+  }
   if (noScript) return t("operations.tasks.queueNeedsScript");
   return "";
 });
 
 async function createTask() {
   if (taskExecutionDisabled.value) {
-    toast.error(t("operations.tasks.taskExecutionDisabled"));
+    toast.error(disabledText.value);
     return;
   }
   if (!selectedTargets.value.length) {
@@ -364,14 +376,14 @@ async function createTask() {
         {{ !canRun
           ? $t('operations.tasks.requiresRunScope')
           : taskExecutionDisabled
-            ? $t('operations.tasks.taskExecutionDisabledHint')
+            ? (stops.known ? $t('orders.block.queue') : $t('operations.tasks.taskExecutionDisabledHint'))
             : $t('operations.tasks.queueTaskHint') }}
       </p>
     </div>
     <template v-if="canRun">
       <div v-if="taskExecutionDisabled" class="flex gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-text">
         <Ban class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <p>{{ $t('operations.tasks.taskExecutionDisabled') }}</p>
+        <p>{{ disabledText }}</p>
       </div>
       <form class="grid grid-cols-1 min-w-0 gap-5 xl:grid-cols-[minmax(360px,0.9fr)_1fr]" @submit.prevent="createTask">
         <div class="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
@@ -579,7 +591,7 @@ async function createTask() {
               <p v-if="queueBlocked" id="task-queue-blocked" class="text-xs text-muted-foreground" data-testid="composer-blocked">{{ queueBlocked }}</p>
               <Button
                 type="submit"
-                :disabled="creating || taskExecutionDisabled || !selectedTargets.length || !script.trim()"
+                :disabled="creating || taskExecutionDisabled || !selectedTargets.length || refusingTargets.length > 0 || !script.trim()"
                 :aria-describedby="queueBlocked ? 'task-queue-blocked' : undefined"
               >
                 <RefreshCw v-if="creating" class="size-4 animate-spin" aria-hidden="true" />

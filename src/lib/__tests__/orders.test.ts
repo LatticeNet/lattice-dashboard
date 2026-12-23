@@ -196,3 +196,30 @@ test("Retry-After reaches the caller in seconds", async () => {
   serve(() => json(429, { error: { code: "rate_limited", message: "x" } }));
   await assert.rejects(api.security.stepUp("1"), (error: unknown) => (error as ApiError).retryAfter === undefined);
 });
+
+test("a refusal by a switch reads in the console's words; an older server and the switch itself keep theirs", async () => {
+  let words = "Orders are stopped.";
+  setOrderPrompt({ ask: async () => "g1", refusedAgain: () => "", stopped: () => words });
+  for (const code of ["cutoff_active", "task_execution_disabled"]) {
+    serve(() => refused(code, 409, "server words"));
+    await assert.rejects(api.tasks.rerun("t1"), (error: unknown) => (error as ApiError).message === "Orders are stopped." && (error as ApiError).code === code);
+    await assert.rejects(api.security.orderStops.off({ scope: "fleet" }), (error: unknown) => (error as ApiError).serverMessage === "server words");
+  }
+  words = "";
+  await assert.rejects(api.tasks.rerun("t1"), (error: unknown) => (error as ApiError).serverMessage === "server words");
+  words = "x";
+  serve(() => refused("approval_stale", 409, "server words"));
+  await assert.rejects(api.approvals.approve("a1", true), (error: unknown) => (error as ApiError).serverMessage === "server words");
+});
+
+test("stopping orders sends the scope and the reason, and never asks for the second factor", async () => {
+  const sent = serve(() => json(200, { fleet: null, nodes: [], terminals_closed: 0, sessions_ended: 0 }));
+  promptWith(async () => "g1");
+  await api.security.orderStops.on({ scope: "node", node_id: "n1" }, "why");
+  await api.security.orderStops.off({ scope: "node", node_id: "n1" });
+  assert.deepEqual(sent.map((r) => [r.method, r.body]), [
+    ["POST", { scope: "node", node_id: "n1", reason: "why" }],
+    ["DELETE", { scope: "node", node_id: "n1" }],
+  ]);
+  assert.equal(asked, 0);
+});

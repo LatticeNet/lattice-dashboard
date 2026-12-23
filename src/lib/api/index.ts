@@ -1,5 +1,5 @@
 import { ApiError, http, type RequestOptions } from "./client";
-import { keepOrderGrant, sendOrder, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
+import { keepOrderGrant, sendOrder, sendStoppableOrder, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
 import { unwrapApproval, unwrapApprovalCounts } from "./approvalsEnvelope";
 import { afterReferenceChange } from "@/lib/referenceChanges";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@/lib/webauthn";
@@ -369,7 +369,7 @@ export const api = {
       agent_source_allowlist?: string[];
       group_ids?: string[];
       agent_launch?: AgentLaunchConfig;
-    }) => sendOrder((grant) => http.post<EnrollTokenResponse>("/api/nodes/enroll-token", { ...input, ...grant })),
+    }) => sendStoppableOrder((grant) => http.post<EnrollTokenResponse>("/api/nodes/enroll-token", { ...input, ...grant })),
     reconfigureCommand: (input: { node_id: string; agent_launch?: AgentLaunchConfig }) =>
       http.post<{
         node_id: string;
@@ -381,7 +381,7 @@ export const api = {
         agent_version?: string;
       }>("/api/nodes/reconfigure-command", input),
     rotateToken: (node_id: string) =>
-      sendOrder((grant) => http.post<{ node_id: string; token: string }>("/api/nodes/rotate-token", { node_id, ...grant })),
+      sendStoppableOrder((grant) => http.post<{ node_id: string; token: string }>("/api/nodes/rotate-token", { node_id, ...grant })),
     disable: (node_id: string, disabled: boolean) =>
       http.post<void>("/api/nodes/disable", { node_id, disabled }),
     // Edit a node's operator-owned identity and agent source policy after enrollment.
@@ -483,7 +483,7 @@ export const api = {
     }) =>
       // Only a script makes the node run something; the other modes are settings.
       input.mode === "script"
-        ? sendOrder((grant) => http.post<Node>("/api/nodes/ip-config", { ...input, ...grant }))
+        ? sendStoppableOrder((grant) => http.post<Node>("/api/nodes/ip-config", { ...input, ...grant }))
         : http.post<Node>("/api/nodes/ip-config", input),
   },
 
@@ -527,12 +527,12 @@ export const api = {
       // Confines the task to nodes in scope for this capability. Narrows only:
       // it can never reach a node the operator could not already target.
       capability?: string;
-    }) => sendOrder((grant) => http.post<TaskView>("/api/tasks", { ...input, ...grant })),
+    }) => sendStoppableOrder((grant) => http.post<TaskView>("/api/tasks", { ...input, ...grant })),
     // Re-queue a stored task by id. The script body stays server-side (task
     // views only expose its SHA), so rerun is a server re-create, not a resubmit.
-    rerun: (id: string) => sendOrder((grant) => http.post<TaskView>("/api/tasks/rerun", { id, ...grant })),
+    rerun: (id: string) => sendStoppableOrder((grant) => http.post<TaskView>("/api/tasks/rerun", { id, ...grant })),
     rerunNode: (id: string, node_id: string) =>
-      sendOrder((grant) => http.post<TaskView>("/api/tasks/rerun-node", { id, node_id, ...grant })),
+      sendStoppableOrder((grant) => http.post<TaskView>("/api/tasks/rerun-node", { id, node_id, ...grant })),
     cancel: (id: string) => http.post<TaskView>("/api/tasks/cancel", { id }),
     delete: (id: string) => http.post<{ ok: boolean }>("/api/tasks/delete", { id }),
   },
@@ -541,7 +541,7 @@ export const api = {
     list: (opts?: RequestOptions) =>
       http.get<{ sessions: TerminalSession[] }>("/api/terminal/sessions", undefined, opts),
     create: (input: { node_id: string; shell?: string; cols?: number; rows?: number }) =>
-      sendOrder((grant) => http.post<TerminalSession>("/api/terminal/sessions", { ...input, ...grant })),
+      sendStoppableOrder((grant) => http.post<TerminalSession>("/api/terminal/sessions", { ...input, ...grant })),
     events: (session_id: string, cursor = 0) =>
       http.get<TerminalEventsResponse>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/events`, {
         cursor,
@@ -610,7 +610,7 @@ export const api = {
     approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string) => {
       const body = { approval_id, queue_apply, plan_sha256 };
       return queue_apply
-        ? sendOrder((grant) => http.post<void>("/api/network/approvals/approve", { ...body, ...grant }))
+        ? sendStoppableOrder((grant) => http.post<void>("/api/network/approvals/approve", { ...body, ...grant }))
         : http.post<void>("/api/network/approvals/approve", body);
     },
     reject: (approval_id: string) =>
@@ -1128,15 +1128,15 @@ export const api = {
 
   users: {
     list: (opts?: RequestOptions) => http.get<{ users: UserView[] }>("/api/users", undefined, opts),
-    create: (input: UserCreateRequest) => sendOrder((grant) => http.post<UserView>("/api/users", { ...input, ...grant })),
-    update: (input: UserUpdateRequest) => sendOrder((grant) => http.post<UserView & AccountTokens>("/api/users/update", { ...input, ...grant })),
-    delete: (id: string) => sendOrder((grant) => http.post<{ ok: boolean }>("/api/users/delete", { id, ...grant })),
+    create: (input: UserCreateRequest) => sendStoppableOrder((grant) => http.post<UserView>("/api/users", { ...input, ...grant })),
+    update: (input: UserUpdateRequest) => sendStoppableOrder((grant) => http.post<UserView & AccountTokens>("/api/users/update", { ...input, ...grant })),
+    delete: (id: string) => sendStoppableOrder((grant) => http.post<{ ok: boolean }>("/api/users/delete", { id, ...grant })),
   },
 
   tokens: {
     list: (opts?: RequestOptions) => http.get<TokenView[]>("/api/tokens", undefined, opts),
     create: (input: TokenCreateRequest) =>
-      sendOrder((grant) => http.post<TokenCreateResponse>("/api/tokens", { ...input, ...grant })),
+      sendStoppableOrder((grant) => http.post<TokenCreateResponse>("/api/tokens", { ...input, ...grant })),
     revoke: (token_id: string) => http.post<TokenView>("/api/tokens/revoke", { token_id }),
     delete: (token_id: string) => http.post<{ ok: boolean }>("/api/tokens/delete", { token_id }),
   },

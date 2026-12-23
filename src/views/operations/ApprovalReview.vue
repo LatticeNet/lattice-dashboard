@@ -30,6 +30,7 @@ import { taskStateStyle } from "@/lib/taskLease";
 import { looksLikeShell } from "@/lib/shellTokens";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 
 import CopyButton from "@/components/common/CopyButton.vue";
 import NodeLabel from "@/components/common/NodeLabel.vue";
@@ -79,6 +80,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const stops = useOrderStopsStore();
 
 /* ------------------------------------------------------------------ */
 /* Why an approved plan has not applied                                */
@@ -268,7 +270,7 @@ function statusLabel(status: string): string {
           <p v-if="waiting.node_status_reason" class="mt-1 break-words text-xs">{{ waiting.node_status_reason }}</p>
         </template>
         <p class="mt-3 text-xs font-medium text-muted-foreground">{{ $t('operations.approvals.waiting.wayOutHeading') }}</p>
-        <p class="mt-1 break-words">{{ $t(approvalWaitWayKey(waiting.code)) }}</p>
+        <p class="mt-1 break-words">{{ waiting.code === "task_execution_disabled" && stops.known ? $t("orders.block.wayOut") : $t(approvalWaitWayKey(waiting.code)) }}</p>
       </template>
       <p v-else class="mt-2 break-words">{{ $t('operations.approvals.waiting.unexplainedBody') }}</p>
       <div class="mt-3 flex flex-wrap gap-2">

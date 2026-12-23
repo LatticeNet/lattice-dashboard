@@ -131,6 +131,13 @@ test("closing the active tab moves to its right neighbour, then left, then nothi
 
 // --- readiness and transport -----------------------------------------------
 
+test("a node that takes no orders is named as such, after the reasons nobody is there at all", () => {
+  const live = node({ id: "x", agent_runtime: { allow_terminal: true } });
+  assert.equal(connectReadiness(live, "auto").ready, true);
+  assert.deepEqual(connectReadiness(live, "auto", true), { ready: false, reason: "orders" });
+  assert.deepEqual(connectReadiness(node({ id: "x", online: false }), "auto", true), { ready: false, reason: "offline" });
+});
+
 test("Connect is off until a node is chosen, and names the one reason it stays off", () => {
   assert.deepEqual(connectReadiness(undefined, "auto"), { ready: false, reason: "no-node" });
   assert.deepEqual(connectReadiness(node({ id: "x", online: false }), "auto"), { ready: false, reason: "offline" });

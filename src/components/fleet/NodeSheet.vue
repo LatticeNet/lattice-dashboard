@@ -47,6 +47,7 @@ import { useMachineLinkReveal } from "@/composables/useMachineLinkReveal";
 import { usePluginContributions } from "@/composables/usePluginContributions";
 import { formatAge, formatBytes, formatDateTime, formatDuration, formatRelativeTime, isZeroTime } from "@/lib/format";
 import { describeNodeStatus, isReporting, nodeStatus, nodeStatusReason, nodeStatusSince } from "@/lib/nodeStatus";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAuthStore } from "@/stores/auth";
 import { buildNodeQueue } from "@/views/fleet/nodeTaskQueueModel";
 import { consoleAction, likelyUnpaid, machinesNeedRead, nodeMachine, type MachinesRead, type RenewalState } from "@/views/fleet/nodeMachineModel";
@@ -200,11 +201,13 @@ const VPN_CORE = "latticenet.vpn-core";
 const hasLines = computed(() => !!plugins.findPlugin(VPN_CORE));
 const linesTo = computed(() => ({ path: `/plugins/${VPN_CORE}/lines`, query: { view: "lines", q: node.value?.name ?? "" } }));
 
-const canTerminal = computed(() => auth.can("terminal:open") && !!node.value && isReporting(node.value));
+const orderBlock = useOrderBlock();
+const canTerminal = computed(() => auth.can("terminal:open") && !!node.value && isReporting(node.value) && !orderBlock.blockOf(node.value, "terminal"));
 const terminalReason = computed(() => {
   if (!auth.can("terminal:open")) return t("fleet.nodes.sheet.terminalNoScope");
   if (node.value && nodeStatus(node.value) === "disabled") return t("fleet.nodes.sheet.terminalDisabled");
   if (node.value && !isReporting(node.value)) return t("fleet.nodes.sheet.terminalNotReporting");
+  if (node.value && orderBlock.blockOf(node.value, "terminal")) return orderBlock.reason(node.value, "terminal");
   return "";
 });
 

@@ -14,9 +14,11 @@ import { setOrderPrompt } from "@/lib/api";
 import StepUpDialog from "@/components/common/StepUpDialog.vue";
 import { useStepUp } from "@/composables/useStepUp";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 
 const { t } = useI18n();
 const auth = useAuthStore();
+const stops = useOrderStopsStore();
 // Getters: this lives as long as the console, and the language can change.
 const stepUp = useStepUp({
   get required() {
@@ -38,6 +40,12 @@ setOrderPrompt({
     return stepUp.request();
   },
   refusedAgain: () => t("orders.check.refusedAgain"),
+  stopped: () => {
+    // A server without the switches has one of the two codes for its start option, and its own words for it.
+    if (!stops.known) return "";
+    void stops.read(true);
+    return t("orders.stop.refused");
+  },
 });
 onBeforeUnmount(() => setOrderPrompt(undefined));
 </script>

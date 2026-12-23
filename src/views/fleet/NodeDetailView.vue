@@ -26,6 +26,7 @@ import {
   Gauge,
   Globe,
   KeyRound,
+  OctagonPause,
   Power,
   RefreshCw,
   RotateCw,
@@ -68,7 +69,9 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useLayer } from "@/composables/useLayer";
 import { useProof } from "@/composables/useProof";
 import { useMetricBuffer } from "@/composables/useMetricBuffer";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import { hasNeverReported, statusMeta } from "@/lib/status";
 import {
   describeNodeStatus,
@@ -96,6 +99,7 @@ import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue"
 import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
 import SettingsSection from "@/components/fleet/SettingsSection.vue";
+import OrderStopPanel from "@/components/security/OrderStopPanel.vue";
 import AgentLoopPanel from "@/components/fleet/AgentLoopPanel.vue";
 import DataState from "@/components/common/DataState.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -392,6 +396,7 @@ const HASH_LAYER: Readonly<Record<string, NodeLayer>> = {
   "#node-geo": "settings",
   "#node-identity": "settings",
   "#node-updates": "settings",
+  "#node-orders": "settings",
   "#node-danger": "settings",
 };
 
@@ -579,9 +584,16 @@ const statusBadge = computed(() => ({
   label: t(statusInfo.value.labelKey),
 }));
 
-/** Why the header offers no terminal: the node is disabled, or its agent is not reporting. */
+/** Orders to the machine: whether something keeps them from it, and the switch of its own. */
+const orderBlock = useOrderBlock();
+const stops = useOrderStopsStore();
+const terminalBlocked = computed(() => (node.value && isReporting(node.value) ? orderBlock.reason(node.value, "terminal") : ""));
+const ownStop = computed(() => (node.value ? stops.nodeStop(node.value.id) : null));
+
+/** Why the header offers no terminal: the node is disabled, its agent is not reporting, or it takes no orders. */
 const terminalOffText = computed(() => {
   const n = node.value;
+  if (terminalBlocked.value) return terminalBlocked.value;
   return n && (n.disabled || nodeStatus(n) === "disabled") ? t("fleet.nodes.detail.terminalOffDisabled") : t("fleet.nodes.detail.terminalOffNotReporting");
 });
 
@@ -927,7 +939,7 @@ function goBack() {
 }
 
 function openTerminal() {
-  if (!canOpenTerminal.value || !node.value || !isReporting(node.value)) return;
+  if (!canOpenTerminal.value || !node.value || !isReporting(node.value) || terminalBlocked.value) return;
   router.push({ name: "terminal", query: { node_id: node.value.id, connect: "1" } });
 }
 
@@ -1574,6 +1586,13 @@ const headerActions = computed<RowMenuItem[]>(() => {
       run: () => requestDisable(!n.disabled),
     },
     {
+      key: "stopOrders",
+      label: t("orders.stop.stopNode"),
+      icon: OctagonPause,
+      hidden: !stops.canStopNode || !!ownStop.value || !!stops.fleet,
+      run: () => stops.ask({ scope: "node", node_id: n.id }, n.name || n.id),
+    },
+    {
       key: "delete",
       label: t("fleet.nodes.detail.deleteNode"),
       icon: Trash2,
@@ -1614,7 +1633,7 @@ async function saveDebug(): Promise<void> {
         {{ statusBadge.label }}
       </span>
       <Button
-        v-if="canOpenTerminal && isReporting(node)"
+        v-if="canOpenTerminal && isReporting(node) && !terminalBlocked"
         size="sm"
         class="ms-auto shrink-0 pointer-coarse:min-w-11"
         :aria-label="$t('fleet.nodes.list.openTerminal')"
@@ -1667,6 +1686,11 @@ async function saveDebug(): Promise<void> {
           </p>
           <!-- Why the word says what it says, printed rather than hidden behind a hover. -->
           <p class="text-sm text-muted-foreground">{{ statusReason || $t(statusInfo.hintKey) }}</p>
+          <p v-if="ownStop" class="flex flex-wrap items-baseline gap-x-2 text-sm text-warning-text" data-testid="node-orders-stopped">
+            <OctagonPause class="size-4 shrink-0 self-center" aria-hidden="true" />
+            {{ $t('orders.stop.nodeNotice') }}
+            <RouterLink :to="{ hash: '#node-orders' }" class="text-foreground underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{{ $t('orders.stop.bannerLink') }}</RouterLink>
+          </p>
           <p v-if="node.comment" class="flex items-start gap-2 rounded-md bg-muted/30 p-2.5 text-sm text-muted-foreground">
             <ScrollText class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span class="whitespace-pre-wrap">{{ node.comment }}</span>
@@ -2730,6 +2754,10 @@ async function saveDebug(): Promise<void> {
               {{ $t('common.actions.save') }}
             </Button>
           </template>
+        </SettingsSection>
+
+        <SettingsSection v-if="stops.known" id="node-orders" class="scroll-mt-20" :title="$t('orders.stop.nodeTitle')" :description="$t('orders.stop.nodeDescription')">
+          <OrderStopPanel :node-id="node.id" :node-name="node.name || node.id" />
         </SettingsSection>
 
         <!-- Danger zone, last. Disable is reversible and is not drawn red (design 23, 3.8). -->

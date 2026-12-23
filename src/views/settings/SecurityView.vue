@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   AlertTriangle,
   Check,
@@ -11,6 +11,7 @@ import {
   KeyRound,
   LockKeyhole,
   LogOut,
+  OctagonPause,
   Pencil,
   Plus,
   RefreshCw,
@@ -29,11 +30,13 @@ import {
 import { useStepUp } from "@/composables/useStepUp";
 import { stepUpRefusalText } from "@/lib/stepUpRefusal";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderStopsStore } from "@/stores/orderStops";
 import { cn } from "@/lib/utils";
 
 import { formatClock, formatDateTime } from "@/lib/format";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import OrderStopPanel from "@/components/security/OrderStopPanel.vue";
 import AccountTokensChoice from "@/components/settings/AccountTokensChoice.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
@@ -89,6 +92,21 @@ const noSecondFactor = computed(() => auth.principal?.order_step_up === "no_seco
 async function rereadPrincipal(): Promise<void> {
   if (auth.principal?.order_step_up) await auth.bootstrap();
 }
+
+/* The banner on every page links here, to #stop-orders. */
+const stops = useOrderStopsStore();
+const route = useRoute();
+const stopSection = ref<HTMLElement | null>(null);
+watch(
+  () => [route.hash, !!stopSection.value] as const,
+  async ([hash, there]) => {
+    if (hash !== "#stop-orders" || !there) return;
+    await nextTick();
+    stopSection.value?.scrollIntoView({ block: "start" });
+    stopSection.value?.focus({ preventScroll: true });
+  },
+  { immediate: true, flush: "post" },
+);
 
 const totpCard = ref<HTMLElement | null>(null);
 /** From the notice to the enrolment itself, started and in view. */
@@ -497,6 +515,21 @@ onMounted(loadPasskeys);
           </Button>
         </div>
       </div>
+    </section>
+
+    <section v-if="stops.known" id="stop-orders" ref="stopSection" tabindex="-1" class="scroll-mt-4 rounded-xl outline-none" aria-labelledby="stop-orders-title">
+      <Card>
+        <CardHeader>
+          <CardTitle id="stop-orders-title" class="flex items-center gap-2">
+            <OctagonPause class="size-4 text-muted-foreground" aria-hidden="true" />
+            {{ $t("orders.stop.title") }}
+          </CardTitle>
+          <CardDescription>{{ $t("orders.stop.description") }}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <OrderStopPanel />
+        </CardContent>
+      </Card>
     </section>
 
     <div class="grid grid-cols-1 min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">

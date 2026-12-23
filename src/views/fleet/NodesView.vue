@@ -26,6 +26,7 @@ import { bindQueryParam } from "@/composables/useQueryParam";
 import { bindRouteOpen } from "@/composables/useRouteOpen";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import { createConfirmReturn } from "./confirmFocus";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAuthStore } from "@/stores/auth";
 import { countryName, splitNamePrefix } from "@/lib/fleet";
 import { NO_VALUE, formatBytes, formatBytesPerSec, formatRelativeTime } from "@/lib/format";
@@ -581,21 +582,23 @@ function rateCell(node: Node, direction: "rx" | "tx"): MetricCell {
   return { text, title: totals, stale: false };
 }
 
+const orderBlock = useOrderBlock();
 function openTerminal(node: Node): void {
-  if (!canOpenTerminal.value || !isReporting(node)) return;
+  if (!canOpenTerminal.value || !isReporting(node) || orderBlock.blockOf(node, "terminal")) return;
   window.open(`/terminal?node_id=${encodeURIComponent(node.id)}&connect=1`, "_blank", "noopener");
 }
 
 function menuFor(node: Node): RowMenuItem[] {
   const reporting = isReporting(node);
+  const blocked = orderBlock.reason(node, "terminal");
   return [
     {
       key: "terminal",
       label: t("fleet.nodes.list.openTerminal"),
       icon: SquareTerminal,
       hidden: !canOpenTerminal.value,
-      disabled: !reporting,
-      reason: reporting ? undefined : nodeStatus(node) === "disabled" ? t("fleet.nodes.sheet.terminalDisabled") : t("fleet.nodes.sheet.terminalNotReporting"),
+      disabled: !reporting || !!blocked,
+      reason: reporting ? blocked || undefined : nodeStatus(node) === "disabled" ? t("fleet.nodes.sheet.terminalDisabled") : t("fleet.nodes.sheet.terminalNotReporting"),
       run: () => openTerminal(node),
     },
     {

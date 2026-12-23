@@ -67,6 +67,11 @@ export interface OrderPrompt {
   ask: () => Promise<string>;
   /** Shown when the server asks again right after a completed check. */
   refusedAgain: () => string;
+  /**
+   * The server refused because orders are stopped: the sentence to show in
+   * place of its own, or "" to keep that one. The console reads the switches.
+   */
+  stopped?: () => string;
 }
 
 export class OrderNotSentError extends ApiError {
@@ -122,6 +127,25 @@ function askOnce(from: OrderPrompt): Promise<string> {
     asking = undefined;
   });
   return asking;
+}
+
+/** What the server answers an order while a switch is on: a terminal by one code, tasks and approvals by the other. */
+const STOPPED_CODES = new Set([CUTOFF_ACTIVE_CODE, "task_execution_disabled"]);
+
+/** The error a page shows: the server's, but for a switch that is on in the console's words. */
+function told(error: unknown): unknown {
+  if (!(error instanceof ApiError) || error.status !== 409 || !STOPPED_CODES.has(error.code)) return error;
+  const words = prompt?.stopped?.();
+  return words ? new ApiError(error.status, error.code, words, undefined, error.body) : error;
+}
+
+/** An order, with a refusal by a switch in the console's words. Lifting a switch is refused for its own reason, so it uses sendOrder. */
+export async function sendStoppableOrder<T>(send: (grant: OrderGrantField) => Promise<T>): Promise<T> {
+  try {
+    return await sendOrder(send);
+  } catch (error) {
+    throw told(error);
+  }
 }
 
 /**

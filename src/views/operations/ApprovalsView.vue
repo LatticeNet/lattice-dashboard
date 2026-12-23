@@ -47,6 +47,7 @@ import {
   type ApprovalView,
   type Node,
 } from "@/lib/api";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { bindLayer } from "@/composables/useLayer";
 import { provideNodeDirectory } from "@/composables/useNodeDirectory";
@@ -734,6 +735,15 @@ function reviewNext(): void {
   sheet.open(next.id);
   focusSheetTitle();
 }
+
+/** Why an approval cannot be sent on to its machine now: Approve is off and says so. Rejecting is no order. */
+const orderBlock = useOrderBlock();
+function applyBlocked(approval: ApprovalView | null | undefined): string {
+  if (!approval) return "";
+  return orderBlock.reason(nodes.value.find((node) => node.id === approval.node_id) ?? { id: approval.node_id });
+}
+/** The first reason among a group's plans: the batch would fail on that one. */
+const groupBlocked = (items: readonly ApprovalView[]): string => items.map(applyBlocked).find(Boolean) ?? "";
 
 async function approve(approval: ApprovalView, queueApply: boolean): Promise<void> {
   pending.value = approval.id;
@@ -1440,6 +1450,7 @@ function refreshAll(): void {
                   </p>
                   <p class="mt-0.5 break-words">{{ batches[group.key]?.error }}</p>
                 </div>
+                <p v-if="canDecide(group.items[0]) && groupBlocked(group.items)" class="text-xs text-warning-text" data-testid="approvals-card-stopped">{{ groupBlocked(group.items) }}</p>
                 <p v-if="!canDecide(group.items[0])" class="text-xs text-muted-foreground" data-testid="approvals-card-readonly">
                   {{ extraScope(group.items[0]!)
                     ? $t('operations.approvals.events.readOnlyScope', { scope: extraScope(group.items[0]!) }, group.items.length)
@@ -1463,7 +1474,7 @@ function refreshAll(): void {
                       type="button"
                       size="sm"
                       data-card-primary
-                      :disabled="!canDecide(group.items[0]) || !!batches[group.key]?.running"
+                      :disabled="!canDecide(group.items[0]) || !!batches[group.key]?.running || !!groupBlocked(group.items)"
                       @click="askApproveGroup(group)"
                     >
                       <Play class="size-4" aria-hidden="true" />
@@ -1766,7 +1777,8 @@ function refreshAll(): void {
            instead of sitting first with equal weight, and is not offered for
            line-user and managed-line plans, which the server refuses it for. -->
       <template v-if="openRecord && openRecord.status === 'pending' && !isStale(openRecord)" #actions>
-        <Button type="button" size="sm" :disabled="!canDecide(openRecord) || pending === openRecord.id" @click="approve(openRecord, true)">
+        <p v-if="canDecide(openRecord) && applyBlocked(openRecord)" class="w-full text-xs text-warning-text" data-testid="approvals-sheet-stopped">{{ applyBlocked(openRecord) }}</p>
+        <Button type="button" size="sm" :disabled="!canDecide(openRecord) || pending === openRecord.id || !!applyBlocked(openRecord)" @click="approve(openRecord, true)">
           <RefreshCw v-if="pending === openRecord.id" class="size-4 animate-spin" aria-hidden="true" />
           <Play v-else class="size-4" aria-hidden="true" />
           {{ appliesOnApproval(openRecord) ? $t('operations.approvals.approveAndApply') : $t('operations.approvals.approveAndQueue') }}
