@@ -9,11 +9,11 @@ import { computed, useId } from "vue";
 
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { MAX_NETWORKS, TOKEN_LIFETIME_DAYS, endlessBlockers, parseNetworks, type TokenLifetime } from "@/views/settings/tokenModel";
+import { TOKEN_LIFETIME_DAYS, endlessBlockers, parseNetworks, type TokenLifetime } from "@/views/settings/tokenModel";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-const props = defineProps<{ scopes: readonly string[]; submitAttempted: boolean }>();
+const props = defineProps<{ scopes: readonly string[]; submitAttempted: boolean; /** The server's sentence about the networks, "" when it had none. */ refused?: string }>();
 const lifetime = defineModel<TokenLifetime>("lifetime", { required: true });
 const networks = defineModel<string>("networks", { required: true });
 
@@ -24,7 +24,7 @@ const endsAt = computed(() => (lifetime.value === "endless" ? "" : formatDateTim
 const parsed = computed(() => parseNetworks(networks.value));
 /** A half-typed address is not an error yet: the last entry waits for the field to be left or the form sent. */
 const touched = defineModel<boolean>("touched", { default: false });
-const showProblem = computed(() => (touched.value || props.submitAttempted) && (parsed.value.invalid.length > 0 || parsed.value.networks.length > MAX_NETWORKS));
+const showProblem = computed(() => !!props.refused || ((touched.value || props.submitAttempted) && parsed.value.invalid.length > 0));
 </script>
 
 <template>
@@ -79,8 +79,8 @@ const showProblem = computed(() => (touched.value || props.submitAttempted) && (
       @blur="touched = true"
     />
     <p :id="`${id}-networks-note`" :class="cn('text-xs break-words', showProblem ? 'text-destructive' : 'text-muted-foreground')" :role="showProblem ? 'alert' : undefined">
-      <template v-if="showProblem && parsed.invalid.length">{{ $t("orders.tokens.networks.invalid", { entries: parsed.invalid.join(", ") }) }}</template>
-      <template v-else-if="showProblem">{{ $t("orders.tokens.networks.tooMany", { n: MAX_NETWORKS }) }}</template>
+      <template v-if="showProblem && !refused">{{ $t("orders.tokens.networks.invalid", { entries: parsed.invalid.join(", ") }) }}</template>
+      <template v-else-if="refused">{{ refused }}</template>
       <template v-else>{{ $t("orders.tokens.networks.hint") }}</template>
     </p>
   </div>

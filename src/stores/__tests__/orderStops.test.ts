@@ -76,3 +76,124 @@ test("the switch for all machines is for an administrator of all machines", () =
   assert.equal(stops.canStopFleet, false);
   assert.equal(stops.canStopNode, true);
 });
+
+const OFF = { fleet: null, nodes: [] };
+const nodeStop = (id: string) => ({ node_id: id, source: "api", reason: "r", at: "2026-01-01T00:00:00Z" });
+
+test("off is said only after a read that succeeded: any failure after it makes the state unknown", async () => {
+  for (const [status, body] of [[403, {}], [404, {}], [502, {}], [200, { fleet: null }], [200, {}], [200, "<html>"], [200, { fleet: null, nodes: null }], [200, { fleet: "yes", nodes: [] }]] as const) {
+    setActivePinia(createPinia());
+    signIn();
+    const stops = useOrderStopsStore();
+    assert.equal(stops.stateOf(), "unknown", "before the first read");
+    answer = () => json(200, OFF);
+    await stops.read(true);
+    assert.equal(stops.stateOf(), "off");
+    assert.equal(stops.stateOf("n1"), "off");
+    answer = () => json(status, body);
+    await stops.read(true);
+    assert.equal(stops.stateOf(), "unknown", `${status} ${JSON.stringify(body)}`);
+    assert.equal(stops.stateOf("n1"), "unknown");
+    assert.equal(stops.nodeStop("n1"), null);
+  }
+});
+
+test("a server that cannot be reached leaves the state unknown", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  answer = () => json(200, OFF);
+  await stops.read(true);
+  answer = () => {
+    throw new TypeError("network");
+  };
+  await stops.read(true);
+  assert.equal(stops.stateOf(), "unknown");
+});
+
+test("an old answer is no answer: off turns into unknown when no read follows, on stays on and is not sure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+  signIn();
+  const stops = useOrderStopsStore();
+  answer = () => json(200, OFF);
+  await stops.read(true);
+  t.mock.timers.tick(60_000);
+  assert.equal(stops.stateOf(), "off", "one missed poll is not old");
+  t.mock.timers.tick(60_000);
+  assert.equal(stops.stateOf(), "unknown");
+  answer = () => json(200, FLEET);
+  await stops.read(true);
+  assert.equal(stops.sure, true);
+  t.mock.timers.tick(120_000);
+  assert.equal(stops.stateOf(), "on");
+  assert.equal(stops.sure, false);
+});
+
+test("a machine under the switch for all machines: its own switch is off, and orders do not go to it", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  await stops.read();
+  assert.equal(stops.stateOf("n1"), "off");
+  assert.equal(stops.hold("n1"), "fleet");
+});
+
+test("the answer to a change is checked like a read", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  answer = () => json(502, {});
+  stops.take({} as never);
+  assert.equal(stops.stateOf(), "unknown");
+  assert.equal(stops.hold("n1"), null);
+});
+
+/** Turn a switch on against a server whose POST answers `post` and whose next read answers `get`. */
+async function turnOn(scope: { scope: "fleet" } | { scope: "node"; node_id: string }, post: () => Response, get: () => Response) {
+  setActivePinia(createPinia());
+  signIn();
+  const stops = useOrderStopsStore();
+  answer = () => json(200, OFF);
+  await stops.read(true);
+  globalThis.fetch = (async (_path: string, init?: RequestInit) => (init?.method === "POST" ? post() : get())) as typeof fetch;
+  stops.ask(scope, "edge-01");
+  const outcome = await stops.turnOn(scope, "edge-01", "why");
+  return { stops, outcome: outcome.kind };
+}
+const lost = (): Response => {
+  throw new TypeError("network");
+};
+const says = (status: number, message: string) => () => json(status, { error: { code: "x", message } });
+
+test("what a switch-on came to is read from the state, not from the answer alone", async () => {
+  const fleet = { scope: "fleet" } as const;
+  const node = { scope: "node", node_id: "n1" } as const;
+  const cases: [typeof fleet | typeof node, () => Response, () => Response, string, string][] = [
+    [fleet, () => json(200, { ...FLEET, terminals_closed: 1, sessions_ended: 0 }), lost, "done", "a plain success"],
+    [fleet, lost, () => json(200, FLEET), "done", "the answer was lost, the switch is on"],
+    [fleet, says(502, "gateway"), () => json(200, FLEET), "done", "a gateway lost the answer"],
+    [fleet, says(500, "disk"), () => json(200, FLEET), "unsaved", "on, but not written down"],
+    [fleet, says(403, "no"), () => json(200, OFF), "off", "refused"],
+    [fleet, lost, lost, "unknown", "nothing is known"],
+    [fleet, lost, says(403, "no"), "unknown", "the read is refused"],
+    [node, lost, () => json(200, { fleet: null, nodes: [nodeStop("n1")] }), "done", "one machine, lost answer"],
+    [node, says(500, "disk"), () => json(200, FLEET), "underFleet", "its own switch did not go on, the one for all is on"],
+    [node, says(403, "no"), () => json(200, OFF), "off", "one machine, refused"],
+  ];
+  for (const [scope, post, get, expected, name] of cases) {
+    const { outcome, stops } = await turnOn(scope, post, get);
+    assert.equal(outcome, expected, name);
+    assert.equal(!!stops.failure, expected !== "done", name);
+  }
+});
+
+test("a failed switch-on stays until it is dealt with", async () => {
+  const { stops } = await turnOn({ scope: "fleet" }, says(403, "no"), () => json(200, OFF));
+  stops.asking = null;
+  await stops.read(true);
+  assert.equal(stops.failure?.kind, "off", "closing the dialog and the next poll do not take it down");
+  stops.dismiss();
+  assert.equal(stops.failure, null);
+  const again = await turnOn({ scope: "fleet" }, lost, lost);
+  answer = () => json(200, FLEET);
+  globalThis.fetch = (async () => answer()) as typeof fetch;
+  await again.stops.read(true);
+  assert.equal(again.stops.failure, null, "the switch turned out to be on: that is the answer");
+});

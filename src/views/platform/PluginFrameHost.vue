@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { toast } from "@/lib/toast";
 import { AlertTriangle, PlugZap, RefreshCw } from "lucide-vue-next";
 
-import { api, type PluginInterfaceContract, type PluginUIRuntime } from "@/lib/api";
+import { api, endOrders, onOrdersEnded, type PluginInterfaceContract, type PluginUIRuntime } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -15,6 +15,7 @@ import {
   resolvePluginFrameURL,
   type BridgeHostMessage,
   type PluginPageState,
+  promptsInTurn,
   type PluginStepUpRequest,
 } from "./pluginBridgeModel";
 import {
@@ -276,8 +277,8 @@ async function copyForFrame(text: string): Promise<boolean> {
 /**
  * The console's step-up for a plugin call the server answered
  * step_up_required (pluginBridgeModel.ts). One prompt at a time: a second
- * call that needs one while the first is open is answered as cancelled, so
- * a frame cannot stack prompts. The grant is handed to the session, which
+ * call that needs one waits for the first (promptsInTurn), so a frame cannot
+ * stack prompts, and cancel ends both. The grant is handed to the session, which
  * adds it to that one call; it is never posted to the frame.
  */
 const frameStepUp = useStepUp({
@@ -299,13 +300,14 @@ function answerConfirm(ok: boolean): void {
   settleConfirm = undefined;
 }
 
-async function stepUpForFrame(request: PluginStepUpRequest): Promise<string> {
-  if (stepUpAsk.value) throw new Error("another step-up is open");
+onScopeDispose(onOrdersEnded(() => answerConfirm(false)));
+
+const stepUpForFrame = promptsInTurn(async (request: PluginStepUpRequest): Promise<string> => {
   const fresh = frameStepUp.peek();
   stepUpAsk.value = { plugin: props.pluginName, service: request.service, method: request.method, confirm: !!fresh };
   const onAbort = () => {
     if (stepUpAsk.value?.confirm) answerConfirm(false);
-    else frameStepUp.cancel();
+    else frameStepUp.abandon();
   };
   request.signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -321,11 +323,11 @@ async function stepUpForFrame(request: PluginStepUpRequest): Promise<string> {
     request.signal.removeEventListener("abort", onAbort);
     stepUpAsk.value = null;
   }
-}
+});
 
 function teardownSession() {
   if (stepUpAsk.value?.confirm) answerConfirm(false);
-  else if (stepUpAsk.value) frameStepUp.cancel();
+  else if (stepUpAsk.value) frameStepUp.abandon();
   session?.dispose();
   session = undefined;
   sourceWindow = null;
@@ -358,6 +360,7 @@ function armSession() {
     ready: markReady,
     clipboard: copyForFrame,
     stepUp: stepUpForFrame,
+    stepUpCancelled: () => t("orders.check.notSent"),
     pageState: () => route.query,
     state: writePageState,
   });
@@ -546,6 +549,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <PluginStepUpDialog :step-up="frameStepUp" :ask="stepUpAsk" @confirm="answerConfirm(true)" @cancel="answerConfirm(false)" />
+    <PluginStepUpDialog :step-up="frameStepUp" :ask="stepUpAsk" @confirm="answerConfirm(true)" @cancel="endOrders()" />
   </div>
 </template>

@@ -124,7 +124,6 @@ import {
   formatCountdown,
   isCoverageFilter,
   isPostureFilter,
-  knockGate,
   membersToFile,
   newestObservation,
   orderForBoard,
@@ -138,7 +137,9 @@ import {
   revealAffordance,
   revertingNodes,
   rowHistory,
-  sshPosture,
+  realityWithheld,
+  rowPosture,
+  type RowPosture,
   summarizeBatch,
   timerRunning,
   withRetirements,
@@ -804,6 +805,7 @@ const proofSegments = computed<ProofSegment[]>(() => [
   { key: "password", text: t("networking.sshGuard.proof.passwordOpen", { n: postures.value.password_open }) },
   { key: "partial", text: t("networking.sshGuard.proof.partial", { n: postures.value.partial }) },
   { key: "unknown", text: t("networking.sshGuard.proof.postureUnknown", { n: postures.value.unknown }) },
+  ...(postures.value.withheld ? [{ key: "withheld", text: t("networking.sshGuard.proof.postureWithheld", { n: postures.value.withheld }) }] : []),
   { key: "confirmed", text: t("networking.sshGuard.proof.confirmed", { n: proof.value.confirmed }) },
   { key: "failed-arms", text: t("networking.sshGuard.proof.failedArms", { n: proof.value.failedArms }) },
   { key: "reverting", text: t("networking.sshGuard.proof.reverting", { n: proof.value.reverting }) },
@@ -813,8 +815,9 @@ function retryProof(): void {
   statusQuery.refresh();
 }
 
+const withheldNow = (nodeId: string): boolean => realityWithheld(nodesById.value.get(nodeId), summariesById.value.get(nodeId));
 const evidence = computed(
-  () => new Map(states.value.map((s) => [s.nodeId, foldReality(s.nodeId, summariesById.value, realityDetails.value)] as const)),
+  () => new Map(states.value.map((s) => [s.nodeId, foldReality(s.nodeId, summariesById.value, realityDetails.value, withheldNow(s.nodeId))] as const)),
 );
 
 /*
@@ -823,38 +826,28 @@ const evidence = computed(
  * table list when it does not. Never from the approvals: what became of the
  * last arm is history and is printed as such under the badge.
  */
-interface RowPosture {
-  posture: SshPosture;
-  gate: boolean;
-  /** The server's own sentence for the posture, when it gave one. */
-  reason?: string;
-}
-const rowPosture = computed(
+const postureRows = computed(
   () =>
     new Map(
       fleet.value.map((s) => {
-        const status = statusById.value.get(s.nodeId);
-        const detail = realityDetails.value.get(s.nodeId);
-        const row: RowPosture = {
-          posture: sshPosture(status, detail),
-          gate: knockGate(status, knockRows.value.get(s.nodeId), detail),
-        };
-        if (status?.posture?.reason) row.reason = status.posture.reason;
+        const row = rowPosture(withheldNow(s.nodeId), statusById.value.get(s.nodeId), knockRows.value.get(s.nodeId), realityDetails.value.get(s.nodeId));
         return [s.nodeId, row] as const;
       }),
     ),
 );
 function postureOf(nodeId: string): RowPosture {
-  return rowPosture.value.get(nodeId) ?? { posture: "unknown", gate: false };
+  return postureRows.value.get(nodeId) ?? { posture: "unknown", gate: false };
 }
-const postures = computed(() => postureCounts([...rowPosture.value.values()].map((r) => r.posture)));
+const postures = computed(() => postureCounts([...postureRows.value.values()].map((r) => r.posture)));
 
 /** Which knock control the row offers, from the gate and what the control plane holds. */
 function rowReveal(state: NodeGuardState) {
   return revealAffordance(postureOf(state.nodeId).gate, knockRowKnowledge(state, knockRows.value.get(state.nodeId)).knowledge);
 }
 
-const POSTURE_KEY: Record<SshPosture, string> = { secured: "secured", password_open: "passwordOpen", partial: "partial", unknown: "unknown" };
+const POSTURE_KEY: Record<SshPosture, string> = { secured: "secured", password_open: "passwordOpen", partial: "partial", unknown: "unknown", withheld: "withheld" };
+/** A chip for withheld only on a fleet that has such a machine, or while it is the filter. */
+const postureFilters = computed(() => POSTURE_FILTERS.filter((key) => key !== "withheld" || postureChipCounts.value.withheld > 0 || postureFilter.value === "withheld"));
 
 /**
  * The posture badge's word. "secured" beside an amber legacy port on the same
@@ -1469,7 +1462,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
       data-testid="posture-chips"
     >
       <button
-        v-for="key in POSTURE_FILTERS"
+        v-for="key in postureFilters"
         :key="key"
         type="button"
         :aria-pressed="postureFilter === key"

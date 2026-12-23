@@ -20,7 +20,8 @@
  *   ?ask=cancel             the same, closed again: nothing was sent
  *                           by hand: 000000 is wrong, 999999 is one too many, any other code works once
  *   ?stop=fleet|node|file|start   orders are stopped: by a person, for edge-01, by the file, by a start option
- *   ?save=fail              the switch goes on but could not be saved
+ *   ?stop=unread            the state of the switch cannot be read
+ *   ?save=fail|refused|lost turning the switch on: on but not saved, refused, or no answer at all
  *   ?level=frozen|observe|private|less|all   edge-01's own level; all sets it on edge-01 to edge-04
  *   ?accept=conflict        edge-01 withholds more by the time it is accepted
  *   ?theme=light|dark  ?lang=en|zh-CN

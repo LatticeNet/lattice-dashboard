@@ -118,8 +118,9 @@ const stepLabel = computed(() => {
     <CardContent>
       <p v-if="withheld" class="mb-3 text-sm text-muted-foreground" data-withheld>{{ $t('orders.withheld.metrics') }}</p>
       <p v-if="disabled" class="text-sm text-muted-foreground">{{ $t(block === 'unavailable' ? 'platform.system.nodeHistory.unavailable' : 'platform.system.nodeHistory.disabled') }}</p>
+      <!-- Withheld and nothing kept from before: the sentence above is all there is to say. -->
       <DataState
-        v-else
+        v-else-if="!withheld || !data || panels.length"
         :loading="query.loading.value"
         :error="query.error.value"
         :has-data="!!data"

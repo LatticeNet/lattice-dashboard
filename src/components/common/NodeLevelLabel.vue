@@ -2,7 +2,8 @@
 /**
  * What a machine says about itself, beside its name: a quiet word for one that
  * reports less or takes no orders by choice, a warning for one whose orders
- * were stopped by hand on the machine. Nothing for an open machine.
+ * were stopped by hand on the machine. Nothing for an open machine. One root,
+ * so a class from the page lands on it.
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -23,11 +24,16 @@ const marks = computed(() => {
 </script>
 
 <template>
-  <span
-    v-for="mark in marks"
-    :key="mark.key"
-    :class="cn('inline-block shrink-0 whitespace-nowrap rounded-sm border px-1 text-xs font-normal leading-4', mark.warn ? 'border-warning/50 text-warning-text' : 'border-border text-muted-foreground')"
-    :title="mark.title"
-    :data-level="mark.key"
-  >{{ mark.text }}<span class="sr-only">. {{ mark.title }}</span></span>
+  <span v-if="marks.length" class="inline-flex shrink-0 flex-wrap items-center gap-1">
+    <span
+      v-for="mark in marks"
+      :key="mark.key"
+      :class="cn('inline-block whitespace-nowrap rounded-sm border px-1 text-xs font-normal leading-4', mark.warn ? 'border-warning/50 text-warning-text' : 'border-border text-muted-foreground')"
+      :title="mark.title"
+      :data-level="mark.key"
+    >
+      {{ mark.text }}
+      <span class="sr-only">{{ mark.title }}</span>
+    </span>
+  </span>
 </template>

@@ -1,5 +1,5 @@
 import { ApiError, http, type RequestOptions } from "./client";
-import { keepOrderGrant, sendOrder, sendStoppableOrder, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
+import { keepingOrderGrant, sendOrder, sendStoppableOrder, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
 import { unwrapApproval, unwrapApprovalCounts } from "./approvalsEnvelope";
 import { afterReferenceChange } from "@/lib/referenceChanges";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@/lib/webauthn";
@@ -296,13 +296,11 @@ export const api = {
 
   security: {
     // Whoever asked for the check, its answer also covers the next orders.
-    stepUp: (code: string) => http.post<StepUpResponse>("/api/security/step-up", { code }).then(keepOrderGrant),
+    stepUp: (code: string) => keepingOrderGrant(() => http.post<StepUpResponse>("/api/security/step-up", { code })),
     stepUpWebAuthnBegin: () =>
       http.post<WebAuthnLoginBeginResponse>("/api/security/step-up/webauthn/begin", {}),
     stepUpWebAuthnFinish: (challenge_id: string, credential: AuthenticationResponseJSON) =>
-      http
-        .post<StepUpResponse>("/api/security/step-up/webauthn/finish", { challenge_id, credential })
-        .then(keepOrderGrant),
+      keepingOrderGrant(() => http.post<StepUpResponse>("/api/security/step-up/webauthn/finish", { challenge_id, credential })),
     // The switches that stop orders, for all machines or for one. Turning one
     // on is never held up by a second factor; turning it off is an order.
     orderStops: {

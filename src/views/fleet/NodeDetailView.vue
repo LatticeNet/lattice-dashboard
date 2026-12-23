@@ -102,7 +102,7 @@ import SettingsSection from "@/components/fleet/SettingsSection.vue";
 import NodeLevelNotice from "@/components/fleet/NodeLevelNotice.vue";
 import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
 import WithheldMark from "@/components/common/WithheldMark.vue";
-import { withholds } from "@/lib/nodeLevel";
+import { levelStatus, withholds } from "@/lib/nodeLevel";
 import OrderStopPanel from "@/components/security/OrderStopPanel.vue";
 import AgentLoopPanel from "@/components/fleet/AgentLoopPanel.vue";
 import DataState from "@/components/common/DataState.vue";
@@ -589,7 +589,7 @@ const statusBadge = computed(() => ({
 }));
 
 /** Why an update cannot be planned for it: the machine itself takes no orders. The stop switches are no reason, a plan waits for them. */
-const updateRefused = computed(() => orderBlock.refusedByMachine(node.value));
+const updateRefused = computed(() => orderBlock.reason(node.value, "plan"));
 /** Orders to the machine: whether something keeps them from it, and the switch of its own. */
 const orderBlock = useOrderBlock();
 const stops = useOrderStopsStore();
@@ -631,6 +631,7 @@ const statusReason = computed(() => {
 const metricSample = computed(() => metricFreshness(node.value ?? {}, hasMetricSample(node.value?.metrics)));
 const metricsAreLive = computed(() => metricSample.value === "live");
 const noSample = computed(() => metricSample.value === "none");
+const levelHint = computed(() => levelStatus(node.value, statusInfo.value.status));
 const metricsWithheld = computed(() => withholds(node.value, "metrics"));
 const statusCardTitle = computed(() =>
   metricsAreLive.value || metricsWithheld.value ? t("fleet.nodes.detail.liveStatus") : t("fleet.nodes.detail.lastKnownStatus"),
@@ -1320,8 +1321,15 @@ watch(
   { immediate: true },
 );
 
+/** A script runs on the machine, so saving one is an order; every other mode is a setting. */
+const ipScriptBlocked = computed(() => (ipMode.value === "script" ? orderBlock.reason(node.value, "ip_script") : ""));
+
 async function saveIPConfig() {
   if (!node.value || !canAdminNodes.value) return;
+  if (ipScriptBlocked.value) {
+    toast.error(ipScriptBlocked.value);
+    return;
+  }
   ipConfigPending.value = true;
   try {
     await api.nodes.ipConfig({
@@ -1382,6 +1390,11 @@ async function saveAutoUpdate() {
 
 async function planUpdate(force = false) {
   if (!node.value || !canPlanUpdates.value) return;
+  // Before anything is saved: the header menu, the button and the forced retry all come here.
+  if (updateRefused.value) {
+    toast.error(updateRefused.value);
+    return;
+  }
   planningUpdate.value = true;
   try {
     await api.agentUpdates.upsert(officialUpdateRequest(updateAuto.value));
@@ -1572,7 +1585,8 @@ const headerActions = computed<RowMenuItem[]>(() => {
       label: t("fleet.nodes.detail.actionsMenu.planUpdate"),
       icon: RefreshCw,
       hidden: !canPlanUpdates.value,
-      disabled: planningUpdate.value,
+      disabled: planningUpdate.value || !!updateRefused.value,
+      reason: updateRefused.value || undefined,
       run: () => void planUpdate(false),
     },
     {
@@ -1597,7 +1611,7 @@ const headerActions = computed<RowMenuItem[]>(() => {
       key: "stopOrders",
       label: t("orders.stop.stopNode"),
       icon: OctagonPause,
-      hidden: !stops.canStopNode || !!ownStop.value || !!stops.fleet,
+      hidden: !stops.canStopNode || (stops.stateOf(n.id) === "on" && stops.sure),
       run: () => stops.ask({ scope: "node", node_id: n.id }, n.name || n.id),
     },
     {
@@ -1694,7 +1708,7 @@ async function saveDebug(): Promise<void> {
             </span>
           </p>
           <!-- Why the word says what it says, printed rather than hidden behind a hover. -->
-          <p class="text-sm text-muted-foreground">{{ statusReason || $t(statusInfo.hintKey) }}</p>
+          <p class="text-sm text-muted-foreground">{{ statusReason || $t(levelHint ? `orders.level.status.${levelHint}` : statusInfo.hintKey) }}</p>
           <p v-if="ownStop" class="flex flex-wrap items-baseline gap-x-2 text-sm text-warning-text" data-testid="node-orders-stopped">
             <OctagonPause class="size-4 shrink-0 self-center" aria-hidden="true" />
             {{ $t('orders.stop.nodeNotice') }}
@@ -1926,7 +1940,7 @@ async function saveDebug(): Promise<void> {
             <NodeHistoryCard :node-id="node.id" :withheld="metricsWithheld" />
 
             <!-- Is the agent doing its work, or only beating (node-agent 0.3.10+). -->
-            <AgentLoopPanel :health="node.loop_health" :now="loopNow.getTime()" />
+            <AgentLoopPanel :health="node.loop_health" :withheld="withholds(node, 'config')" :now="loopNow.getTime()" />
           </div>
 
           <!-- Right rail on Overview: Host facts, Addresses & Groups -->
@@ -2393,7 +2407,8 @@ async function saveDebug(): Promise<void> {
             </p>
           </div>
           <template #actions>
-            <Button size="sm" :disabled="ipConfigPending || !ipDirty || !canSaveIPConfig" @click="saveIPConfig">
+            <span v-if="ipScriptBlocked" id="ip-script-blocked" class="text-xs text-warning-text">{{ ipScriptBlocked }}</span>
+            <Button size="sm" :disabled="ipConfigPending || !ipDirty || !canSaveIPConfig || !!ipScriptBlocked" :aria-describedby="ipScriptBlocked ? 'ip-script-blocked' : undefined" @click="saveIPConfig">
               <RefreshCw v-if="ipConfigPending" class="size-3.5 animate-spin" aria-hidden="true" />
               {{ $t('common.actions.save') }}
             </Button>

@@ -11,6 +11,11 @@
  * server's order_expires_at. A server that predates this answers neither the
  * code nor the field, so nothing here is ever sent to it: its handlers refuse
  * a body with a field they do not know.
+ *
+ * An order goes out only while the page that made it is there, the same person
+ * is signed in and nobody pressed cancel. One counter stands for all three:
+ * endOrders moves it on, and an order, a check or a dialog that began before
+ * is over. Whatever answer still comes for it is thrown away.
  */
 import { ApiError } from "@/lib/api/client";
 
@@ -63,8 +68,10 @@ export type OrderGrantField = { step_up_grant?: string };
 
 /** The console's dialog, registered once by components/common/OrderStepUp.vue. */
 export interface OrderPrompt {
-  /** Resolves the answer; rejects when the operator closes the dialog, with the sentence to show. */
+  /** Resolves the answer. Closing the dialog ends the orders (endOrders), so what this does then is of no account. */
   ask: () => Promise<string>;
+  /** The sentence for an order that ended before it went out. */
+  notSent: () => string;
   /** Shown when the server asks again right after a completed check. */
   refusedAgain: () => string;
   /**
@@ -85,8 +92,11 @@ export function isOrderNotSent(error: unknown): error is OrderNotSentError {
   return error instanceof ApiError && error.code === ORDER_NOT_SENT_CODE;
 }
 
-export function isStepUpRequired(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.status === 403 && error.code === STEP_UP_REQUIRED_CODE;
+/** The one refusal that is followed by a second request. Read by its shape: a plugin's call passes here too (pluginBridgeModel). */
+export function isStepUpRequired(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const refusal = error as { status?: unknown; code?: unknown };
+  return refusal.status === 403 && refusal.code === STEP_UP_REQUIRED_CODE;
 }
 
 /** The server refuses because orders are stopped for the fleet or the node. */
@@ -97,18 +107,62 @@ export function isCutoffActive(error: unknown): error is ApiError {
 // In memory only, for this tab and this principal. Never stored, never logged.
 let held: { grant: string; until: number } | undefined;
 let prompt: OrderPrompt | undefined;
-let asking: Promise<string> | undefined;
+let asking: { answer: Promise<string>; end: (error: Error) => void } | undefined;
+let epoch = 0;
+const listeners = new Set<() => void>();
 
-/** Keep what a completed check gave, when it covers orders. Called for every check, whoever asked. */
-export function keepOrderGrant<T extends OrderGrantAnswer>(answer: T): T {
+/**
+ * Everything that still waits is over: the operator pressed cancel, left the
+ * page, or is no longer the one signed in. What is held for the next orders
+ * stays; what a check still on its way brings does not come.
+ */
+export function endOrders(): void {
+  epoch += 1;
+  asking?.end(notSent());
+  asking = undefined;
+  for (const listener of [...listeners]) listener();
+}
+
+/** Told whenever orders end, to close a dialog that waits. Returns the way to stop listening. */
+export function onOrdersEnded(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** One order, or a batch, or a check, from the moment the operator gave it. */
+export interface OrderUnderWay {
+  over: () => boolean;
+  /** Throws when it is over. Call it right before each request that follows something awaited. */
+  check: () => void;
+}
+
+/** For whatever awaits something between the click and the request. */
+export function beginOrder(): OrderUnderWay {
+  const mine = epoch;
+  const over = () => mine !== epoch;
+  return {
+    over,
+    check: () => {
+      if (over()) throw notSent();
+    },
+  };
+}
+
+const notSent = () => new OrderNotSentError(prompt?.notSent() ?? "");
+
+/** Send a check and keep what it gives, when that covers orders and the check was not ended meanwhile. Every check goes through here, whoever asked. */
+export async function keepingOrderGrant<T extends OrderGrantAnswer>(send: () => Promise<T>): Promise<T> {
+  const check = beginOrder();
+  const answer = await send();
   const until = answer.order_expires_at ? Date.parse(answer.order_expires_at) : Number.NaN;
-  if (Number.isFinite(until)) held = { grant: answer.grant, until };
+  if (Number.isFinite(until) && !check.over()) held = { grant: answer.grant, until };
   return answer;
 }
 
-/** Forget it: another principal, or none. */
+/** Another principal, or none: nothing held counts, and nothing that waits goes out. */
 export function dropOrderGrant(): void {
   held = undefined;
+  endOrders();
 }
 
 export function setOrderPrompt(next: OrderPrompt | undefined): void {
@@ -121,12 +175,21 @@ function heldGrant(): string {
 
 const field = (grant: string): OrderGrantField => (grant ? { step_up_grant: grant } : {});
 
-/** One dialog for however many orders wait on it. */
+/** One dialog for however many orders wait on it, and one end for all of them. */
 function askOnce(from: OrderPrompt): Promise<string> {
-  asking ??= from.ask().finally(() => {
-    asking = undefined;
+  if (asking) return asking.answer;
+  let end!: (error: Error) => void;
+  const answer = new Promise<string>((resolve, reject) => {
+    end = reject;
+    from.ask().then(resolve, (reason) => reject(new OrderNotSentError(reason instanceof Error ? reason.message : from.notSent())));
   });
-  return asking;
+  const mine = { answer, end };
+  asking = mine;
+  const done = () => {
+    if (asking === mine) asking = undefined;
+  };
+  answer.then(done, done);
+  return answer;
 }
 
 /** What the server answers an order while a switch is on: a terminal by one code, tasks and approvals by the other. */
@@ -151,9 +214,11 @@ export async function sendStoppableOrder<T>(send: (grant: OrderGrantField) => Pr
 /**
  * Send an order. Only a step_up_required answer is followed by a second
  * request: the server says so before it does anything, while any other failure
- * may come after the order took effect. There is no third.
+ * may come after the order took effect. There is no third. And the second goes
+ * out only if the order is not over by then.
  */
 export async function sendOrder<T>(send: (grant: OrderGrantField) => Promise<T>): Promise<T> {
+  const order = beginOrder();
   const first = heldGrant();
   try {
     return await send(field(first));
@@ -163,14 +228,9 @@ export async function sendOrder<T>(send: (grant: OrderGrantField) => Promise<T>)
     if (first && held?.grant === first) held = undefined;
   }
   const from = prompt;
-  let grant = heldGrant();
-  if (!grant) {
-    try {
-      grant = await askOnce(from);
-    } catch (reason) {
-      throw new OrderNotSentError(reason instanceof Error ? reason.message : "");
-    }
-  }
+  order.check();
+  const grant = heldGrant() || (await askOnce(from));
+  order.check();
   try {
     return await send(field(grant));
   } catch (error) {

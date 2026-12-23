@@ -41,9 +41,22 @@ export function levelMark(node: LevelFields | null | undefined): LevelMark | nul
 }
 
 /** Why the machine itself refuses an order: it was frozen by hand, or its level takes none. */
-export function refusal(node: LevelFields | null | undefined, item: "tasks" | "terminal"): "frozen" | "level" | null {
+export function refusal(node: LevelFields | null | undefined, item: WithheldItem): "frozen" | "level" | null {
   if (node?.agent_frozen) return "frozen";
   return withholds(node, item) ? "level" : null;
+}
+
+/**
+ * What a node's state means for a machine of this level, as a key under
+ * orders.level.status, or null when the usual sentence is true. A private one
+ * reports every five minutes and nothing else, so "within 90 seconds" and "no
+ * fault found" are both untrue of it; one that withholds something was not
+ * judged on that.
+ */
+export function levelStatus(node: LevelFields | null | undefined, status: string): "privateOnline" | "privateOffline" | "lessOnline" | null {
+  if (node?.agent_level === "private") return status === "online" ? "privateOnline" : status === "offline" ? "privateOffline" : null;
+  const leavesOut = node?.agent_withheld?.some((item) => !(ORDER_ITEMS as readonly string[]).includes(item));
+  return leavesOut && status === "online" ? "lessOnline" : null;
 }
 
 /** Items in the order a person asks about them: orders first, then reports, then any this console has no words for. */

@@ -5,7 +5,7 @@ import { summarizeCoverage } from "@/components/services/serviceRosterModel";
 import en from "@/i18n/locales/en/orders";
 import zh from "@/i18n/locales/zh-CN/orders";
 import type { NodeNetworkView, ServiceCoverage, ServiceReport } from "@/lib/api/types";
-import { ORDER_ITEMS, REPORT_ITEMS, acceptanceList, isKnownItem, levelMark, orderedItems, refusal, unaccepted, withholds } from "@/lib/nodeLevel";
+import { ORDER_ITEMS, REPORT_ITEMS, acceptanceList, isKnownItem, levelMark, levelStatus, orderedItems, refusal, unaccepted, withholds } from "@/lib/nodeLevel";
 import { sourceSupport } from "@/views/fleet/checkRulesModel";
 import { serviceTotals, servicesByMachine, servicesOf } from "@/views/fleet/mapServicesModel";
 import { attentionTables, withoutReality } from "@/views/fleet/nodeNetworkModel";
@@ -91,4 +91,17 @@ test("a withheld firewall shows no older reading and no drift", () => {
   assert.equal(attentionTables(view).length, 1);
   assert.equal(attentionTables(withoutReality(view)).length, 0);
   assert.equal("drift_state" in withoutReality(view).tables[1]!, false);
+});
+
+test("what online and offline mean depends on the level: a private machine was checked for nothing", () => {
+  const node = (agent_level: string, agent_withheld: string[] = []) => ({ agent_level, agent_withheld });
+  assert.equal(levelStatus(node("private", ["metrics"]), "online"), "privateOnline");
+  assert.equal(levelStatus(node("private"), "offline"), "privateOffline");
+  assert.equal(levelStatus(node("private"), "disabled"), null);
+  assert.equal(levelStatus(node("open", ["services"]), "online"), "lessOnline");
+  assert.equal(levelStatus(node("observe", ["tasks", "terminal"]), "online"), null, "it refuses orders and still reports everything");
+  assert.equal(levelStatus({}, "online"), null);
+  for (const messages of [en, zh] as unknown as { orders: { level: { status: Record<string, string> } } }[]) {
+    for (const key of ["privateOnline", "privateOffline", "lessOnline"]) assert.ok(messages.orders.level.status[key], key);
+  }
 });

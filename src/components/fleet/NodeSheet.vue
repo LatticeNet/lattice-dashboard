@@ -57,7 +57,7 @@ import ObjectSheet from "@/components/common/ObjectSheet.vue";
 import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
 import StatusDot from "@/components/common/StatusDot.vue";
 import NodeLevelLabel from "@/components/common/NodeLevelLabel.vue";
-import { levelMark, unaccepted, withholds } from "@/lib/nodeLevel";
+import { levelMark, levelStatus, unaccepted, withholds } from "@/lib/nodeLevel";
 import MachineLinkStepUpDialog from "@/components/fleet/MachineLinkStepUpDialog.vue";
 import NodeNetworkSummary from "@/components/fleet/NodeNetworkSummary.vue";
 import { Button } from "@/components/ui/button";
@@ -149,7 +149,8 @@ const sinceText = computed(() => (since.value ? formatAge(Date.now() - Date.pars
 const reason = computed(() => {
   if (!node.value) return "";
   if (status.value === "degraded") return nodeStatusReason(node.value) || t(statusInfo.value.hintKey);
-  return t(statusInfo.value.hintKey);
+  const own = levelStatus(node.value, status.value);
+  return own ? t(`orders.level.status.${own}`) : t(statusInfo.value.hintKey);
 });
 const lastSeen = computed(() => (node.value?.last_seen && !isZeroTime(node.value.last_seen) ? node.value.last_seen : undefined));
 
@@ -183,8 +184,8 @@ const links = useMachineLinkReveal();
 
 const queue = computed(() => (node.value && tasks.data.value ? buildNodeQueue(tasks.data.value, node.value.id) : undefined));
 
-const POSTURE_KEY: Record<string, string> = { secured: "secured", password_open: "passwordOpen", partial: "partial", unknown: "unknown" };
-const posture = computed(() => guard.data.value?.posture);
+const POSTURE_KEY: Record<string, string> = { secured: "secured", password_open: "passwordOpen", partial: "partial", unknown: "unknown", withheld: "withheld" };
+const posture = computed(() => (withholds(node.value, "guard_reality") ? { state: "withheld", reason: "" } : guard.data.value?.posture));
 const postureText = computed(() => (posture.value ? t(`networking.sshGuard.posture.${POSTURE_KEY[posture.value.state] ?? "unknown"}`) : ""));
 const postureTone = computed(() => {
   switch (posture.value?.state) {

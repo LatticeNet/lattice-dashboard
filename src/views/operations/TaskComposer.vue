@@ -156,7 +156,7 @@ const orderBlock = useOrderBlock();
 const disabledText = computed(() => (stops.known ? t("orders.block.fleet") : t("operations.tasks.taskExecutionDisabled")));
 /** Chosen machines that take no orders; the server refuses the whole task for one of them. */
 const refusingTargets = computed(() =>
-  taskExecutionDisabled.value ? [] : selectedTargets.value.filter((id) => orderBlock.blockOf(props.nodes.find((node) => node.id === id) ?? { id })),
+  taskExecutionDisabled.value ? [] : selectedTargets.value.filter((id) => orderBlock.blockOf(orderBlock.target(id, props.nodes))),
 );
 
 function nodeRegion(node: Node): string {
@@ -338,6 +338,10 @@ async function createTask() {
   }
   if (!selectedTargets.value.length) {
     toast.error(t("operations.tasks.errNoTargets"));
+    return;
+  }
+  if (refusingTargets.value.length) {
+    toast.error(queueBlocked.value);
     return;
   }
   if (!script.value.trim()) {

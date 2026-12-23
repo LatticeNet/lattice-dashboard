@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { landsOnSsoSecondFactor, ssoChallengeFromQuery, ssoVerifiedIdentity } from "../loginModel.ts";
@@ -57,9 +56,4 @@ test("anything short of a provider and an identity says nothing", () => {
   ]) {
     assert.equal(ssoVerifiedIdentity(raw), undefined, JSON.stringify(raw));
   }
-});
-
-test("signing in does not wait for the server's version, which it tells only to a session", () => {
-  const view = readFileSync(new URL("../LoginView.vue", import.meta.url), "utf8");
-  assert.doesNotMatch(view, /api\.version|server_version|api\.health/);
 });

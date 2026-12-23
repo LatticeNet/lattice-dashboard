@@ -555,6 +555,10 @@ const noopMessage = ref("");
 
 async function runPlan(nodeId: string, force: boolean): Promise<void> {
   if (!canPlan.value) return;
+  if (refusedBy(nodeId)) {
+    toast.error(refusedBy(nodeId));
+    return;
+  }
   planning.value = nodeId;
   try {
     const result = await api.agentUpdates.plan(nodeId, force || undefined);
@@ -824,7 +828,7 @@ function policyText(policy: AgentUpdatePolicy): string {
 
 const orderBlock = useOrderBlock();
 /** Why a machine would not take an update it is sent, or "". */
-const refusedBy = (nodeId: string): string => orderBlock.refusedByMachine(nodes.value.find((node) => node.id === nodeId));
+const refusedBy = (nodeId: string): string => orderBlock.reason(orderBlock.target(nodeId, nodes.value), "plan");
 
 function menuFor(row: FleetRow): RowMenuItem[] {
   if (!row.policy) {

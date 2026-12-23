@@ -393,6 +393,7 @@ const REASON_KEY: Record<CloseReasonKind, string> = {
   "max-duration": "operations.terminal.ended.maxDuration",
   idle: "operations.terminal.ended.idle",
   "node-offline": "operations.terminal.ended.nodeOffline",
+  "orders-stopped": "orders.stop.terminalClosed",
   closed: "operations.terminal.ended.closed",
   failed: "operations.terminal.ended.failed",
 };

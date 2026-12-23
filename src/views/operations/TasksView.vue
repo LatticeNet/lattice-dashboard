@@ -129,9 +129,7 @@ const orderBlock = useOrderBlock();
 /** Why Rerun is off: the switch, in the words of the server that has it, or what the targets themselves say. */
 function rerunBlocked(task: TaskView): string {
   if (executionDisabled.value) return stops.known ? t("orders.block.fleet") : t("operations.tasks.taskExecutionDisabled");
-  const off = task.targets.filter((id) => orderBlock.blockOf(nodes.value.find((node) => node.id === id) ?? { id }));
-  if (!off.length) return "";
-  return off.length === 1 && task.targets.length === 1 ? orderBlock.reason(nodes.value.find((node) => node.id === off[0]) ?? { id: off[0]! }) : t("orders.block.targets", { names: previewNames(off.map(nodeName)) });
+  return orderBlock.reasonFor(task.targets, nodes.value, "tasks", previewNames);
 }
 
 const nodesQuery = useAsyncData((signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")), { pollInterval: 60_000 });
@@ -566,10 +564,20 @@ const rerunPreview = computed<string[]>(() => {
   return lines;
 });
 
+/** Why the rerun in the open confirmation cannot go out now: a switch may have gone on since it opened. */
+const rerunHeld = computed(() => {
+  const request = rerunRequest.value;
+  return request ? rerunBlocked({ ...request.task, targets: rerunTargets.value }) : "";
+});
+
 async function confirmRerun(): Promise<void> {
   const request = rerunRequest.value;
   if (!request || actionPending.value) return;
   const { task, nodeId } = request;
+  if (rerunHeld.value) {
+    toast.error(rerunHeld.value);
+    return;
+  }
   actionPending.value = task.id;
   try {
     const next = nodeId ? await api.tasks.rerunNode(task.id, nodeId) : await api.tasks.rerun(task.id);
@@ -1142,7 +1150,7 @@ function refreshNow(): void {
         :plan-title="openTask.approval_id ? planTitle(openTask.approval_id) : null"
         :reruns="openReruns"
         :can-run="canRun"
-        :execution-disabled="executionDisabled"
+        :rerun-blocked="(nodeId) => openTask ? rerunBlocked({ ...openTask, targets: [nodeId] }) : ''"
         :busy="actionPending === openTask.id"
         @rerun-node="(nodeId, el) => openTask && askRerun(openTask, el, nodeId)"
       />
@@ -1207,7 +1215,10 @@ function refreshNow(): void {
       :cancel-label="$t('common.actions.cancel')"
       :pending="!!rerunRequest && actionPending === rerunRequest.task.id"
       :return-focus="confirmReturn"
+      :confirm-disabled="!!rerunHeld"
       @confirm="confirmRerun"
-    />
+    >
+      <p v-if="rerunHeld" class="text-sm text-warning-text" role="status">{{ rerunHeld }}</p>
+    </ConfirmDialog>
   </div>
 </template>

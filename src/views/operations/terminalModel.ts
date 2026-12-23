@@ -87,6 +87,7 @@ export type CloseReasonKind =
   | "max-duration"
   | "idle"
   | "node-offline"
+  | "orders-stopped"
   | "closed"
   | "failed";
 
@@ -103,6 +104,7 @@ const REASON_PATTERNS: ReadonlyArray<[needle: string, kind: CloseReasonKind]> = 
   ["reached maximum duration", "max-duration"],
   ["expired after inactivity", "idle"],
   ["agent did not connect", "node-offline"],
+  ["closed by a cut-off", "orders-stopped"],
 ];
 
 /** Why an ended session ended, or undefined while it is still live. */

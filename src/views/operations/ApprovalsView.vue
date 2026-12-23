@@ -37,6 +37,7 @@ import { Ban, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardLis
 import {
   api,
   APPROVAL_STALE_AGENT_UPDATE_POLICY_CHANGED,
+  beginOrder,
   isActionablePendingApproval,
   isAgentUpdateNoopError,
   isApprovalStaleError,
@@ -740,16 +741,24 @@ function reviewNext(): void {
 const orderBlock = useOrderBlock();
 function applyBlocked(approval: ApprovalView | null | undefined): string {
   if (!approval) return "";
-  return orderBlock.reason(nodes.value.find((node) => node.id === approval.node_id) ?? { id: approval.node_id });
+  return orderBlock.reason(orderBlock.target(approval.node_id, nodes.value));
 }
 /** The first reason among a group's plans: the batch would fail on that one. */
 const groupBlocked = (items: readonly ApprovalView[]): string => items.map(applyBlocked).find(Boolean) ?? "";
 
 async function approve(approval: ApprovalView, queueApply: boolean): Promise<void> {
+  const blocked = queueApply ? applyBlocked(approval) : "";
+  if (blocked) {
+    toast.error(blocked);
+    return;
+  }
   pending.value = approval.id;
   decisionError.value = null;
+  const order = beginOrder();
   try {
-    await api.approvals.approve(approval.id, queueApply, await decisionDigest(approval));
+    const digest = await decisionDigest(approval);
+    if (queueApply) order.check();
+    await api.approvals.approve(approval.id, queueApply, digest);
     decidedOpenId = approval.id;
     rememberSheetDecision(approval);
     toast.success(
@@ -898,6 +907,11 @@ const forceReplanOpen = computed({
 
 async function replan(approval: ApprovalView, force = false): Promise<void> {
   if (!canReplan(approval)) return;
+  const refused = orderBlock.reason(orderBlock.target(approval.node_id, nodes.value), "plan");
+  if (refused) {
+    toast.error(refused);
+    return;
+  }
   replanning.value = approval.id;
   try {
     const fresh = await api.agentUpdates.plan(approval.node_id, force || undefined);
@@ -1015,6 +1029,10 @@ function askRejectGroup(group: ApprovalEventGroup<ApprovalView>): void {
 async function askApproveGroup(group: ApprovalEventGroup<ApprovalView>): Promise<void> {
   const targets = group.items.filter((item) => item.status === "pending");
   if (!targets.length || batches.value[group.key]?.running) return;
+  if (groupBlocked(targets)) {
+    toast.error(groupBlocked(targets));
+    return;
+  }
   rememberOpener(group.key);
   let digests: Map<string, string>;
   try {
@@ -1053,13 +1071,24 @@ async function performBatch(
   targets: ApprovalView[],
   digests?: Map<string, string>,
 ): Promise<void> {
+  // Asked again at the confirmation: a switch may have gone on while the preview was read.
+  const blocked = mode === "approve-queue" ? groupBlocked(targets) : "";
+  if (blocked) {
+    toast.error(blocked);
+    return;
+  }
   batches.value = { ...batches.value, [group.key]: { running: true, done: 0, total: targets.length, failed: 0, error: "" } };
+  // One order for the whole batch: leaving the page or pressing cancel ends what is left of it.
+  const order = beginOrder();
   const results = await runWithConcurrency(
     targets,
     4,
     async (item) => {
-      if (mode === "approve-queue") await api.approvals.approve(item.id, true, digests?.get(item.id) ?? (await decisionDigest(item)));
-      else await api.approvals.reject(item.id);
+      if (mode === "approve-queue") {
+        const digest = digests?.get(item.id) ?? (await decisionDigest(item));
+        order.check();
+        await api.approvals.approve(item.id, true, digest);
+      } else await api.approvals.reject(item.id);
     },
     (done, total) => {
       const state = batches.value[group.key];

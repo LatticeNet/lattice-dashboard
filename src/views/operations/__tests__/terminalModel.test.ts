@@ -63,6 +63,8 @@ test("an unfamiliar failure keeps the server's words; a plain close has no detai
     detail: "pty: fork/exec /bin/zsh: no such file",
   });
   assert.deepEqual(closeReason(session({ id: "a", status: "closed" })), { kind: "closed", detail: undefined });
+  // A kind of its own, so the server's English never reaches the screen.
+  assert.deepEqual(closeReason(session({ id: "a", status: "closed", error: "closed by a cut-off" })), { kind: "orders-stopped" });
 });
 
 test("Go's zero time reads as absent, not as year one", () => {

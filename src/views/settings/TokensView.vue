@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { toast } from "@/lib/toast";
@@ -59,16 +59,19 @@ import {
 } from "@/components/ui/dialog";
 import {
   DEFAULT_TOKEN_LIFETIME,
-  MAX_NETWORKS,
   TOKEN_QUERY_EXAMPLES,
   TOKEN_QUERY_SAMPLES,
   endOrder,
   endlessBlockers,
+  endlessCount,
   isRevoked,
   lifetimeFields,
+  networkOrder,
+  networksRefusal,
   parseNetworks,
   tokenEnd,
   tokenQuerySchema,
+  tokenStatus,
   type TokenLifetime,
 } from "./tokenModel";
 
@@ -103,20 +106,25 @@ const sortedTokens = computed(() =>
 
 /* The query field over the list (src/lib/query), at ?tokens.q=, where the table's own search box kept its text. */
 const querySchema = tokenQuerySchema({ nodeName: (id) => nodeDirectory?.value?.find((node) => node.id === id)?.name || id });
+const boundText = bindQueryParam<string>(useOwnedRoute(), "tokens.q", {
+  parse: (raw) => (typeof raw === "string" ? raw : ""),
+  format: (value) => (value.trim() ? value : undefined),
+});
+// The server may turn out to give tokens an end while the page is open (useCapabilityRefresh).
 const queryText = useQueryText(
-  bounded.value
-    ? bindQueryParam<string>(useOwnedRoute(), "tokens.q", {
-        parse: (raw) => (typeof raw === "string" ? raw : ""),
-        format: (value) => (value.trim() ? value : undefined),
-      })
-    : computed({ get: () => "", set: () => {} }),
+  computed({
+    get: () => (bounded.value ? boundText.value : ""),
+    set: (value) => {
+      if (bounded.value) boundText.value = value;
+    },
+  }),
 );
 const query = useListQuery(sortedTokens, querySchema, queryText);
 const queryExamples = computed(() => TOKEN_QUERY_EXAMPLES.map(({ key, query: text }) => ({ query: text, note: t(`orders.tokens.query.examples.${key}`) })));
 const queryHelp = computed(() => ({ samples: TOKEN_QUERY_SAMPLES, word: t("orders.tokens.query.word"), missing: t("orders.tokens.query.missing") }));
 
-/** The end of a token as the list says it. "No end date" is worth a warning only where the token could do harm with it. */
-function endView(token: TokenView): { text: string; warn: boolean; title?: string } {
+/** The end of a token as the list says it. No end date is a quiet warning on every token; `note` says why an automation token may have none. */
+function endView(token: TokenView): { text: string; warn: boolean; title?: string; note?: string } {
   const end = tokenEnd(token);
   switch (end.kind) {
     case "revoked":
@@ -127,7 +135,7 @@ function endView(token: TokenView): { text: string; warn: boolean; title?: strin
     case "date":
       return { text: formatRelativeTime(end.at), warn: end.kind === "soon", title: formatDateTime(end.at) };
     case "endless":
-      return { text: t("orders.tokens.list.endless"), warn: !end.expected, title: end.expected ? undefined : t("orders.tokens.list.endlessHint") };
+      return { text: t("orders.tokens.list.endless"), warn: true, ...(end.expected ? { note: t("orders.tokens.list.endlessAutomation") } : { title: t("orders.tokens.list.endlessHint") }) };
     default:
       return { text: t("common.misc.none"), warn: false };
   }
@@ -171,6 +179,9 @@ const form = reactive({
   networks: "",
 });
 const networksTouched = ref(false);
+/** The server's sentence about the networks as they were sent; an edit takes it away. */
+const networksRefused = ref("");
+watch(() => form.networks, () => (networksRefused.value = ""));
 
 function resetForm() {
   form.lifetime = DEFAULT_TOKEN_LIFETIME;
@@ -234,8 +245,7 @@ const scopesError = computed(() =>
 const boundsOk = computed(() => {
   if (!bounded.value) return true;
   if (form.lifetime === "endless" && endlessBlockers(form.scopes).length) return false;
-  const { networks, invalid } = parseNetworks(form.networks);
-  return !invalid.length && networks.length <= MAX_NETWORKS;
+  return !parseNetworks(form.networks).invalid.length;
 });
 const canSubmit = computed(() => !!form.name.trim() && form.scopes.length > 0);
 
@@ -261,6 +271,7 @@ async function submitForm() {
   submitAttempted.value = true;
   if (!canSubmit.value || !boundsOk.value || !canAdmin.value) return;
   saving.value = true;
+  networksRefused.value = "";
   try {
     const allowlist = form.server_allowlist
       .split(",")
@@ -284,7 +295,8 @@ async function submitForm() {
     toast.success(t("settings.tokens.toast.created"));
     tokensQuery.refresh();
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : t("settings.tokens.toast.createFailed"));
+    networksRefused.value = networksRefusal(error);
+    if (!networksRefused.value) toast.error(error instanceof Error ? error.message : t("settings.tokens.toast.createFailed"));
   } finally {
     saving.value = false;
   }
@@ -337,7 +349,7 @@ async function confirmDelete() {
   }
 }
 
-const activeCount = computed(() => tokens.value.filter((token) => !isRevoked(token)).length);
+const activeCount = computed(() => tokens.value.filter((token) => tokenStatus(token) === "active").length);
 
 // Token status → shared visual treatment (active=online green, revoked=offline red).
 /*
@@ -346,7 +358,11 @@ const activeCount = computed(() => tokens.value.filter((token) => !isRevoked(tok
  * revoked one no longer opens anything, so neither earns a state colour.
  */
 function tokenBadge(token: TokenView): "outline" | "secondary" {
-  return isRevoked(token) ? "secondary" : "outline";
+  return tokenStatus(token) === "active" ? "outline" : "secondary";
+}
+function statusText(token: TokenView): string {
+  const status = tokenStatus(token);
+  return status === "ended" ? t("orders.tokens.list.statusEnded") : t(`common.status.${status}`);
 }
 
 // DataTable columns. Cells are rendered via #cell-<key> slots so every existing
@@ -362,7 +378,7 @@ const boundedColumns = computed<DataTableColumn<TokenView>[]>(() => {
     actor!,
     scopes!,
     nodes!,
-    { key: "allowed_networks", label: t("orders.tokens.networks.column") },
+    { key: "allowed_networks", label: t("orders.tokens.networks.column"), sortable: true, value: (row) => networkOrder(row) ?? "" },
     { key: "last_used_at", label: t("orders.tokens.list.lastUsed"), sortable: true, value: (row) => row.last_used_at ?? "" },
     { key: "ends", label: t("orders.tokens.list.ends"), sortable: true, value: (row) => endOrder(row) },
     { key: "actions", label: t("settings.tokens.list.actions"), align: "right" },
@@ -397,7 +413,7 @@ const plainColumns = computed<DataTableColumn<TokenView>[]>(() => [
     key: "status",
     label: t("settings.tokens.list.status"),
     sortable: true,
-    value: (row) => (isRevoked(row) ? 1 : 0),
+    value: (row) => ["active", "ended", "revoked"].indexOf(tokenStatus(row)),
   },
   { key: "actions", label: t("settings.tokens.list.actions"), align: "right" },
 ]);
@@ -408,7 +424,7 @@ const proofSegments = computed<ProofSegment[]>(() => {
   const n = tokens.value.length;
   const parts: ProofSegment[] = [{ key: "tokens", text: t("settings.access.proof.tokens", { n }, n) }];
   if (n) parts.push({ key: "active", text: t("settings.access.proof.active", { n: activeCount.value }) });
-  const endless = bounded.value ? tokens.value.filter((token) => endView(token).warn && tokenEnd(token).kind === "endless").length : 0;
+  const endless = bounded.value ? endlessCount(tokens.value) : 0;
   if (endless) parts.push({ key: "endless", text: t("orders.tokens.list.proofEndless", { n: endless }), tone: "warning" });
   return parts;
 });
@@ -594,6 +610,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
 
       <template #cell-ends="{ row }">
         <span class="whitespace-nowrap text-xs tabular" :class="endView(row).warn ? 'text-warning-text' : 'text-muted-foreground'" :title="endView(row).title">{{ endView(row).text }}</span>
+        <div v-if="endView(row).note" class="max-w-48 text-xs text-muted-foreground">{{ endView(row).note }}</div>
       </template>
 
       <template #cell-created_at="{ row }">
@@ -604,7 +621,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
 
       <template #cell-status="{ row }">
         <Badge :variant="tokenBadge(row)">
-          {{ isRevoked(row) ? $t("common.status.revoked") : $t("common.status.active") }}
+          {{ statusText(row) }}
         </Badge>
       </template>
 
@@ -626,7 +643,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
             <div class="text-muted-foreground">{{ $t("settings.tokens.list.status") }}</div>
             <div class="mt-1">
               <Badge :variant="tokenBadge(detailToken)">
-                {{ isRevoked(detailToken) ? $t("common.status.revoked") : $t("common.status.active") }}
+                {{ statusText(detailToken) }}
               </Badge>
             </div>
           </div>
@@ -646,7 +663,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
             <div>
               <div class="text-muted-foreground">{{ $t("orders.tokens.list.ends") }}</div>
               <div class="mt-1 tabular" :class="endView(detailToken).warn && 'text-warning-text'">{{ endView(detailToken).text }}</div>
-              <div v-if="endView(detailToken).title" class="mt-0.5 text-muted-foreground tabular">{{ endView(detailToken).title }}</div>
+              <div v-if="endView(detailToken).title || endView(detailToken).note" class="mt-0.5 text-muted-foreground tabular">{{ endView(detailToken).title || endView(detailToken).note }}</div>
             </div>
             <div>
               <div class="text-muted-foreground">{{ $t("orders.tokens.list.lastUsed") }}</div>
@@ -800,6 +817,7 @@ function menuFor(token: (typeof tokens.value)[number]): RowMenuItem[] {
             v-model:touched="networksTouched"
             :scopes="form.scopes"
             :submit-attempted="submitAttempted"
+            :refused="networksRefused"
           />
 
           <DialogFooter>

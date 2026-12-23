@@ -39,6 +39,7 @@ setOrderPrompt({
     stepUp.invalidate();
     return stepUp.request();
   },
+  notSent: () => t("orders.check.notSent"),
   refusedAgain: () => t("orders.check.refusedAgain"),
   stopped: () => {
     // A server without the switches has one of the two codes for its start option, and its own words for it.

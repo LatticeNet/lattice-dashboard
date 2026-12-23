@@ -58,6 +58,7 @@ import { claimViewportPane } from "@/layout/viewportPane";
 import { loadCables } from "@/lib/map/loadMapData";
 import type { CableLayer } from "@/lib/map/mapData";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useMapFullscreen } from "@/composables/useMapFullscreen";
 import { useProof, type ProofBinding } from "@/composables/useProof";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
@@ -692,8 +693,9 @@ const activeIds = computed(() => (sheet.openId.value ? [sheet.openId.value] : li
 /** Why the node read failed, for the sheet; null while a first read retries, so the sheet shows it loading. */
 const sheetError = computed(() => (nodesQuery.error.value && !nodesQuery.loading.value ? proofReason(nodesQuery.error.value) : null));
 
+const orderBlock = useOrderBlock();
 function openTerminal(node: Node): void {
-  if (!auth.can("terminal:open") || !isReporting(node)) return;
+  if (!auth.can("terminal:open") || !isReporting(node) || orderBlock.blockOf(node, "terminal")) return;
   window.open(`/terminal?node_id=${encodeURIComponent(node.id)}&connect=1`, "_blank", "noopener");
 }
 

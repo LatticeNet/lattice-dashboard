@@ -1,6 +1,7 @@
-import { nextTick, ref } from "vue";
+import { getCurrentScope, nextTick, onScopeDispose, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { api } from "@/lib/api";
+import { beginOrder, endOrders, onOrdersEnded } from "@/lib/api/orders";
 import { formatClock } from "@/lib/format";
 import { stepUpRefusalText } from "@/lib/stepUpRefusal";
 import {
@@ -41,6 +42,31 @@ export function useStepUp(copy: StepUpCopy) {
   let resolveGrant: ((grant: string) => void) | undefined;
   let rejectGrant: ((error: Error) => void) | undefined;
 
+  // Cancel, a left page and an ended session all end what waits here, whoever
+  // ended it: the dialog closes, and an answer still on its way is nobody's.
+  let attempt = 0;
+  function close() {
+    attempt += 1;
+    pending.value = "";
+    open.value = false;
+    rejectGrant?.(new Error(copy.required));
+    resolveGrant = undefined;
+    rejectGrant = undefined;
+  }
+  /** One submitted code or passkey: over with the orders, or when this dialog has moved on without it. */
+  function beginCheck() {
+    const order = beginOrder();
+    const mine = attempt;
+    return { over: () => order.over() || mine !== attempt };
+  }
+  const stopListening = onOrdersEnded(close);
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      if (open.value) endOrders();
+      stopListening();
+    });
+  }
+
   function cachedGrant(): string {
     if (grant.value && Date.now() < grantExpiresAt.value - 1000) return grant.value;
     return "";
@@ -72,35 +98,42 @@ export function useStepUp(copy: StepUpCopy) {
     if (!trimmed || pending.value) return;
     // The form being submitted: the focused field or button sits inside it.
     const form = typeof document === "undefined" ? null : document.activeElement?.closest("form");
+    const check = beginCheck();
     pending.value = "totp";
     error.value = "";
     try {
       const result = await api.security.stepUp(trimmed);
+      if (check.over()) return;
       accept(result.grant, result.expires_at);
     } catch (err) {
+      if (check.over()) return;
       error.value = stepUpRefusalText(err, t, formatClock) ?? (err instanceof Error ? err.message : copy.failed);
       pending.value = "";
       await refocusCode(form);
     } finally {
-      pending.value = "";
+      if (!check.over()) pending.value = "";
     }
   }
 
   async function submitPasskey() {
     if (!supportsPasskey || pending.value) return;
+    const check = beginCheck();
     pending.value = "passkey";
     error.value = "";
     try {
       const begin = await api.security.stepUpWebAuthnBegin();
+      if (check.over()) return;
       const credential = await startAuthentication(begin.publicKey);
+      if (check.over()) return;
       const result = await api.security.stepUpWebAuthnFinish(begin.challenge_id, credential);
+      if (check.over()) return;
       accept(result.grant, result.expires_at);
     } catch (err) {
-      if (!isPasskeyCancellation(err)) {
+      if (!check.over() && !isPasskeyCancellation(err)) {
         error.value = err instanceof Error ? err.message : copy.passkeyFailed;
       }
     } finally {
-      pending.value = "";
+      if (!check.over()) pending.value = "";
     }
   }
 
@@ -110,11 +143,9 @@ export function useStepUp(copy: StepUpCopy) {
     grantExpiresAt.value = 0;
   }
 
+  /** The operator pressed cancel: that ends this check and every order that waits, in one step. */
   function cancel() {
-    open.value = false;
-    rejectGrant?.(new Error(copy.required));
-    resolveGrant = undefined;
-    rejectGrant = undefined;
+    endOrders();
   }
 
   return {
@@ -130,5 +161,7 @@ export function useStepUp(copy: StepUpCopy) {
     submitTotp,
     submitPasskey,
     cancel,
+    /** Whoever asked no longer wants the answer: only this dialog closes, and no other order ends. */
+    abandon: close,
   };
 }

@@ -1,33 +1,31 @@
 /**
  * Why an order to a machine cannot go out right now, in one sentence for the
- * button that is off. Every page with such a button asks here, so the same
- * cause reads the same everywhere.
+ * button that is off and for the handler behind it. The decision is
+ * lib/orderTarget's; this adds the switches as they are now and the words.
  */
 import { useI18n } from "vue-i18n";
 
-import type { Node } from "@/lib/api";
-import { refusal, type LevelFields } from "@/lib/nodeLevel";
+import { blockedTargets, orderBlock, orderTarget, type OrderBlock, type OrderNeed, type OrderTarget } from "@/lib/orderTarget";
 import { useOrderStopsStore } from "@/stores/orderStops";
 
-/** What the order needs from the machine. */
-export type OrderNeed = "tasks" | "terminal";
-export type OrderBlock = "fleet" | "node" | "frozen" | "level";
-/** A machine as far as this asks: its id, and what it says about itself when the page knows. */
-export type OrderTarget = Pick<Node, "id"> & LevelFields;
+export type { OrderBlock, OrderNeed, OrderTarget };
 
 export function useOrderBlock() {
   const { t } = useI18n();
   const stops = useOrderStopsStore();
 
-  /** The cause, or null when nothing the console knows is in the way. Without a node: orders in general. */
-  function blockOf(node?: OrderTarget | null, need: OrderNeed = "tasks"): OrderBlock | null {
-    return stops.hold(node?.id) ?? refusal(node, need);
+  const textOf = (block: OrderBlock | null): string => (block ? t(`orders.block.${block}`) : "");
+  const blockOf = (node?: OrderTarget | null, need?: OrderNeed): OrderBlock | null => orderBlock(stops.stops, node, need);
+  /** The reason for one machine, "" when an order can go to it. */
+  const reason = (node?: OrderTarget | null, need?: OrderNeed): string => textOf(blockOf(node, need));
+
+  /** The reason for an order to several machines: the cause for a single one, else the names of those that cannot take it. */
+  function reasonFor(ids: readonly string[], nodes: readonly (OrderTarget & { name?: string })[], need?: OrderNeed, join = (names: string[]) => names.join(", ")): string {
+    const blocked = blockedTargets(stops.stops, ids, nodes, need);
+    if (!blocked.length) return "";
+    if (blocked[0]!.block === "fleet" || new Set(ids).size === 1) return textOf(blocked[0]!.block);
+    return t("orders.block.targets", { names: join(blocked.map(({ id }) => nodes.find((node) => node.id === id)?.name || id)) });
   }
 
-  /** Why the machine itself would not run a task, whatever the switches say: a plan can still be made and wait for them. */
-  const refusedByMachine = (node?: OrderTarget | null): string => textOf(refusal(node, "tasks"));
-
-  const textOf = (block: OrderBlock | null): string => (block ? t(`orders.block.${block}`) : "");
-
-  return { blockOf, textOf, refusedByMachine, reason: (node?: OrderTarget | null, need?: OrderNeed) => textOf(blockOf(node, need)) };
+  return { blockOf, reason, reasonFor, target: orderTarget };
 }

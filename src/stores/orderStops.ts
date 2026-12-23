@@ -4,20 +4,36 @@
  * start an order. The shell reads them on a timer while somebody is signed in
  * (OrderStopBanner), and an order the server refused reads them at once.
  *
+ * "Off" is a claim, and only a read that succeeded and is not old makes it. A
+ * switch that was on stays on through reads that fail, with `sure` false.
+ *
  * On a server without the switches nothing is read and nothing holds.
  */
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
 
-import { api, serverBoundsOrders, type OrderStop, type OrderStops, type OrderStopScope } from "@/lib/api";
+import { ApiError, api, serverBoundsOrders, type OrderStop, type OrderStopped, type OrderStops, type OrderStopScope } from "@/lib/api";
 import { clearGetCache } from "@/lib/api/client";
-import { holdOn, type StopHold } from "@/components/security/orderStopModel";
+import { asStops, holdOn, stopOutcome, switchState, type StopHold, type StopOutcome, type StopState } from "@/components/security/orderStopModel";
 import { useAuthStore } from "@/stores/auth";
+
+/** Two polls and a half (OrderStopBanner reads every 30 s): one late answer is not old yet. */
+const OLD_AFTER_MS = 75_000;
+
+/** A switch-on that did not simply work, on screen until it is retried, dismissed or answered by a later read. */
+export interface StopFailure {
+  kind: Exclude<StopOutcome, "done">;
+  scope: OrderStopScope;
+  name?: string;
+  reason: string;
+}
 
 export const useOrderStopsStore = defineStore("orderStops", () => {
   const auth = useAuthStore();
   const stops = shallowRef<OrderStops | undefined>(undefined);
   const failed = ref(false);
+  const old = ref(false);
+  const failure = shallowRef<StopFailure | null>(null);
   /** The scope the confirmation dialog is open for (StopOrdersDialog), with the name to show. */
   const asking = shallowRef<{ scope: OrderStopScope; name?: string } | null>(null);
 
@@ -28,6 +44,24 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
   const canStopFleet = computed(() => known.value && auth.can("node:admin") && !confined.value);
   const canStopNode = computed(() => known.value && auth.can("node:admin"));
 
+  /** The newest read succeeded, and not long ago. */
+  const sure = computed(() => !!stops.value && !failed.value && !old.value);
+
+  let ageing: ReturnType<typeof setTimeout> | undefined;
+  function learned(answer: OrderStops): void {
+    stops.value = answer;
+    failed.value = false;
+    old.value = false;
+    clearTimeout(ageing);
+    ageing = setTimeout(() => (old.value = true), OLD_AFTER_MS);
+    // A timer that only marks an answer as old must not keep a test run alive.
+    (ageing as { unref?: () => void }).unref?.();
+    const open = failure.value;
+    const own = open && switchState(answer, true, open.scope.scope === "node" ? open.scope.node_id : undefined);
+    if (open && own === "on" && open.kind !== "unsaved") failure.value = null;
+    if (open && own === "off" && open.kind === "unsaved") failure.value = null;
+  }
+
   let latest = 0;
   /** `fresh` goes past the client's short answer cache: after a request that failed, the last answer may be from before it. */
   async function read(fresh = false): Promise<void> {
@@ -35,10 +69,10 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
     if (fresh) clearGetCache();
     const mine = (latest += 1);
     try {
-      const answer = await api.security.orderStops.get();
+      const answer = asStops(await api.security.orderStops.get());
       if (mine !== latest) return;
-      stops.value = answer;
-      failed.value = false;
+      if (answer) learned(answer);
+      else failed.value = true;
     } catch {
       // Keep what is known: a failed read must not take a banner down.
       if (mine === latest) failed.value = true;
@@ -48,8 +82,38 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
   /** What an answer to a change says replaces whatever a read still on its way brings. */
   function take(answer: OrderStops): void {
     latest += 1;
-    stops.value = { fleet: answer.fleet, nodes: answer.nodes };
-    failed.value = false;
+    const said = asStops(answer);
+    if (said) return learned(said);
+    failed.value = true;
+    void read(true);
+  }
+
+  /** Turn a switch on, and say what came of it. Everything but "done" also stays in `failure`. */
+  async function turnOn(scope: OrderStopScope, name: string | undefined, reason: string): Promise<{ kind: StopOutcome; answer?: OrderStopped }> {
+    const nodeId = scope.scope === "node" ? scope.node_id : undefined;
+    try {
+      const answer = await api.security.orderStops.on(scope, reason);
+      if (asStops(answer)) {
+        take(answer);
+        failure.value = null;
+        return { kind: "done", answer };
+      }
+      await read(true);
+      return settle(200, "");
+    } catch (error) {
+      await read(true);
+      return settle(error instanceof ApiError ? error.status : 0, error instanceof Error ? error.message : "");
+    }
+    function settle(status: number, why: string): { kind: StopOutcome } {
+      const kind = stopOutcome(stops.value, sure.value, status, nodeId);
+      failure.value = kind === "done" ? null : { kind, scope, name, reason: why };
+      return { kind };
+    }
+  }
+
+  /** The operator has read it. */
+  function dismiss(): void {
+    failure.value = null;
   }
 
   // Another principal reads other machines, and none reads nothing.
@@ -57,19 +121,28 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
     () => auth.principal?.actor_id,
     () => {
       latest += 1;
+      clearTimeout(ageing);
       stops.value = undefined;
       failed.value = false;
+      old.value = false;
+      failure.value = null;
       asking.value = null;
     },
   );
 
+  // A server that has the switches since its upgrade: read them now, not at the next poll.
+  watch(known, (now) => {
+    if (now) void read(true);
+  });
+
   const fleet = computed<OrderStop | null>(() => stops.value?.fleet ?? null);
   const nodeStop = (nodeId: string): OrderStop | null => stops.value?.nodes.find((stop) => stop.node_id === nodeId) ?? null;
+  const stateOf = (nodeId?: string): StopState => switchState(stops.value, sure.value, nodeId);
   const hold = (nodeId?: string): StopHold | null => holdOn(stops.value, nodeId);
 
   function ask(scope: OrderStopScope, name?: string): void {
     asking.value = { scope, name };
   }
 
-  return { stops, failed, known, readable, canStopFleet, canStopNode, fleet, nodeStop, hold, read, take, asking, ask };
+  return { stops, failed, sure, stateOf, failure, turnOn, dismiss, known, readable, canStopFleet, canStopNode, fleet, nodeStop, hold, read, take, asking, ask };
 });

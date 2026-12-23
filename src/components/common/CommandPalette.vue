@@ -22,9 +22,10 @@ import { ArrowRight, CalendarCheck, Keyboard, Link2, ListChecks, OctagonPause, P
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useOrderStopsStore } from "@/stores/orderStops";
 import type { NavItem } from "@/router/nav";
-import { api, isActionablePendingApproval, isOrderNotSent, unwrap, type ApprovalView, type Node } from "@/lib/api";
+import { api, beginOrder, isActionablePendingApproval, isOrderNotSent, unwrap, type ApprovalView, type Node } from "@/lib/api";
 import { sha256Hex } from "@/lib/crypto";
 import { approvalRawLabel, approvalTitleMessage } from "@/lib/approvalKind";
 import { notSentReason, partitionBatchResults, runWithConcurrency } from "@/views/operations/approvalsModel";
@@ -301,9 +302,11 @@ async function refreshApprovals(): Promise<void> {
   }
 }
 
-const showSystemApproveAction = computed(
-  () => pendingSystemApprovals.value.length > 0 && auth.can("network:apply") && !stops.fleet,
-);
+const orderBlock = useOrderBlock();
+/** The plans whose machine can take them now. The others stay pending, and the inbox says why. */
+const sendable = (items: readonly ApprovalView[]): ApprovalView[] => items.filter((item) => !orderBlock.blockOf(orderBlock.target(item.node_id, nodes.value)));
+const sendableSystemApprovals = computed(() => sendable(pendingSystemApprovals.value));
+const showSystemApproveAction = computed(() => sendableSystemApprovals.value.length > 0 && auth.can("network:apply"));
 
 function approvalTitle(approval: ApprovalView): string {
   const message = approvalTitleMessage(approval);
@@ -476,7 +479,7 @@ const actionEntries = computed<Entry[]>(() => {
       key: "action:approve-system-events",
       group: "action",
       label: t("shell.command.approveSystemEvents"),
-      detail: String(pendingSystemApprovals.value.length),
+      detail: String(sendableSystemApprovals.value.length),
       terms: termsOf("reviewNext"),
       payload: { type: "action", id: "approve-system-events", icon: Zap },
     });
@@ -531,7 +534,8 @@ const actionEntries = computed<Entry[]>(() => {
   }
   // One of the two: stop, or the way to the switch that is on.
   if (stops.canStopFleet) {
-    const stopped = !!stops.fleet;
+    // Known for certain; while it is not, stopping is what is offered.
+    const stopped = stops.stateOf() === "on" && stops.sure;
     const words = [t("orders.stop.paletteTerms"), t("orders.stop.paletteTerms", {}, { locale: "en" }), t("orders.stop.stopAll", {}, { locale: "en" })];
     out.push({
       key: "action:stop-orders",
@@ -665,11 +669,14 @@ async function runApproveSystemEvents(): Promise<void> {
   // Re-read before firing: the 30s probe cache keeps ⌘K instant, but a batch
   // decision must bind fresh membership. An item dispositioned elsewhere
   // since the probe would otherwise be toasted as this batch's success.
+  const order = beginOrder();
   const fresh = await api.approvals.list({ status: "pending" }).then((r) => unwrap(r, "approvals"));
-  const targets = filterPendingSystemApprovals(fresh).filter(isActionablePendingApproval);
+  const actionable = filterPendingSystemApprovals(fresh).filter(isActionablePendingApproval);
+  const targets = sendable(actionable);
   if (targets.length === 0) {
     approvalsCache.invalidate();
-    pendingSystemApprovals.value = [];
+    pendingSystemApprovals.value = actionable;
+    if (actionable.length) toast.error(orderBlock.reasonFor(actionable.map((item) => item.node_id), nodes.value));
     return;
   }
   systemActionRunning.value = true;
@@ -679,18 +686,16 @@ async function runApproveSystemEvents(): Promise<void> {
       // Same binding the Approvals event cards use: the plan text when the
       // row carries it, else the server's hash of it. The pending listing is
       // read without plan text now, so it is the hash.
-      await api.approvals.approve(
-        item.id,
-        true,
-        await approvalDigest(item, { hashPlan: (row) => sha256Hex(row.plan || ""), fetchFull: api.approvals.get }),
-      );
+      const digest = await approvalDigest(item, { hashPlan: (row) => sha256Hex(row.plan || ""), fetchFull: api.approvals.get });
+      order.check();
+      await api.approvals.approve(item.id, true, digest);
     }, undefined, isOrderNotSent);
     const notSent = notSentReason(results);
     const { succeeded, failed } = partitionBatchResults(targets, results);
     approvalsCache.invalidate();
     // After a partial failure the action stays offered with exactly the
     // remainder, mirroring the event-card shrink-to-failures behavior.
-    pendingSystemApprovals.value = failed.map((entry) => entry.item);
+    pendingSystemApprovals.value = [...failed.map((entry) => entry.item), ...actionable.filter((item) => !targets.includes(item))];
     if (failed.length === 0) {
       toast.success(t("shell.command.approveSystemEventsDone", { count: succeeded.length }));
     } else if (notSent && !succeeded.length) {

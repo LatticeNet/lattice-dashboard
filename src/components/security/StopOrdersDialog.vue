@@ -9,13 +9,13 @@
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { ApiError, api } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useOrderStopsStore } from "@/stores/orderStops";
-import { endedParts, holdOn } from "./orderStopModel";
+import { endedParts } from "./orderStopModel";
+import { useStopFailureText } from "./useStopFailureText";
 
 /** The server cuts a reason at this length. */
 const MAX_REASON = 200;
@@ -43,27 +43,21 @@ const impact = computed(() =>
 );
 const goesOn = computed(() => ["services", "reports", "signIn"].map((key) => t(`orders.stop.goesOn.${key}`)));
 
+const failure = useStopFailureText();
+/** The last try for this very target did not work: said here, above the button that tries again. */
+const problem = computed(() => (stops.failure && !pending.value && JSON.stringify(stops.failure.scope) === JSON.stringify(shown.value?.scope) ? failure.value : ""));
+
 async function confirm(): Promise<void> {
   const target = shown.value;
   if (!target || pending.value) return;
   pending.value = true;
   try {
-    const answer = await api.security.orderStops.on(target.scope, reason.value.trim());
-    stops.take(answer);
-    stops.asking = null;
-    const ended = endedParts(answer).map((part) => t(`orders.stop.ended.${part.key}`, { n: part.n }, part.n));
+    const { kind, answer } = await stops.turnOn(target.scope, name.value || undefined, reason.value.trim());
+    // On, but not saved: nothing to try again here, and the notice on every page keeps saying it.
+    if (kind === "done" || kind === "unsaved") stops.asking = null;
+    if (kind !== "done") return;
+    const ended = endedParts(answer ?? {}).map((part) => t(`orders.stop.ended.${part.key}`, { n: part.n }, part.n));
     toast.success(forNode.value ? t("orders.stop.doneNode", { name: name.value }) : t("orders.stop.done"), ended.length ? { description: ended.join(" ") } : undefined);
-  } catch (error) {
-    // The switch may be on although the answer is an error: the server turns
-    // it on first and then writes it down. So the state is read, not guessed.
-    await stops.read(true);
-    const on = holdOn(stops.stops, target.scope.scope === "node" ? target.scope.node_id : undefined);
-    if (on && !stops.failed && error instanceof ApiError && error.status >= 500) {
-      stops.asking = null;
-      toast.error(t("orders.stop.notSaved"));
-    } else {
-      toast.error(t("orders.stop.failed", { reason: error instanceof Error ? error.message : "" }));
-    }
   } finally {
     pending.value = false;
   }
@@ -95,5 +89,6 @@ async function confirm(): Promise<void> {
       <Label :for="reasonId">{{ $t("orders.stop.reason") }}</Label>
       <Input :id="reasonId" v-model="reason" :maxlength="MAX_REASON" autocomplete="off" :placeholder="$t('orders.stop.reasonPlaceholder')" data-testid="stop-orders-reason" />
     </form>
+    <p v-if="problem" class="text-sm text-destructive" role="alert" data-testid="stop-orders-problem">{{ problem }}</p>
   </ConfirmDialog>
 </template>

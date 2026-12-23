@@ -98,10 +98,15 @@ export const fleetStopped = () => stops.fleet !== null;
 const stoppedFor = (nodeId: unknown) => stops.fleet !== null || stops.nodes.has(String(nodeId ?? ""));
 const stopsView = () => ({ fleet: stops.fleet, nodes: [...stops.nodes].map(([node_id, sw]) => ({ node_id, ...sw })) });
 
+/** ?save=lost: the switch-on got no answer, and nothing after it does either. */
+let lost = false;
 function cutoff(method: string, body: Body): Answer {
-  if (method === "GET") return ok(stopsView());
+  const say = FLAGS.get("save");
+  if (method === "GET") return FLAGS.get("stop") === "unread" || (say === "lost" && lost) ? no(502, "502", "bad gateway") : ok(stopsView());
   const nodeId = body.scope === "node" ? String(body.node_id ?? "") : "";
   if (method === "POST") {
+    if (say === "refused") return no(403, "forbidden", "node:admin is needed on all machines");
+    if (say === "lost") return (lost = true), no(502, "502", "bad gateway");
     const sw = { source: "api", reason: String(body.reason ?? "").trim() || "no reason given", actor_id: ME, at: iso(0) };
     if (nodeId) stops.nodes.set(nodeId, stops.nodes.get(nodeId) ?? sw);
     else stops.fleet ??= sw;

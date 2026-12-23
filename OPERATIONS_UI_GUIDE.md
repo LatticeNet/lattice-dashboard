@@ -36,7 +36,12 @@ When the server answers an order `step_up_required`, one dialog asks for the
 passkey or a code and the same request goes out again, once. No other answer is
 ever followed by a second request. The answer to the dialog covers further
 orders until `order_expires_at`, in the memory of this tab only. Closing the
-dialog leaves the form as it was and says that nothing was sent. Pages do not
+dialog leaves the form as it was and says that nothing was sent.
+
+An order goes out only while the page it was given on is there, the same person
+is signed in and nobody pressed cancel. Cancel ends every order that waits, and
+an answer that arrives later is thrown away. Leaving the page, the browser's
+back button and signing out do the same. A batch stops where it is. Pages do not
 handle any of this: `src/lib/api/orders.ts` does, and a plugin page gets it from
 the host without seeing the answer.
 
@@ -52,12 +57,24 @@ their services, their reports and sign-in go on. While the switch for all
 machines is on, every page shows a banner, and a button that would send an order
 is off and says why. A switch set on the server itself can only be lifted there.
 
+The page says on, off or not known. Off needs a read that succeeded in the last
+75 seconds; without one the state is not known, a retry is offered, and stopping
+stays possible. Turning the switch on is judged by the state read afterwards, not
+by the answer alone, and one that did not work stays on every page until it is
+retried or closed.
+
+`src/lib/orderTarget.ts` decides whether an order can go to a machine: the switch
+for all, the switch of the machine, orders stopped on the machine, and its level.
+Every button, menu, confirmation and handler asks it through `useOrderBlock`.
+
 ### Console tokens
 
 A new token ends after 7, 30 (the default) or 90 days; only the automation tier
 may have no end date. It can be limited to networks. The list shows the end, the
 networks and where a token was last used. Changing a password or a user's rights
-offers to revoke that account's tokens in the same step, chosen by default.
+offers to revoke that account's tokens in the same step. That is chosen by
+default for a password and for rights that only go; when some go and others come,
+it is offered and not chosen.
 
 ### What a machine sets for itself
 

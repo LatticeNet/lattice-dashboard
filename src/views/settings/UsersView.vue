@@ -17,7 +17,7 @@ import { formatDateTime, shortId } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import ScopePicker from "@/components/settings/ScopePicker.vue";
 import AccountTokensChoice from "@/components/settings/AccountTokensChoice.vue";
-import { lowersRights } from "./tokenModel";
+import { rightsChange } from "./tokenModel";
 import { SCOPE_CATALOG } from "@/lib/scopes";
 
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
@@ -140,8 +140,8 @@ const canSubmit = computed(
  * the form shows them once the edit is one of the two (AccountTokensChoice).
  * Only for a server that revokes them with the change.
  */
-const lowering = computed(() => !!editing.value && lowersRights(editing.value, effectiveScopes.value, effectiveAllowlist.value));
-const asksForTokens = computed(() => serverBoundsOrders(auth.principal) && !!editing.value && (lowering.value || !!form.password.trim()));
+const rights = computed(() => (editing.value ? rightsChange(editing.value, effectiveScopes.value, effectiveAllowlist.value) : "none"));
+const asksForTokens = computed(() => serverBoundsOrders(auth.principal) && !!editing.value && (rights.value !== "none" || !!form.password.trim()));
 const revokeTokens = ref(false);
 
 async function submitForm() {
@@ -446,7 +446,8 @@ function menuFor(user: UserView): RowMenuItem[] {
             v-model:revoke="revokeTokens"
             :actor-id="editing.id"
             :name="editing.username"
-            :rights="lowering"
+            :rights="rights !== 'none'"
+            :unsure="rights !== 'lowered' && !form.password.trim()"
           />
 
           <DialogFooter>

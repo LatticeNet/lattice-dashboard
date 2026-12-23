@@ -36,7 +36,7 @@ export interface GuardRowFacts {
 }
 
 /** Finding first, as the board orders rows. */
-export const GUARD_POSTURES: readonly SshPosture[] = ["password_open", "partial", "unknown", "secured"];
+export const GUARD_POSTURES: readonly SshPosture[] = ["password_open", "partial", "unknown", "withheld", "secured"];
 /** Most urgent first. */
 export const GUARD_STATES: readonly Exclude<CoverageFilter, "all">[] = ["reverting", "armPending", "failed", "open", "excluded", "confirmed"];
 /** The rollout order, a reverted arm beside the failed ones. */

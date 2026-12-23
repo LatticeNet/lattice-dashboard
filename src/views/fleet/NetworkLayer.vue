@@ -38,6 +38,7 @@ import { api, unwrap, type IncidentListResponse, type LineChainView, type Monito
 import { cn } from "@/lib/utils";
 import { withoutSorts } from "@/lib/query/syntax";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
+import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useListQuery, useQueryText } from "@/composables/useListQuery";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { bindRouteOpen } from "@/composables/useRouteOpen";
@@ -333,8 +334,9 @@ function showOutboundInList(id: string): void {
   props.owned.replace({ ...props.owned.query(), peek: undefined, path: undefined, as: as === "auto" ? undefined : as, "paths.q": monitoringQuery("reaches", lensName(id)) });
 }
 
+const orderBlock = useOrderBlock();
 function openTerminal(node: Node): void {
-  if (!auth.can("terminal:open") || !isReporting(node)) return;
+  if (!auth.can("terminal:open") || !isReporting(node) || orderBlock.blockOf(node, "terminal")) return;
   window.open(`/terminal?node_id=${encodeURIComponent(node.id)}&connect=1`, "_blank", "noopener");
 }
 

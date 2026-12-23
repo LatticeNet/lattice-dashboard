@@ -12,6 +12,7 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { formatRelativeTime } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth";
 import { useOrderStopsStore } from "@/stores/orderStops";
+import StopFailureNotice from "./StopFailureNotice.vue";
 import StopOrdersDialog from "./StopOrdersDialog.vue";
 import { stopReason } from "./orderStopModel";
 
@@ -39,5 +40,6 @@ const linked = computed(() => !auth.principal?.mfa_required);
       class="font-medium text-foreground underline underline-offset-2 hover:no-underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
     >{{ $t("orders.stop.bannerLink") }}</RouterLink>
   </div>
+  <StopFailureNotice v-if="stops.known" />
   <StopOrdersDialog v-if="stops.known" />
 </template>

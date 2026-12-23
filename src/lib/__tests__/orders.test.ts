@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 
 import { api } from "../api/index.ts";
 import { ApiError, clearGetCache } from "../api/client.ts";
-import { dropOrderGrant, isOrderNotSent, setOrderPrompt } from "../api/orders.ts";
+import { beginOrder, dropOrderGrant, endOrders, isOrderNotSent, setOrderPrompt } from "../api/orders.ts";
 
 interface Sent {
   method: string;
@@ -45,6 +45,7 @@ function promptWith(ask: () => Promise<string>): void {
       asked += 1;
       return ask();
     },
+    notSent: () => "Nothing was sent.",
     refusedAgain: () => "refused again",
   });
 }
@@ -152,15 +153,163 @@ test("closing the dialog sends nothing more and says so", async () => {
   assert.equal(sent.length, 1);
 });
 
-test("orders that wait at the same time share one dialog", async () => {
-  serve(gated("g1"));
-  let answer!: (grant: string) => void;
-  promptWith(() => new Promise((resolve) => (answer = resolve)));
-  const both = Promise.all([api.tasks.rerun("t1"), api.tasks.rerun("t2")]);
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  answer("g1");
-  await both;
+/** A promise the test settles, so every order of arrival is its own test. */
+function control<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
+}
+/** Let everything that is already settled run. */
+const settle = async () => {
+  for (let i = 0; i < 30; i += 1) await Promise.resolve();
+};
+const stepUpNeeded = () => refused("step_up_required");
+const notSent = (error: unknown) => isOrderNotSent(error);
+
+/** A server whose answers the test hands out, in any order: answers[i] is the answer to request i. */
+function serveByHand() {
+  const answers: ReturnType<typeof control<Response>>[] = [];
+  const sent = serve(() => {
+    const next = control<Response>();
+    answers.push(next);
+    return next.promise;
+  });
+  return { sent, answers };
+}
+
+test("orders refused at the same time share one dialog, whichever refusal comes first", async () => {
+  for (const order of [[0, 1], [1, 0]] as const) {
+    const { sent, answers } = serveByHand();
+    const dialog = control<string>();
+    promptWith(() => dialog.promise);
+    const both = Promise.all([api.tasks.rerun("t1"), api.tasks.rerun("t2")]);
+    answers[order[0]]!.resolve(stepUpNeeded());
+    await settle();
+    answers[order[1]]!.resolve(stepUpNeeded());
+    await settle();
+    dialog.resolve("g1");
+    await settle();
+    assert.equal(asked, 1);
+    assert.equal(sent.length, 4);
+    for (const answer of answers.slice(2)) answer.resolve(json(200, {}));
+    await both;
+  }
+});
+
+/** What ends an order before it goes out: the page is left, or another person or nobody is signed in. */
+const ENDINGS: [string, () => void][] = [
+  ["the page is left", () => endOrders()],
+  ["the session ends", () => dropOrderGrant()],
+];
+for (const [name, end] of ENDINGS) {
+  test(`${name} while the dialog is open: the order is over, and a late answer sends nothing`, async () => {
+    const { sent, answers } = serveByHand();
+    const dialog = control<string>();
+    promptWith(() => dialog.promise);
+    const order = api.tasks.rerun("t1");
+    answers[0]!.resolve(stepUpNeeded());
+    await settle();
+    end();
+    await assert.rejects(order, notSent);
+    dialog.resolve("g1");
+    await settle();
+    assert.equal(sent.length, 1);
+  });
+
+  test(`${name} before the refusal arrives: no dialog for a page that is gone`, async () => {
+    const { sent, answers } = serveByHand();
+    promptWith(async () => "g1");
+    const order = api.tasks.rerun("t1");
+    end();
+    answers[0]!.resolve(stepUpNeeded());
+    await assert.rejects(order, notSent);
+    assert.equal(asked, 0);
+    assert.equal(sent.length, 1);
+  });
+
+  test(`${name} in the moment between the answer and the second request`, async () => {
+    const { sent, answers } = serveByHand();
+    const dialog = control<string>();
+    promptWith(() => dialog.promise);
+    const order = api.tasks.rerun("t1");
+    answers[0]!.resolve(stepUpNeeded());
+    await settle();
+    dialog.resolve("g1");
+    end();
+    await assert.rejects(order, notSent);
+    assert.equal(sent.length, 1);
+  });
+
+  test(`${name}, and the next order asks for itself and goes out`, async () => {
+    const { sent, answers } = serveByHand();
+    const dialogs = [control<string>(), control<string>()];
+    promptWith(() => dialogs[asked - 1]!.promise);
+    const first = api.tasks.rerun("t1");
+    answers[0]!.resolve(stepUpNeeded());
+    await settle();
+    end();
+    await assert.rejects(first, notSent);
+    const second = api.tasks.rerun("t2");
+    answers[1]!.resolve(stepUpNeeded());
+    await settle();
+    // The dialog of the first order answers now: it is nobody's.
+    dialogs[0]!.resolve("g-old");
+    await settle();
+    assert.equal(sent.length, 2);
+    dialogs[1]!.resolve("g-new");
+    await settle();
+    assert.equal(sent[2]!.body!.step_up_grant, "g-new");
+    answers[2]!.resolve(json(200, {}));
+    await second;
+    assert.equal(asked, 2);
+  });
+}
+
+test("cancel ends every order that was under way, also one whose refusal arrives later", async () => {
+  const { sent, answers } = serveByHand();
+  const dialog = control<string>();
+  promptWith(() => dialog.promise);
+  const first = api.tasks.rerun("t1");
+  const second = api.tasks.rerun("t2");
+  answers[0]!.resolve(stepUpNeeded());
+  await settle();
+  endOrders();
+  await assert.rejects(first, notSent);
+  answers[1]!.resolve(stepUpNeeded());
+  await assert.rejects(second, notSent);
   assert.equal(asked, 1);
+  assert.equal(sent.length, 2);
+});
+
+test("an order the server let through is a success, whatever was cancelled meanwhile", async () => {
+  const { answers } = serveByHand();
+  promptWith(async () => "g1");
+  const order = api.tasks.rerun("t1");
+  endOrders();
+  answers[0]!.resolve(json(200, { id: "t9" }));
+  assert.deepEqual(await order, { id: "t9" });
+});
+
+test("a check that was cancelled gives nothing: its late answer covers no order", async () => {
+  const { sent, answers } = serveByHand();
+  const check = api.security.stepUp("123456");
+  endOrders();
+  answers[0]!.resolve(json(200, { grant: "g1", expires_at: inTenMinutes(), order_expires_at: inTenMinutes() }));
+  await check;
+  void api.tasks.rerun("t1");
+  assert.equal("step_up_grant" in sent[1]!.body!, false);
+  answers[1]!.resolve(json(200, {}));
+});
+
+test("an order that prepares something first is held to the moment it was given", async () => {
+  const sent = serve(() => json(200, {}));
+  promptWith(async () => "g1");
+  const order = beginOrder();
+  order.check();
+  endOrders();
+  assert.throws(() => order.check(), notSent);
+  assert.equal(sent.length, 0);
 });
 
 test("only step_up_required is ever sent again: any other failure may have come after the order took effect", async () => {
@@ -199,7 +348,7 @@ test("Retry-After reaches the caller in seconds", async () => {
 
 test("a refusal by a switch reads in the console's words; an older server and the switch itself keep theirs", async () => {
   let words = "Orders are stopped.";
-  setOrderPrompt({ ask: async () => "g1", refusedAgain: () => "", stopped: () => words });
+  setOrderPrompt({ ask: async () => "g1", notSent: () => "", refusedAgain: () => "", stopped: () => words });
   for (const code of ["cutoff_active", "task_execution_disabled"]) {
     serve(() => refused(code, 409, "server words"));
     await assert.rejects(api.tasks.rerun("t1"), (error: unknown) => (error as ApiError).message === "Orders are stopped." && (error as ApiError).code === code);
