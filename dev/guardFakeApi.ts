@@ -64,7 +64,7 @@ for (const summary of state.summaries) {
 /** A path from a machine that runs no checks measured nothing and says why. */
 async function listPaths(...args: unknown[]): Promise<PathsResponse> {
   const got = (await base.monitors!.paths!(...args)) as PathsResponse;
-  return { ...got, paths: got.paths.map((path) => (withholds(path.source, "monitors") ? { ...path, state: "unknown", reason: "source_withheld", p50_ms: null, loss_pct: null } : path)) };
+  return { ...got, paths: got.paths.map((path) => (withholds(path.source, "monitors") ? { ...path, state: "unknown", reason: "source_withheld", p50_ms: null, loss: null, samples: 0 } : path)) };
 }
 
 const workers: Workers = {

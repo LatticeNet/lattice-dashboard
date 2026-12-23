@@ -100,7 +100,7 @@ export default {
       observe: { label: "只观察", sentence: "这台机器只上报，不接受命令。这是它自己的设置。" },
       less: { label: "上报较少", sentence: "这台机器有些内容不上报，或不接受某些命令。这是它自己的设置。" },
       frozen: { label: "本机已停止命令", sentence: "命令已在这台机器本机上停止。" },
-      showList: "它不上报的内容（{n}）",
+      showList: "它不上报或不接受的内容（{n}）",
       lessTitle: "这台机器上报的内容比以前少",
       lessBody: "设置是在机器上改的。如果是你或同事改的，就接受它；如果没有人知道，请先检查这台机器。",
       accept: "接受",

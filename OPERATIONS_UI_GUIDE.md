@@ -24,6 +24,53 @@ The Overview KPI cards are drill-through summaries, not miniature reports.
 - Counts are derived from the normal node list API and inherit the caller's
   scopes and server allowlist.
 
+## Orders
+
+An order is a request that makes a machine run something or hands out standing
+access: a task, a terminal, an approval that queues its apply, an enrollment or
+machine token, an address script, a user, a console token.
+
+### Second factor
+
+When the server answers an order `step_up_required`, one dialog asks for the
+passkey or a code and the same request goes out again, once. No other answer is
+ever followed by a second request. The answer to the dialog covers further
+orders until `order_expires_at`, in the memory of this tab only. Closing the
+dialog leaves the form as it was and says that nothing was sent. Pages do not
+handle any of this: `src/lib/api/orders.ts` does, and a plugin page gets it from
+the host without seeing the answer.
+
+An account without a second factor is not asked. The Security page says so and
+leads to enrolling one.
+
+### Stop all orders
+
+The switch is on the Security page and in the command palette; each machine has
+one of its own under Settings on its page. Turning it on is one confirmation
+with an optional reason. Turning it off asks for the second factor. Machines,
+their services, their reports and sign-in go on. While the switch for all
+machines is on, every page shows a banner, and a button that would send an order
+is off and says why. A switch set on the server itself can only be lifted there.
+
+### Console tokens
+
+A new token ends after 7, 30 (the default) or 90 days; only the automation tier
+may have no end date. It can be limited to networks. The list shows the end, the
+networks and where a token was last used. Changing a password or a user's rights
+offers to revoke that account's tokens in the same step, chosen by default.
+
+### What a machine sets for itself
+
+A machine can take no orders (`Observe only`) or report only that it is online
+(`Private`). The console shows this and cannot change it. An item the machine
+does not report reads `Withheld`: neutral, in no count of healthy or broken
+machines, and never replaced by an older reading. Buttons for orders the machine
+would refuse are off with the reason. When it withholds more than was accepted,
+its page lists the items with one action that accepts exactly that list.
+
+A server that has none of this sends none of its fields, and the console then
+shows none of it.
+
 ## Nodes page
 
 The Nodes page is the main fleet workbench. It is optimized for scan-many

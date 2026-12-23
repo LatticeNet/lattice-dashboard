@@ -100,7 +100,7 @@ export default {
       observe: { label: "Observe only", sentence: "This machine reports and takes no orders. That is its own setting." },
       less: { label: "Reports less", sentence: "This machine leaves something out of its reports or refuses some orders. That is its own setting." },
       frozen: { label: "Orders stopped there", sentence: "Orders are stopped on the machine itself." },
-      showList: "What it leaves out ({n})",
+      showList: "What it leaves out or refuses ({n})",
       lessTitle: "This machine reports less than before",
       lessBody: "Its setting was changed on the machine. If that was you or a colleague, accept it. If nobody knows of it, look at the machine first.",
       accept: "Accept this",
