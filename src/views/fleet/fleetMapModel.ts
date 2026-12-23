@@ -139,11 +139,25 @@ export interface ReachCircle {
 }
 
 /**
- * The circles a cluster occupies, given its member count and how many of
- * them need a hand: its tap target or mark at the centre, and its red number
- * at the upper right.
+ * The circles a cluster occupies, given its member count and the red number
+ * it carries (redNumber, 0 for none): its tap target or mark at the centre,
+ * and the number at the upper right.
  */
-export type ClusterReach = (count: number, trouble: number) => readonly ReachCircle[];
+export type ClusterReach = (count: number, red: number) => readonly ReachCircle[];
+
+/** The red number's own radius, and how far up and right of the mark's middle it sits, as a share of the mark's radius. */
+export const RED_RADIUS_PX = 6.5;
+export const RED_OFFSET = 0.8;
+
+/** What a mark occupies on screen, in px: everything FleetMapMark paints that says something, and the target around it. */
+export function markCircles(count: number, red: number, target: number): ReachCircle[] {
+  const circles: ReachCircle[] = [{ dx: 0, dy: 0, r: target }];
+  if (red > 0) {
+    const offset = clusterRadius(count) * RED_OFFSET;
+    circles.push({ dx: offset, dy: -offset, r: RED_RADIUS_PX });
+  }
+  return circles;
+}
 
 /** How far two clusters' circles overlap (negative when they are clear). */
 function reachOverlap(a: { x: number; y: number }, ac: readonly ReachCircle[], b: { x: number; y: number }, bc: readonly ReachCircle[]): number {
@@ -157,6 +171,32 @@ function reachOverlap(a: { x: number; y: number }, ac: readonly ReachCircle[], b
 }
 
 type Building = { x: number; y: number; members: MapPoint[] };
+
+function finished({ x, y, members }: Building): MapCluster {
+  const ids = members.map((member) => member.id).sort();
+  const statuses = members.map((member) => member.status);
+  return {
+    key: ids[0]!,
+    x,
+    y,
+    ids,
+    down: statuses.filter((status) => DOWN.has(status)).length,
+    trouble: troubleOf(members),
+    tone: clusterTone(statuses),
+  };
+}
+
+/** The cluster some machines make, its middle at their mean. */
+export function clusterOf(members: readonly MapPoint[]): MapCluster {
+  const building: Building = { x: 0, y: 0, members: [...members] };
+  recentre(building);
+  return finished(building);
+}
+
+function reachOf({ members }: Building, reach: ClusterReach): readonly ReachCircle[] {
+  const down = members.filter((member) => DOWN.has(member.status)).length;
+  return reach(members.length, redNumber({ ids: members.map((member) => member.id), down, trouble: troubleOf(members) }));
+}
 
 function recentre(cluster: Building): void {
   cluster.x = cluster.members.reduce((sum, member) => sum + member.x, 0) / cluster.members.length;
@@ -216,7 +256,7 @@ function heapPop(heap: OverlapPair[]): OverlapPair | undefined {
 function separate(clusters: Building[], reach: ClusterReach): Building[] {
   const live = clusters.map((cluster) => ({
     cluster,
-    circles: reach(cluster.members.length, troubleOf(cluster.members)),
+    circles: reachOf(cluster, reach),
     version: 0,
     alive: true,
   }));
@@ -237,7 +277,7 @@ function separate(clusters: Building[], reach: ClusterReach): Building[] {
     recentre(keep.cluster);
     drop.alive = false;
     keep.version += 1;
-    keep.circles = reach(keep.cluster.members.length, troubleOf(keep.cluster.members));
+    keep.circles = reachOf(keep.cluster, reach);
     for (let k = 0; k < live.length; k += 1) {
       if (k === pair.i || !live[k]!.alive) continue;
       if (k < pair.i) measure(k, pair.i);
@@ -284,19 +324,24 @@ export function clusterPoints(points: readonly MapPoint[], radius: number, reach
     }
   }
   const clusters = reach ? separate(greedy, reach) : greedy;
-  return clusters.map((cluster) => {
-    const ids = cluster.members.map((member) => member.id).sort();
-    const statuses = cluster.members.map((member) => member.status);
-    return {
-      key: ids[0]!,
-      x: cluster.x,
-      y: cluster.y,
-      ids,
-      down: statuses.filter((status) => DOWN.has(status)).length,
-      trouble: troubleOf(cluster.members),
-      tone: clusterTone(statuses),
-    };
-  });
+  return clusters.map(finished);
+}
+
+/**
+ * Clusters that were formed elsewhere and then put on the screen (the globe
+ * turns two places on its edge almost into one), joined until no two overlap
+ * there. `x`, `y` and the reach are in px; `byId` holds the members.
+ */
+export function joinOverlapping(placed: readonly { cluster: MapCluster; x: number; y: number }[], byId: ReadonlyMap<string, MapPoint>, reach: ClusterReach): MapCluster[] {
+  const buildings = placed.map(({ cluster, x, y }): Building => ({
+    x,
+    y,
+    members: cluster.ids.flatMap((id) => {
+      const point = byId.get(id);
+      return point ? [{ ...point, x, y }] : [];
+    }),
+  }));
+  return separate(buildings, reach).map(finished);
 }
 
 /** A mark's radius in screen pixels: grows with the square root of its count, capped. */
@@ -561,20 +606,24 @@ export function viewportBetween(from: Viewport, to: Viewport, t: number, frame: 
   return { scale, x: midX - centreX * scale, y: midY - centreY * scale };
 }
 
+/** How far past the frame's left edge a mark is still drawn there before it moves to the far side: the biggest mark with its number. */
+export const MARK_EDGE_PX = 30;
+
 /**
  * Which copy of the world a mark is drawn in, counted from the copy that
- * starts at the viewport's x, for a mark `x` px into the world: the first that
- * puts it in the clear part of the frame, else the first in the frame, or just
- * left of it by up to `edge` px. A mark is drawn once, where it is seen, so
- * every mark the operator sees is the one that answers the pointer and the
- * keyboard; at the smallest zoom two copies of a place can be in the frame,
- * and the one beside the panel wins over the one under it.
+ * starts at the viewport's x, for a mark `x` px into the world: the first with
+ * its middle in the part of the frame nothing covers (`clear`), and only when
+ * there is none the one cut by the frame's left edge, or else the next to the
+ * right. A mark is drawn once, where it is seen, so every mark the operator
+ * sees is the one that answers the pointer and the keyboard.
+ *
+ * The left edge used to come first, so with a world as wide as the frame a
+ * mark 20 px inside the right edge was drawn 20 px outside the left one.
  */
-export function copyOf(x: number, viewX: number, world: number, edge: number, clear?: { left: number; right: number }): number {
-  const first = -Math.floor((x + viewX + edge) / world) || 0;
-  if (!clear) return first;
-  const inClear = -Math.floor((x + viewX - clear.left) / world) || 0;
-  return x + viewX + inClear * world <= clear.right ? inClear : first;
+export function copyOf(x: number, viewX: number, world: number, clear: { left: number; right: number }): number {
+  const from = (left: number) => -Math.floor((x + viewX - left) / world) || 0;
+  const inClear = from(clear.left);
+  return x + viewX + inClear * world <= clear.right ? inClear : from(-MARK_EDGE_PX);
 }
 
 /** The copies in which something from `min` to `max` px into the world shows in the frame. */
@@ -679,30 +728,6 @@ export function clusterAction(
   return spreadFits(members.length) ? { action: "spread" } : { action: "list" };
 }
 
-/* ------------------------------ latency layer ------------------------------ */
-
-/** Where the map's latency layer stands; nosource: no check measures from a node to another. */
-export type LatencyLayerState = "ready" | "loading" | "failed" | "denied" | "nosource";
-
-/** One read as the layer needs it: whether it holds an answer, and whether its last try failed. */
-export interface LayerRead {
-  hasData: boolean;
-  failed: boolean;
-}
-
-/**
- * The latency layer's state from its one read, the paths matrix (design 32
- * R1: the path set is a check like any other, so the matrix names the source
- * and what was heard together). Arcs and readings are drawn only once it has
- * answered; a failed refresh over an answer still shows the answer.
- */
-export function latencyLayerState(input: { canRead: boolean; paths: LayerRead; hasSource: boolean }): LatencyLayerState {
-  if (!input.canRead) return "denied";
-  if (!input.paths.hasData) return input.paths.failed ? "failed" : "loading";
-  if (!input.hasSource) return "nosource";
-  return "ready";
-}
-
 /* ---------------------------------- card ---------------------------------- */
 
 /** A box in px from the map's top left. */
@@ -711,6 +736,24 @@ export interface PxBox {
   top: number;
   right: number;
   bottom: number;
+}
+
+/**
+ * Where the card of a spot goes: right of it, or left where the clear part of
+ * the frame ends first; from just above it, or in the lower half ending just
+ * below it. The lowest `foot` px stay free: the cables' credit is there, and
+ * its license wants it readable. `maxHeight` keeps the card inside the frame.
+ */
+export function cardBesideSpot(at: { x: number; y: number }, reach: number, frame: Frame, clear: Inset, width: number, foot: number, edge = 4): { left: number; top?: number; bottom?: number; maxHeight: number } {
+  const rightOf = at.x + reach + 10;
+  const left = Math.max(edge, rightOf + width <= frame.width - clear.right ? rightOf : at.x - reach - 10 - width);
+  const free = frame.height - Math.max(edge, foot);
+  if (at.y > (clear.top + frame.height - clear.bottom) / 2) {
+    const end = Math.min(free, at.y + 16);
+    return { left, bottom: frame.height - end, maxHeight: end - edge };
+  }
+  const top = Math.max(edge, at.y - 16);
+  return { left, top, maxHeight: free - top };
 }
 
 function boxesMeet(a: PxBox, b: PxBox): boolean {
@@ -953,6 +996,19 @@ export function nearestInDirection(
     }
   }
   return inCone ?? onSide;
+}
+
+/**
+ * The mark after or before one in a fixed order that holds every mark: west to
+ * east, then north to south, round and round. The arrow keys go where the eye
+ * goes, and with that no arrow leads to a mark in the middle of four others.
+ */
+export function stepMark(from: string | undefined, marks: readonly { key: string; x: number; y: number }[], by: 1 | -1): string | undefined {
+  if (!marks.length) return undefined;
+  const order = [...marks].sort((a, b) => a.x - b.x || a.y - b.y || (a.key < b.key ? -1 : 1));
+  const at = order.findIndex((mark) => mark.key === from);
+  if (at < 0) return order[by > 0 ? 0 : order.length - 1]!.key;
+  return order[(at + by + order.length) % order.length]!.key;
 }
 
 /* ---------------------------------- arcs ---------------------------------- */

@@ -29,7 +29,10 @@
  * Beside the node list the page reads the services (GET /api/services), the
  * VPN lines (proxy:read), open incidents and the latency probes (both need
  * monitor:read). A read that fails, is forbidden or does not exist on this
- * server says so over the map or in the card rather than leaving a blank.
+ * server says so over the map or in the card rather than leaving a blank. One
+ * that answered before and fails now keeps its last answer on the map, marked
+ * as old with its age and a retry: the node list's own freshness in the title
+ * says nothing about the others.
  *
  * In the address: ?mode=3d, ?owner=, ?group=, ?layer=latency, ?cables=on|off
  * and ?open=.
@@ -54,9 +57,9 @@ import { useServiceReport } from "@/components/services/useServiceReport";
 import { claimViewportPane } from "@/layout/viewportPane";
 import { loadCables } from "@/lib/map/loadMapData";
 import type { CableLayer } from "@/lib/map/mapData";
-import { useAsyncData } from "@/composables/useAsyncData";
+import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
 import { useMapFullscreen } from "@/composables/useMapFullscreen";
-import { useProof } from "@/composables/useProof";
+import { useProof, type ProofBinding } from "@/composables/useProof";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { bindRouteOpen } from "@/composables/useRouteOpen";
@@ -65,14 +68,16 @@ import { countryName } from "@/lib/fleet";
 import { formatAge } from "@/lib/format";
 import { compareByAttention, describeNodeStatus, isReporting, nodeStatus } from "@/lib/nodeStatus";
 import { useMediaQuery } from "@/composables/useMediaQuery";
-import { clusterPlace, latencyLayerState, type Inset } from "./fleetMapModel";
+import { clusterPlace, type Inset } from "./fleetMapModel";
 import { isActive as incidentIsOpen } from "./incidentsModel";
 import { LOSS_ATTENTION } from "./latencyModel";
 import { mapLatency } from "./mapLatencyModel";
 import { machineLinks } from "./mapLinksModel";
+import { hasAnswer, latencyLayerState, readState, serviceLayerState } from "./mapReadsModel";
 import { PANEL_KEY, cableChoiceCodec, cablesShown, panelOpenAtStart, regionsOf, toggleCables, type CableChoice } from "./mapPanelModel";
-import { serviceLayerState, serviceTotals, servicesByMachine } from "./mapServicesModel";
+import { serviceTotals, servicesByMachine } from "./mapServicesModel";
 import { isMissingRoute } from "./pathsModel";
+import { chainState } from "./topologyModel";
 import { usePathsData } from "./usePathsData";
 import { cn } from "@/lib/utils";
 import { proofReason } from "@/components/common/proofModel";
@@ -86,7 +91,7 @@ import FleetMap, { type FleetMapSpread } from "@/components/fleet/FleetMap.vue";
 import MapPanel from "@/components/fleet/MapPanel.vue";
 import MapPanelLists from "@/components/fleet/MapPanelLists.vue";
 import MapToolbar from "@/components/fleet/MapToolbar.vue";
-import type { FactState, FleetMapFacts, LatencyFact } from "@/components/fleet/fleetMapTypes";
+import type { FleetMapFacts, LatencyFact } from "@/components/fleet/fleetMapTypes";
 import NodeSheet from "@/components/fleet/NodeSheet.vue";
 import { Button } from "@/components/ui/button";
 import { splitNamePrefix } from "@/lib/fleet";
@@ -127,7 +132,7 @@ const topologyEdgesQuery = useAsyncData(
       : Promise.resolve([]),
   { immediate: canReadProxy.value, pollInterval: 30_000 },
 );
-const { report: servicesQuery } = useServiceReport();
+const { report: servicesQuery, confined: servicesConfined } = useServiceReport();
 
 const allNodes = computed(() => nodesQuery.data.value ?? []);
 const proof = useProof(nodesQuery);
@@ -202,10 +207,11 @@ function clearMapFilters(): void {
 }
 
 /** Every VPN line between two machines the filters leave at least one end of; the map counts those it cannot draw. */
+const allLinks = computed(() => machineLinks(topologyEdgesQuery.data.value ?? [], (lineChainsQuery.data.value ?? []).map((chain) => ({ ...chain, state: chainState(chain) }))));
 const links = computed(() => {
   if (!vpnLayerOn.value) return [];
   const visible = new Set(nodes.value.map((node) => node.id));
-  return machineLinks(topologyEdgesQuery.data.value ?? [], lineChainsQuery.data.value ?? []).filter((link) => visible.has(link.fromNodeId) || visible.has(link.toNodeId));
+  return allLinks.value.filter((link) => visible.has(link.fromNodeId) || visible.has(link.toNodeId));
 });
 const undrawn = ref({ inside: 0, offMap: 0 });
 
@@ -254,11 +260,13 @@ watch(canReadMonitors, (can) => {
   void pathsQuery.refresh();
 });
 
-function stateOf(query: { data: { value: unknown }; error: { value: unknown } }): FactState {
-  if (!canReadMonitors.value) return "denied";
-  if (query.data.value !== undefined) return "ready";
-  return query.error.value ? "failed" : "loading";
-}
+/* Each read's own freshness. The strings and times below change only when the state does, not with useProof's second, so the map is not redrawn by a clock. */
+const servicesProof = useProof(servicesQuery);
+const incidentsProof = useProof(incidentsQuery);
+const latencyProof = useProof(pathsQuery);
+const linesProof = useProof([topologyEdgesQuery, lineChainsQuery]);
+const incidentsState = computed(() => readState(canReadMonitors.value, incidentsProof.value.state));
+const linesState = computed(() => readState(canReadProxy.value, linesProof.value.state));
 
 const openIncidents = computed(() => {
   const counts = new Map<string, number>();
@@ -280,7 +288,7 @@ const latency = computed(() => {
 const latencyState = computed<FleetMapFacts["latencyState"]>(() =>
   latencyLayerState({
     canRead: canReadMonitors.value,
-    paths: { hasData: pathsQuery.data.value !== undefined, failed: !!pathsQuery.error.value },
+    proof: latencyProof.value.state,
     hasSource: !!latency.value,
   }),
 );
@@ -290,24 +298,37 @@ const latencyState = computed<FleetMapFacts["latencyState"]>(() =>
 const servicesState = computed(() =>
   serviceLayerState({
     canRead: auth.can("node:read"),
-    hasData: servicesQuery.data.value !== undefined,
+    proof: servicesProof.value.state,
     error: servicesQuery.error.value as { status?: number } | undefined,
   }),
 );
 const machineServices = computed(() => (servicesQuery.data.value ? servicesByMachine(servicesQuery.data.value) : undefined));
 const panelServices = computed(() => {
   const report = servicesQuery.data.value;
-  const totals = report ? serviceTotals(report, new Set(nodes.value.map((node) => node.id))) : { total: 0, failed: 0, silent: 0, categories: [] };
-  return { state: servicesState.value, ...totals };
+  const totals = report ? serviceTotals(report, new Set(nodes.value.map((node) => node.id))) : undefined;
+  return { state: servicesState.value, confined: servicesConfined.value, lastGood: ageOf(lastGood.value.services), totals };
 });
+
+/** When each read whose newest try failed last answered, as one string so that it is the same value until one of them changes. */
+const lastGoodKey = computed(() => {
+  const at = (state: string, proof: ProofBinding) => (state === "stale" && proof.observedAt ? proof.observedAt : undefined);
+  return JSON.stringify({
+    services: at(servicesState.value, servicesProof.value),
+    incidents: at(incidentsState.value, incidentsProof.value),
+    latency: at(latencyState.value, latencyProof.value),
+    lines: at(linesState.value, linesProof.value),
+  });
+});
+const lastGood = computed(() => JSON.parse(lastGoodKey.value) as FleetMapFacts["lastGood"]);
 
 const facts = computed<FleetMapFacts>(() => ({
   incidents: openIncidents.value,
-  incidentsState: stateOf(incidentsQuery),
+  incidentsState: incidentsState.value,
   latency: latency.value,
   latencyState: latencyState.value,
   services: machineServices.value,
   servicesState: servicesState.value,
+  lastGood: lastGood.value,
 }));
 
 const sourceNode = computed(() => (latency.value ? nodes.value.find((node) => node.id === latency.value!.sourceId) : undefined));
@@ -330,6 +351,9 @@ const layerNotice = computed(() => {
 
 /** How old the matrix is, ticking with the proof line's second. */
 const now = useNow({ interval: 1000 });
+function ageOf(at: number | undefined): string {
+  return at === undefined ? "" : formatAge(Math.max(0, now.value.getTime() - at), locale.value);
+}
 const rollupsAge = computed(() => {
   const at = pathsData.matrix.value?.observedAt;
   return at !== undefined && Number.isFinite(at) ? formatAge(Math.max(0, now.value.getTime() - at), locale.value) : "";
@@ -376,19 +400,52 @@ interface MapNote {
   key: string;
   text: string;
   failed?: boolean;
+  /** An old answer is still drawn. */
+  old?: boolean;
   retry?: () => void;
 }
 
-/** What is wrong with a layer that is on, said over the map: the panel may be closed. */
+/** The reads whose last answer is drawn although a newer one failed or is overdue. */
+const staleReads = computed(() => {
+  const reads: { state: string; name: string; queries: AsyncData<unknown>[] }[] = [
+    { state: servicesState.value, name: t("fleet.map.overlays.services"), queries: [servicesQuery] },
+    { state: incidentsState.value, name: t("fleet.map.card.incidents"), queries: [incidentsQuery] },
+    { state: latencyState.value, name: t("fleet.map.overlays.monitors"), queries: [pathsQuery] },
+    { state: linesState.value, name: t("fleet.map.overlays.vpnRoutes"), queries: [topologyEdgesQuery, lineChainsQuery] },
+  ];
+  return reads.filter((read) => read.state === "stale");
+});
+/** One line for them all, speaking for the oldest and the first reason, as useProof does for several reads. */
+const staleProof = useProof(() => staleReads.value.flatMap((read) => read.queries));
+
+/** What is wrong with a layer that is on, and what on the map is old, said over the map: the panel may be closed. */
 const notes = computed<MapNote[]>(() => {
   const out: MapNote[] = [];
   if (!allNodes.value.length) return out;
+  if (staleReads.value.length) {
+    const { observedAt, error } = staleProof.value;
+    out.push({
+      key: "stale",
+      text: t("fleet.map.reads.old", {
+        what: staleReads.value.map((read) => read.name).join(t("fleet.services.listJoin")),
+        age: t("common.proof.lastGood", { age: ageOf(observedAt ?? undefined) }),
+        reason: error ? t("common.proof.refreshFailed", { reason: error }) : t("common.proof.noAnswer"),
+      }),
+      old: true,
+      retry: () => {
+        for (const read of staleReads.value) for (const query of read.queries) void query.refresh();
+      },
+    });
+  }
+  if (incidentsState.value === "failed") {
+    out.push({ key: "incidents", text: t("fleet.map.reads.failed", { what: t("fleet.map.card.incidents"), reason: t("common.proof.notRead", { reason: proofReason(incidentsQuery.error.value) }) }), failed: true, retry: incidentsQuery.refresh });
+  }
   if (servicesLayerOn.value) {
     if (servicesState.value === "missing") out.push({ key: "services", text: t("fleet.map.services.missing") });
     if (servicesState.value === "failed") out.push({ key: "services", text: t("fleet.map.services.failed", { reason: proofReason(servicesQuery.error.value) }), failed: true, retry: servicesQuery.refresh });
   }
   const linesError = topologyEdgesQuery.error.value ?? lineChainsQuery.error.value;
-  if (vpnLayerOn.value && linesError) {
+  if (vpnLayerOn.value && linesError && linesState.value === "failed") {
     out.push({
       key: "lines",
       text: t("fleet.map.links.failed", { reason: proofReason(linesError) }),
@@ -439,6 +496,23 @@ const toolbar = ref<InstanceType<typeof MapToolbar> | null>(null);
 const { height: toolbarHeight } = useElementSize(() => toolbar.value?.$el as HTMLElement | undefined, undefined, { box: "border-box" });
 const { height: sheetHeight } = useElementSize(() => mapPanel.value?.$el as HTMLElement | undefined, undefined, { box: "border-box" });
 const PANEL_SPACE = 320 + 12;
+const credit = ref<HTMLElement | null>(null);
+const { height: creditHeight } = useElementSize(credit, undefined, { box: "border-box" });
+/** The strip along the bottom that cards and lists leave free, so the cables' credit under it can always be read (docs/map-data.md). */
+const foot = computed(() => (shownCables.value ? inset.value.bottom + 12 + Math.max(20, Math.ceil(creditHeight.value)) + 4 : inset.value.bottom));
+
+/** Said to a screen reader when the panel's list put a machine on the map; the mark's own label may be a pile's. */
+const announced = ref("");
+/** One machine from the list of regions: on the map, in focus, with its card. On a phone the sheet makes room for it. */
+async function showMachine(node: Node): Promise<void> {
+  if (!wide.value) {
+    panelOpen.value = false;
+    localStorage.setItem(PANEL_KEY, "closed");
+    await nextTick();
+  }
+  announced.value = t("fleet.map.regions.shown", { name: node.name || node.id });
+  map.value?.showMachine(node.id);
+}
 
 /* ------------------------------ locate missing ------------------------------ */
 
@@ -543,7 +617,7 @@ const inset = computed<Inset>(() => ({
 /** Width and height of the page, less the map's panel: where the list may go. */
 function clearSize(): { width: number; height: number } | undefined {
   const box = root.value?.getBoundingClientRect();
-  return box ? { width: box.width - inset.value.right, height: box.height } : undefined;
+  return box ? { width: box.width - inset.value.right, height: box.height - foot.value + inset.value.bottom } : undefined;
 }
 /** The box the panel covers beside a spread, so a leg's card on the map keeps clear of it. */
 const listBox = computed(() => {
@@ -667,6 +741,7 @@ const STATUS_TEXT: Record<string, string> = {
       :cables="shownCables"
       :listed-cable="listedCable"
       :inset="inset"
+      :foot="foot"
       v-bind="mapMode === '3d' ? {} : { highlightId: hoverId, listBox, onSpread, onHover: onMapHover }"
       @select="onSelect"
       @undrawn="undrawn = $event"
@@ -697,6 +772,7 @@ const STATUS_TEXT: Record<string, string> = {
     </div>
 
     <p id="fleet-map-keys" class="sr-only">{{ $t('fleet.map.keysHint') }}</p>
+    <p class="sr-only" aria-live="polite">{{ announced }}</p>
 
     <MapToolbar
       ref="toolbar"
@@ -740,11 +816,11 @@ const STATUS_TEXT: Record<string, string> = {
 
     <!-- What is wrong with a layer, and whose data the cables are. The credit stays while they are drawn (docs/map-data.md). -->
     <div class="pointer-events-none absolute left-3 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-start gap-1.5 text-xs sm:max-w-md" :style="{ bottom: `${inset.bottom + 12}px` }">
-      <p v-for="note in notes" :key="note.key" :class="cn('pointer-events-auto rounded-md border border-border bg-card px-2.5 py-1.5 shadow-sm', note.failed ? 'text-destructive' : 'text-muted-foreground')" role="status" :data-testid="`map-note-${note.key}`">
+      <p v-for="note in notes" :key="note.key" :class="cn('pointer-events-auto rounded-md border border-border bg-card px-2.5 py-1.5 shadow-sm', note.failed ? 'text-destructive' : note.old ? 'text-warning-text' : 'text-muted-foreground')" role="status" :data-testid="`map-note-${note.key}`">
         {{ note.text }}
         <button v-if="note.retry" type="button" class="ms-1 rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" @click="note.retry()">{{ $t('common.actions.retry') }}</button>
       </p>
-      <p v-if="shownCables" class="pointer-events-auto rounded-sm bg-black/60 px-1.5 py-0.5 text-[11px] text-white/85" data-testid="map-cable-credit">
+      <p v-if="shownCables" ref="credit" class="pointer-events-auto rounded-sm bg-black/60 px-1.5 py-0.5 text-[11px] text-white/85" data-testid="map-cable-credit">
         {{ $t('fleet.map.cables.credit') }}
         <a :href="shownCables.source.sourceUrl" target="_blank" rel="noopener noreferrer" class="rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-white">{{ shownCables.source.attribution }}</a>,
         <a :href="shownCables.source.licenseUrl" target="_blank" rel="noopener noreferrer" class="rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-white">ODbL</a>
@@ -764,6 +840,7 @@ const STATUS_TEXT: Record<string, string> = {
         :halos-on="groupsLayerOn && groupColorsByNode.size > 0"
         :cables="shownCables"
         @show="map?.showPoints($event)"
+        @machine="showMachine"
         @open="(id, opener) => sheet.open(id, opener)"
         @locate="locateMissing"
         @cable="listedCable = $event"

@@ -3,7 +3,7 @@
  * and how the address spells them, whether the panel is open, the regions it
  * lists, and where a dragged sheet comes to rest.
  */
-import { nodeStatus, type NodeStatusInput } from "@/lib/nodeStatus";
+import { compareByAttention, nodeStatus, type NodeStatusInput } from "@/lib/nodeStatus";
 import { project } from "@/views/fleet/fleetMapModel";
 
 /** The cable layer in the address: `cables=on` or `cables=off`; without it, on from 768 px and off on a phone. */
@@ -33,10 +33,12 @@ export function panelOpenAtStart(stored: string | null, wide: boolean): boolean 
   return wide;
 }
 
-export interface MapRegion {
+export interface MapRegion<Machine = PlacedNode> {
   /** The country code, or "" for located nodes whose country is unknown. */
   country: string;
   ids: string[];
+  /** The same machines to choose from, those that need a hand first, then by name. */
+  machines: Machine[];
   /** Nodes that are not reporting. */
   down: number;
   /** The cities, most nodes first. */
@@ -47,18 +49,20 @@ export interface MapRegion {
 
 export interface PlacedNode extends NodeStatusInput {
   id: string;
+  name?: string;
   geo?: { lat?: number; lon?: number; city?: string; country?: string };
 }
 
 /** Located nodes by country: the ones with something down first, then the fullest. */
-export function regionsOf(nodes: readonly PlacedNode[]): MapRegion[] {
-  const byCountry = new Map<string, MapRegion & { count: Map<string, number> }>();
+export function regionsOf<Machine extends PlacedNode>(nodes: readonly Machine[]): MapRegion<Machine>[] {
+  const byCountry = new Map<string, MapRegion<Machine> & { count: Map<string, number> }>();
   for (const node of nodes) {
     const { lat, lon } = node.geo ?? {};
     if (typeof lat !== "number" || typeof lon !== "number") continue;
     const country = (node.geo?.country ?? "").trim().toUpperCase();
-    const region = byCountry.get(country) ?? { country, ids: [], down: 0, cities: [], points: [], count: new Map<string, number>() };
+    const region = byCountry.get(country) ?? { country, ids: [], machines: [], down: 0, cities: [], points: [], count: new Map<string, number>() };
     region.ids.push(node.id);
+    region.machines.push(node);
     region.points.push(project(lon, lat));
     if (["offline", "never_reported"].includes(nodeStatus(node))) region.down += 1;
     const city = node.geo?.city?.trim();
@@ -66,7 +70,7 @@ export function regionsOf(nodes: readonly PlacedNode[]): MapRegion[] {
     byCountry.set(country, region);
   }
   return [...byCountry.values()]
-    .map(({ count, ...region }) => ({ ...region, cities: [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([city]) => city) }))
+    .map(({ count, ...region }) => ({ ...region, machines: region.machines.sort((a, b) => compareByAttention(a, b) || (a.name || a.id).localeCompare(b.name || b.id)), cities: [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([city]) => city) }))
     .sort((a, b) => Number(b.down > 0) - Number(a.down > 0) || b.ids.length - a.ids.length || (a.country < b.country ? -1 : 1));
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MAX_PX_PER_DEGREE, project, pxPerDegree } from "../fleetMapModel.ts";
-import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
+import { MIN_GLOBE_ZOOM, clampGlobeZoom, clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
 
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 
@@ -104,4 +104,15 @@ test("a reach in px on the globe is the same reach in map units at any latitude"
     const units = project(0, lat).y - project(0, lat + degrees).y;
     near(units / (px * mapUnitsPerPx(500, lat)), 1, 0.02);
   }
+});
+
+test("a zoom at the limit is held again when the panel closes and the globe grows", () => {
+  const frame = { width: 800, height: 800 };
+  const beside = wholeGlobeRadius(frame, { left: 0, top: 110, right: 332, bottom: 0 });
+  const alone = wholeGlobeRadius(frame, { left: 0, top: 110, right: 0, bottom: 0 });
+  const deepest = clampGlobeZoom(999, beside);
+  assert.ok(pxPerDegree(flatScaleOf(alone * deepest)) > MAX_PX_PER_DEGREE * 1.4, "the same zoom would go far past it");
+  near(pxPerDegree(flatScaleOf(alone * clampGlobeZoom(deepest, alone))), MAX_PX_PER_DEGREE, 1e-6);
+  assert.equal(clampGlobeZoom(0.1, alone), MIN_GLOBE_ZOOM);
+  assert.equal(clampGlobeZoom(2, alone), 2);
 });

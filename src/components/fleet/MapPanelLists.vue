@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /**
- * What the map's panel holds: the regions (each brings its machines into
- * view), the machines without a place, what the services add up to, what the
+ * What the map's panel holds: the regions (each opens to its machines and
+ * brings them into view; each machine puts itself on the map, in focus and
+ * with its card, which is the way to every machine without a pointer), the
+ * machines without a place, what the services add up to, what the
  * lines and marks mean, the submarine cables by name, and how to use the map.
  *
  * The cables are a list here as well as lines there, so a name can be found
@@ -16,22 +18,25 @@ import type { Node } from "@/lib/api";
 import { findCables, type Cable, type CableLayer } from "@/lib/map/mapData";
 import { countryName } from "@/lib/fleet";
 import { formatCount } from "@/lib/format";
-import { describeNodeStatus } from "@/lib/nodeStatus";
+import { describeNodeStatus, nodeStatus } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
 import { BAND_STYLE } from "@/views/fleet/latencyModel";
 import type { MapRegion } from "@/views/fleet/mapPanelModel";
-import type { CategoryCount, ServiceLayerState } from "@/views/fleet/mapServicesModel";
+import { hasAnswer, type ServiceLayerState } from "@/views/fleet/mapReadsModel";
+import type { serviceTotals } from "@/views/fleet/mapServicesModel";
 
 import StatusDot from "@/components/common/StatusDot.vue";
+import ServiceCoverageLine from "@/components/services/ServiceCoverageLine.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const props = defineProps<{
-  regions: MapRegion[];
+  regions: MapRegion<Node>[];
   unlocated: Node[];
   canAdmin: boolean;
   resolving: boolean;
-  services: { state: ServiceLayerState; total: number; failed: number; silent: number; categories: CategoryCount[] };
+  /** `lastGood`: how old the totals are when the newest read failed, else "". */
+  services: { state: ServiceLayerState; confined: boolean; lastGood: string; totals?: ReturnType<typeof serviceTotals> };
   linesOn: boolean;
   /** VPN lines not drawn at this zoom. */
   undrawn: { inside: number; offMap: number };
@@ -42,6 +47,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   show: [points: { x: number; y: number }[]];
+  machine: [node: Node];
   open: [id: string, opener: HTMLElement];
   locate: [];
   cable: [index: number | null];
@@ -53,11 +59,22 @@ const SUMMARY = "flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 te
 const ROW = "flex w-full min-w-0 items-baseline gap-2 px-4 py-1.5 text-left text-xs outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center";
 const LINK = "underline decoration-dotted underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring rounded-sm pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
 
-function regionName(region: MapRegion): string {
+/** The regions whose machines are listed. */
+const opened = ref<ReadonlySet<string>>(new Set());
+function toggleRegion(region: MapRegion<Node>): void {
+  const next = new Set(opened.value);
+  if (!next.delete(region.country)) {
+    next.add(region.country);
+    emit("show", region.points);
+  }
+  opened.value = next;
+}
+
+function regionName(region: MapRegion<Node>): string {
   return region.country ? countryName(region.country, locale.value) : t("fleet.map.regions.unknown");
 }
 const CITIES_SHOWN = 3;
-function citiesOf(region: MapRegion): string {
+function citiesOf(region: MapRegion<Node>): string {
   const more = region.cities.length - CITIES_SHOWN;
   const shown = region.cities.slice(0, CITIES_SHOWN).join(", ");
   return more > 0 ? `${shown} +${more}` : shown;
@@ -98,12 +115,22 @@ function showCable(cable: Cable): void {
       </summary>
       <ul class="pb-2">
         <li v-for="region in regions" :key="region.country || 'unknown'">
-          <button type="button" :class="ROW" @click="emit('show', region.points)">
+          <button type="button" :class="ROW" :aria-expanded="opened.has(region.country)" :aria-controls="`map-region-${region.country || 'unknown'}`" @click="toggleRegion(region)">
+            <ChevronRight :class="cn('size-3 shrink-0 self-center text-muted-foreground transition-transform', opened.has(region.country) && 'rotate-90')" aria-hidden="true" />
             <span class="shrink-0 font-medium">{{ regionName(region) }}</span>
             <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ citiesOf(region) }}</span>
             <span v-if="region.down" class="shrink-0 text-destructive">{{ $t('fleet.map.cluster.down', { n: region.down }) }}</span>
             <span class="shrink-0 font-mono tabular text-muted-foreground"><span class="sr-only">{{ $t('fleet.map.regions.nodes') }} </span>{{ region.ids.length }}</span>
           </button>
+          <ul v-if="opened.has(region.country)" :id="`map-region-${region.country || 'unknown'}`" class="pb-1" :aria-label="regionName(region)">
+            <li v-for="node in region.machines" :key="node.id">
+              <button type="button" :class="cn(ROW, 'items-center ps-9')" :data-node="node.id" @click="emit('machine', node)">
+                <StatusDot :status="describeNodeStatus(node).health" :pulse="false" />
+                <span class="min-w-0 flex-1 truncate font-mono" :title="node.name || node.id">{{ node.name || node.id }}</span>
+                <span v-if="nodeStatus(node) !== 'online'" class="shrink-0 text-muted-foreground">{{ $t(describeNodeStatus(node).labelKey) }}</span>
+              </button>
+            </li>
+          </ul>
         </li>
         <li v-if="!regions.length" class="px-4 py-1.5 text-muted-foreground">{{ $t('fleet.map.regions.none') }}</li>
       </ul>
@@ -142,22 +169,24 @@ function showCable(cable: Cable): void {
       </ul>
     </details>
 
-    <details v-if="services.state === 'ready'" open class="group" data-testid="map-services">
+    <details v-if="hasAnswer(services.state) && services.totals" open class="group" data-testid="map-services">
       <summary :class="SUMMARY">
         <ChevronRight class="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
         {{ $t('fleet.map.card.services') }}
-        <span class="ms-auto font-mono text-xs font-normal text-muted-foreground tabular">{{ services.total }}</span>
+        <span class="ms-auto font-mono text-xs font-normal text-muted-foreground tabular">{{ services.totals.total }}</span>
       </summary>
       <div class="space-y-1 px-4 pb-3">
-        <p v-if="services.failed" class="text-destructive">{{ $t('fleet.map.card.failed', { n: services.failed }) }}</p>
+        <p v-if="services.lastGood" class="text-warning-text">{{ $t('common.proof.lastGood', { age: services.lastGood }) }}</p>
+        <!-- The list of machines in one column: the panel is narrower than the page that line was made for. -->
+        <ServiceCoverageLine class="[&_li]:grid-cols-1!" scope="fleet" :coverage="services.totals.coverage" :confined="services.confined" :now="Date.now()" />
+        <p v-if="services.totals.failed" class="text-destructive">{{ $t('fleet.map.card.failed', { n: services.totals.failed }) }}</p>
         <dl class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1">
-          <template v-for="entry in services.categories" :key="entry.category">
+          <template v-for="entry in services.totals.categories" :key="entry.category">
             <dt class="min-w-0 truncate">{{ categoryLabel(entry.category) }}</dt>
             <dd class="text-destructive">{{ entry.failed ? $t('fleet.map.card.failed', { n: entry.failed }) : '' }}</dd>
             <dd class="text-right font-mono tabular text-muted-foreground">{{ entry.count }}</dd>
           </template>
         </dl>
-        <p v-if="services.silent" class="text-muted-foreground">{{ $t('fleet.map.services.silent', { n: services.silent }, services.silent) }}</p>
       </div>
     </details>
 
@@ -203,7 +232,7 @@ function showCable(cable: Cable): void {
           </li>
           <li v-if="landedTotal" class="flex items-start gap-2">
             <span class="mt-1.5 w-9 shrink-0" aria-hidden="true"><span class="block w-7 border-t-2 border-dashed border-fuchsia-500" /></span>
-            <span>{{ $t('fleet.map.cables.landingsOnly') }}</span>
+            <span>{{ $t('fleet.map.cables.landingsOnly') }} {{ $t('fleet.map.cables.landingsSource') }}</span>
           </li>
         </ul>
 

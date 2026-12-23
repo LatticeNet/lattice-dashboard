@@ -3,11 +3,13 @@
  * GET /api/services (design 35). Categories with counts, the failed ones
  * apart, and the few services worth naming on a card.
  *
- * A machine that never reported its services is "silent", not empty: the map
- * says nothing about it rather than zero.
+ * Whether a machine's list can be trusted to be whole is the service list's
+ * own judgement (summarizeCoverage), so the map and the list never disagree:
+ * a machine that never reported, went quiet, or sent a list cut short is
+ * incomplete, and its numbers say so instead of passing for all there is.
  */
-import { healthOf, sortServices } from "@/components/services/serviceRosterModel";
-import type { FleetService, ServiceReport } from "@/lib/api/sovereignTypes";
+import { healthOf, sortServices, summarizeCoverage, type CoverageSummary } from "@/components/services/serviceRosterModel";
+import type { FleetService, ServiceCoverage, ServiceReport } from "@/lib/api/sovereignTypes";
 
 export interface CategoryCount {
   category: string;
@@ -16,8 +18,8 @@ export interface CategoryCount {
 }
 
 export interface MachineServices {
-  /** reported: the numbers are current; stale: the machine went quiet, so its states are unknown; silent: it never sent a list. */
-  state: "reported" | "stale" | "silent";
+  /** What the service list says of this machine's reports. */
+  coverage: CoverageSummary;
   total: number;
   /** Failed or restarting over and over. */
   failed: number;
@@ -86,19 +88,15 @@ export function servicesByMachine(report: Pick<ServiceReport, "services" | "cove
     if (held) held.push(service);
     else rows.set(service.node_id, [service]);
   }
-  const states = new Map<string, MachineServices["state"]>();
-  for (const row of report.coverage) {
-    // Units are the source every reporting agent has; containers can go quiet alone, and their own rows then read unknown.
-    if (row.source !== "units") continue;
-    states.set(row.node_id, row.status === "never" ? "silent" : row.status === "stale" ? "stale" : "reported");
-  }
+  const sources = new Map<string, ServiceCoverage[]>();
+  for (const row of report.coverage) sources.set(row.node_id, [...(sources.get(row.node_id) ?? []), row]);
   const out = new Map<string, MachineServices>();
-  for (const id of new Set([...states.keys(), ...rows.keys()])) {
+  for (const id of new Set([...sources.keys(), ...rows.keys()])) {
     const services = rows.get(id) ?? [];
     const ordered = mainFirst(services);
     const main = ordered.slice(0, shown);
     out.set(id, {
-      state: states.get(id) ?? "reported",
+      coverage: summarizeCoverage(sources.get(id) ?? []),
       total: services.length,
       failed: services.filter(isBroken).length,
       categories: countCategories(services),
@@ -114,35 +112,34 @@ export function servicesByMachine(report: Pick<ServiceReport, "services" | "cove
 export interface ServiceCount {
   total: number;
   failed: number;
+  machines: number;
+  /** Machines whose every source answered recently (CoverageSummary.reporting). */
+  reporting: number;
+  /** Machines that sent a list cut short. */
+  cut: number;
+  /** False when a machine is quiet or its list was cut short: there may be more, or less. */
+  complete: boolean;
 }
 
-/** The services of a mark's machines together, for its spoken label, or undefined when none of them reported one. */
+/** The services of a mark's machines together, for its spoken label, or undefined when the report knows none of them. */
 export function servicesOf(ids: readonly string[], byMachine: ReadonlyMap<string, MachineServices>): ServiceCount | undefined {
-  let total = 0;
-  let failed = 0;
+  const sum: ServiceCount = { total: 0, failed: 0, machines: 0, reporting: 0, cut: 0, complete: true };
   for (const id of ids) {
     const machine = byMachine.get(id);
-    total += machine?.total ?? 0;
-    failed += machine?.failed ?? 0;
+    if (!machine) continue;
+    sum.total += machine.total;
+    sum.failed += machine.failed;
+    sum.machines += 1;
+    sum.reporting += machine.coverage.silent.length ? 0 : 1;
+    sum.cut += machine.coverage.cut.length;
+    sum.complete &&= machine.coverage.complete;
   }
-  return total > 0 ? { total, failed } : undefined;
+  return sum.machines > 0 ? sum : undefined;
 }
 
 /** Fleet totals for the panel, over the machines the filters leave. */
-export function serviceTotals(report: Pick<ServiceReport, "services" | "coverage">, visible: ReadonlySet<string>): { total: number; failed: number; silent: number; categories: CategoryCount[] } {
+export function serviceTotals(report: Pick<ServiceReport, "services" | "coverage">, visible: ReadonlySet<string>): { total: number; failed: number; coverage: CoverageSummary; categories: CategoryCount[] } {
   const services = report.services.filter((service) => !service.system && visible.has(service.node_id));
-  const silent = report.coverage.filter((row) => row.source === "units" && row.status === "never" && visible.has(row.node_id)).length;
-  return { total: services.length, failed: services.filter(isBroken).length, silent, categories: countCategories(services) };
-}
-
-/** Where the layer stands; missing: a server from before GET /api/services. */
-export type ServiceLayerState = "ready" | "loading" | "failed" | "denied" | "missing";
-
-export function serviceLayerState(input: { canRead: boolean; hasData: boolean; error: { status?: number } | undefined }): ServiceLayerState {
-  if (!input.canRead) return "denied";
-  // A failed refresh over an answer still shows the answer.
-  if (input.hasData) return "ready";
-  if (!input.error) return "loading";
-  if (input.error.status === 404 || input.error.status === 405) return "missing";
-  return input.error.status === 403 ? "denied" : "failed";
+  const coverage = summarizeCoverage(report.coverage.filter((row) => visible.has(row.node_id)));
+  return { total: services.length, failed: services.filter(isBroken).length, coverage, categories: countCategories(services) };
 }

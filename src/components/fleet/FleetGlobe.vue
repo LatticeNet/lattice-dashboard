@@ -13,6 +13,11 @@
  *     who asked for reduced motion;
  *   - the marks on the near side are one tab stop with arrow keys, as on the
  *     flat map; a mark near the edge that takes focus is turned to the front.
+ *     Page Down and Page Up go through every mark, the far side's too, and the
+ *     page's list of regions brings any one machine here (showMachine);
+ *   - marks that lie apart on the ground can lie on each other near the edge,
+ *     where the globe is seen from the side: they are joined as they are drawn;
+ *   - a tap or a click on a line opens its card.
  */
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -25,14 +30,20 @@ import { countryName } from "@/lib/fleet";
 import { compareByAttention, nodeStatus } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
 import {
+  MAP_WIDTH,
+  cardBesideSpot,
   clusterArcTone,
+  clusterOf,
   clusterPlace,
   clusterPoints,
   clusterRadius,
+  joinOverlapping,
+  markCircles,
   nearestInDirection,
   project,
   pxPerDegree,
   redNumber,
+  stepMark,
   unrollPoints,
   zoomToSplit,
   type ArcTone,
@@ -41,9 +52,10 @@ import {
   type MapCluster,
   type MapDirection,
 } from "@/views/fleet/fleetMapModel";
-import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
+import { MIN_GLOBE_ZOOM, clampGlobeZoom, clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
 import { LABELS_FROM_PX_PER_DEGREE, placeLabels } from "@/views/fleet/mapLabelsModel";
-import { ARC_OPACITY, LINE_OPACITY, LIT_EXTRA_PX, linkEmphasis, linkWidth, linksBetweenMarks, openFocus, type LinkFocus, type MachineLink } from "@/views/fleet/mapLinksModel";
+import { ARC_OPACITY, LINE_OPACITY, LIT_EXTRA_PX, connectionsOf, linkEmphasis, linkWidth, linksBetweenMarks, openFocus, type LinkFocus, type MachineLink } from "@/views/fleet/mapLinksModel";
+import { hasAnswer } from "@/views/fleet/mapReadsModel";
 import { servicesOf, type ServiceCount } from "@/views/fleet/mapServicesModel";
 import type { FleetMapFacts, FleetMapNode } from "./fleetMapTypes";
 
@@ -66,6 +78,8 @@ const props = withDefaults(
     cables?: CableLayer | null;
     listedCable?: number | null;
     inset?: Inset;
+    /** The strip along the bottom no card may cover, in px: the cables' credit is in it. */
+    foot?: number;
   }>(),
   {
     facts: undefined,
@@ -78,6 +92,7 @@ const props = withDefaults(
     cables: null,
     listedCable: null,
     inset: () => ({ left: 0, top: 0, right: 0, bottom: 0 }),
+    foot: 0,
   },
 );
 
@@ -100,7 +115,6 @@ const measured = computed(() => width.value > 0 && height.value > 0);
 const view = shallowRef<{ turn: Turn; zoom: number }>({ turn: { lon: 0, lat: 20 }, zoom: 1 });
 const wholeRadius = computed(() => wholeGlobeRadius(frame.value, props.inset));
 const maxZoom = computed(() => maxGlobeZoom(wholeRadius.value));
-const MIN_ZOOM = 0.8;
 const radius = computed(() => wholeRadius.value * view.value.zoom);
 const centre = computed(() => ({ x: (props.inset.left + width.value - props.inset.right) / 2, y: (props.inset.top + height.value - props.inset.bottom) / 2 }));
 const globe = computed(() => ({ turn: view.value.turn, radius: radius.value, centre: centre.value }));
@@ -141,8 +155,17 @@ function toggleSpin(): void {
 }
 
 function clampZoom(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(maxZoom.value, zoom));
+  return clampGlobeZoom(zoom, wholeRadius.value);
 }
+// The panel closing or full screen makes the whole globe bigger, and the zoom it may have smaller.
+watch(wholeRadius, () => {
+  const zoom = clampZoom(view.value.zoom);
+  if (zoom !== view.value.zoom) view.value = { turn: view.value.turn, zoom };
+});
+// Someone who asks for reduced motion loses the button that stops the spin, so it stops by itself.
+watch(reducedMotion, (reduced) => {
+  if (reduced && spinning.value) stopAnimation();
+});
 
 function setView(turn: Turn, zoom = view.value.zoom): void {
   stopAnimation();
@@ -158,7 +181,8 @@ function animateTo(turn: Turn, zoom: number, done?: () => void): void {
     320,
     (linear) => {
       const t = 1 - Math.pow(1 - linear, 3);
-      view.value = linear < 1 ? { turn: turnBetween(from.turn, to.turn, t), zoom: from.zoom * Math.pow(to.zoom / from.zoom, t) } : to;
+      // Held at every step: the limit may move while the globe does.
+      view.value = linear < 1 ? { turn: turnBetween(from.turn, to.turn, t), zoom: clampZoom(from.zoom * Math.pow(to.zoom / from.zoom, t)) } : { turn: to.turn, zoom: clampZoom(to.zoom) };
     },
     done,
   );
@@ -217,19 +241,48 @@ function hitRadius(count: number): number {
   return coarse.value ? 22 : clusterRadius(count) + 4;
 }
 
-/** Marks merge by the flat map's rule at the same ground detail, so turning the globe never splits or joins one. */
+/** Marks merge by the flat map's rule at the same ground detail; what the globe's shape then lays over each other is joined on the screen. */
 function clusteringAt(scale: number) {
-  return { radius: CLUSTER_PX / scale, reach: (count: number) => [{ dx: 0, dy: 0, r: hitRadius(count) / scale }] };
+  return { radius: CLUSTER_PX / scale, reach: (count: number, red: number) => markCircles(count, red, hitRadius(count)).map(({ dx, dy, r }) => ({ dx: dx / scale, dy: dy / scale, r: r / scale })) };
 }
 const flatScale = computed(() => flatScaleOf(radius.value));
-const clusters = computed<MapCluster[]>(() => {
+const pointById = computed(() => new Map(points.value.map((point) => [point.id, point])));
+/** Clusters on the ground, whatever side is shown. */
+const placed = computed(() => {
   if (!measured.value) return [];
   const { radius: near, reach } = clusteringAt(flatScale.value);
-  return clusterPoints(points.value, near, reach).sort((a, b) => a.ids.length - b.ids.length || a.key.localeCompare(b.key));
+  return clusterPoints(points.value, near, reach).map((cluster) => ({ cluster, vector: vectorAt(cluster.x, cluster.y) }));
 });
-const placed = computed(() => clusters.value.map((cluster) => ({ cluster, vector: vectorAt(cluster.x, cluster.y) })));
-/** The marks on the near side, in px from the middle of the globe. */
-const marks = computed(() => placed.value.map(({ cluster, vector }) => ({ cluster, ...see.value(vector) })).filter((mark) => mark.depth > 0.02));
+/** The near side's clusters as they are drawn, in px from the middle and joined where they would overlap; the far side's as they are. */
+const screen = computed(() => {
+  const near: { cluster: MapCluster; x: number; y: number }[] = [];
+  const far: MapCluster[] = [];
+  for (const { cluster, vector } of placed.value) {
+    const { x, y, depth } = see.value(vector);
+    if (depth > 0.02) near.push({ cluster, x, y });
+    else far.push(cluster);
+  }
+  return { near: joinOverlapping(near, pointById.value, (count, red) => markCircles(count, red, hitRadius(count))), far };
+});
+/** Who shares a mark with whom, as one string: a turn that joins and parts nothing leaves the labels and the lines' ends as they were. */
+const grouping = computed(() => [...screen.value.near, ...screen.value.far].map((cluster) => cluster.ids.join("\t")).join("\n"));
+/** Every mark, the far side's too, with its middle on the ground. */
+const clusters = computed<MapCluster[]>(() =>
+  grouping.value
+    .split("\n")
+    .map((ids) => ids.split("\t").flatMap((id) => pointById.value.get(id) ?? []))
+    .filter((members) => members.length > 0)
+    .map(clusterOf)
+    .sort((a, b) => a.ids.length - b.ids.length || a.key.localeCompare(b.key)),
+);
+/** The marks on the near side, in px from the middle of the globe, the biggest last. */
+const marks = computed(() => {
+  const at = new Map(screen.value.near.map((cluster) => [cluster.key, cluster]));
+  return clusters.value.flatMap((cluster) => {
+    const spot = at.get(cluster.key);
+    return spot ? [{ cluster, x: spot.x, y: spot.y, depth: Math.sqrt(Math.max(0, 1 - (spot.x ** 2 + spot.y ** 2) / radius.value ** 2)) }] : [];
+  });
+});
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])));
 
 function placeOf(ids: readonly string[]): string {
@@ -254,14 +307,16 @@ function groupColor(ids: readonly string[]): string | undefined {
   return props.showGroups ? ids.map((id) => props.groupColorsByNode?.get(id)).find(Boolean) : undefined;
 }
 
-/** The zoom that splits each pile, where one does. */
+/** The zoom that splits each pile, where one does; one the globe's edge pushed together parts at this zoom once it is turned to the front. */
 const splits = computed(() => {
-  const byPoint = new Map(points.value.map((point) => [point.id, point]));
+  const now = clusteringAt(flatScale.value);
   return new Map(
-    clusters.value.map((cluster) => [
-      cluster.key,
-      cluster.ids.length > 1 ? zoomToSplit(cluster.ids.map((id) => byPoint.get(id)!), clusteringAt, flatScale.value, flatScaleOf(wholeRadius.value * maxZoom.value)) : undefined,
-    ]),
+    clusters.value.map((cluster) => {
+      if (cluster.ids.length < 2) return [cluster.key, undefined];
+      const members = cluster.ids.map((id) => pointById.value.get(id)!);
+      const deeper = zoomToSplit(members, clusteringAt, flatScale.value, flatScaleOf(wholeRadius.value * maxZoom.value));
+      return [cluster.key, deeper ?? (clusterPoints(members, now.radius, now.reach).length > 1 ? flatScale.value : undefined)];
+    }),
   );
 });
 function hintOf(cluster: MapCluster): string {
@@ -278,8 +333,9 @@ const labels = computed(
         const parts = [ids.length === 1 ? t("fleet.map.cluster.one", { name: nameOf(ids[0]!), place }) : t("fleet.map.cluster.many", { n: ids.length, place })];
         if (down > 0 && ids.length > 1) parts.push(t("fleet.map.cluster.down", { n: down }));
         const held = servicesIn(ids);
-        if (held) parts.push(t("fleet.map.card.pileServices", { n: held.total }, held.total));
+        if (held && (held.total || held.complete)) parts.push(t("fleet.map.card.pileServices", { n: held.total }, held.total));
         if (held?.failed) parts.push(t("fleet.map.card.failed", { n: held.failed }));
+        if (held && !held.complete) parts.push(t("fleet.services.coverage.reporting", { reporting: held.reporting, machines: held.machines }));
         if (ids.length > 1) parts.push(hintOf(cluster));
         return [cluster.key, parts.join(", ")];
       }),
@@ -351,8 +407,21 @@ function onPointerUp(event: PointerEvent): void {
   turning.value = false;
   if (ended && !ended.moved && event.type !== "pointercancel" && !(event.target as Element | null)?.closest?.("[data-marker]")) {
     hideCard();
-    pointAtCable(event);
+    const target = event.target as Element | null;
+    const link = target?.closest?.("[data-link]")?.getAttribute("data-link");
+    const arc = target?.closest?.("[data-arc]")?.getAttribute("data-arc");
+    if (link || arc) {
+      // A finger has no hover: the tap shows the line's card, which stays until the next one.
+      linePointer.value = pointOf(event);
+      tapped.value = link ? { kind: "link", key: link } : { kind: "arc", key: arc! };
+    } else pointAtCable(event);
   }
+}
+
+/** Where a pointer is, in px from the globe's top left. */
+function pointOf(event: PointerEvent): { x: number; y: number } {
+  const rect = svg.value?.getBoundingClientRect();
+  return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
 }
 
 function onWheel(event: WheelEvent): void {
@@ -369,9 +438,8 @@ const cablePointer = ref({ x: 0, y: 0 });
 
 function pointAtCable(event: PointerEvent): void {
   let hit: CableHit | null = null;
-  const rect = svg.value?.getBoundingClientRect();
-  if (props.cables && rect && !(event.target as Element | null)?.closest?.("[data-marker], [data-link], [data-arc]")) {
-    const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  if (props.cables && !(event.target as Element | null)?.closest?.("[data-marker], [data-link], [data-arc]")) {
+    const at = pointOf(event);
     const under = degreesUnder(view.value.turn, radius.value, at.x - centre.value.x, at.y - centre.value.y);
     if (under) {
       const spot = project(under.lon, under.lat);
@@ -394,7 +462,8 @@ const litCables = computed<ReadonlySet<number>>(() => {
 
 /* ----------------------------------- card ----------------------------------- */
 
-type Hot = { kind: "mark" | "arc" | "link"; key: string };
+/** `id`: the one machine of the mark the card is about. */
+type Hot = { kind: "mark" | "arc" | "link"; key: string; id?: string };
 const hovered = ref<Hot | null>(null);
 const focused = ref<Hot | null>(null);
 const tapped = ref<Hot | null>(null);
@@ -407,8 +476,7 @@ const hot = computed(() => hovered.value ?? focused.value ?? tapped.value);
 function onEnter(event: PointerEvent, target: Hot): void {
   if (event.pointerType === "touch" || turning.value) return;
   clearTimeout(hideTimer);
-  const rect = svg.value!.getBoundingClientRect();
-  linePointer.value = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  linePointer.value = pointOf(event);
   hovered.value = target;
 }
 /** A short grace, so the pointer can cross from a mark onto its card. */
@@ -430,18 +498,11 @@ onBeforeUnmount(() => clearTimeout(hideTimer));
 
 const CARD_W = 288;
 const docked = computed(() => width.value - props.inset.left - props.inset.right < CARD_W * 2);
+const cardFoot = computed(() => Math.max(props.inset.bottom, props.foot));
 function besideSpot(at: { x: number; y: number }, reach: number): Record<string, string> {
-  if (docked.value) return { left: `${props.inset.left + 8}px`, width: `${width.value - props.inset.left - props.inset.right - 16}px`, bottom: `${props.inset.bottom + (props.cables ? 38 : 8)}px`, maxHeight: "60%" };
-  const right = width.value - props.inset.right;
-  const left = at.x + reach + 10 + CARD_W <= right ? at.x + reach + 10 : at.x - reach - 10 - CARD_W;
-  const style: Record<string, string> = { left: `${Math.max(4, left)}px` };
-  if (at.y > height.value / 2) return { ...style, bottom: `${Math.max(4, height.value - at.y - 16)}px`, maxHeight: `${Math.max(120, at.y + 12)}px` };
-  return { ...style, top: `${Math.max(4, at.y - 16)}px`, maxHeight: `${Math.max(120, height.value - at.y + 12)}px` };
-}
-
-function linesOf(id: string): { count: number; machines: number } {
-  const own = props.links.filter((link) => link.fromNodeId === id || link.toNodeId === id);
-  return { count: own.reduce((sum, link) => sum + link.lineCount, 0), machines: new Set(own.map((link) => (link.fromNodeId === id ? link.toNodeId : link.fromNodeId))).size };
+  if (docked.value) return { left: `${props.inset.left + 8}px`, width: `${width.value - props.inset.left - props.inset.right - 16}px`, bottom: `${cardFoot.value + 8}px`, maxHeight: `${Math.max(160, (height.value - props.inset.top - cardFoot.value) * 0.6)}px` };
+  const place = cardBesideSpot(at, reach, frame.value, props.inset, CARD_W, cardFoot.value);
+  return Object.fromEntries(Object.entries(place).map(([side, px]) => [side, `${px}px`]));
 }
 
 const card = computed(() => {
@@ -458,18 +519,29 @@ const card = computed(() => {
   }
   const mark = marks.value.find((entry) => entry.cluster.key === target.key);
   if (!mark) return null;
-  const nodes = membersInOrder(mark.cluster.ids);
+  const one = target.id && mark.cluster.ids.includes(target.id) ? [target.id] : undefined;
+  const nodes = membersInOrder(one ?? mark.cluster.ids);
   const at = target.kind === "arc" ? linePointer.value : { x: centre.value.x + mark.x, y: centre.value.y + mark.y };
-  const shown = { nodes, place: placeOf(mark.cluster.ids), style: besideSpot(at, hitRadius(nodes.length)) };
+  const shown = { nodes, place: placeOf(one ?? mark.cluster.ids), style: besideSpot(at, hitRadius(mark.cluster.ids.length)) };
   if (target.kind === "arc") return { ...shown, mode: "arc" as const, hint: t("fleet.map.card.hintArc") };
-  if (nodes.length === 1) return { ...shown, mode: "node" as const, hint: t(tapped.value ? "fleet.map.card.openNode" : "fleet.map.card.hintOpen"), lines: linesOf(nodes[0]!.id) };
+  if (nodes.length === 1) return { ...shown, mode: "node" as const, hint: t(coarse.value ? "fleet.map.card.openNode" : "fleet.map.card.hintOpen"), connections: { rows: connectionsOf(nodes[0]!.id, props.links), nameOf } };
   return { ...shown, mode: "pile" as const, hint: hintOf(mark.cluster) };
 });
 
 /* ---------------------------------- lines ---------------------------------- */
 
 const markOf = computed(() => new Map(clusters.value.flatMap((cluster) => cluster.ids.map((id) => [id, cluster.key] as const))));
-const vectorOfMark = computed(() => new Map(placed.value.map(({ cluster, vector }) => [cluster.key, vector])));
+/** Where each mark is on the globe: its own place, or for marks joined on the screen the point under the middle they were given. */
+const vectorOfMark = computed(() => {
+  const own = new Map(placed.value.map(({ cluster, vector }) => [cluster.ids.join("\t"), vector]));
+  const out = new Map(screen.value.far.map((cluster) => [cluster.key, own.get(cluster.ids.join("\t"))!]));
+  for (const { key, ids, x, y } of screen.value.near) {
+    const under = degreesUnder(view.value.turn, radius.value, x, y);
+    const vector = own.get(ids.join("\t")) ?? (under && vectorOf(under.lon, under.lat));
+    if (vector) out.set(key, vector);
+  }
+  return out;
+});
 const linkSummary = computed(() => linksBetweenMarks(props.links, markOf.value));
 watch(() => `${linkSummary.value.inside},${linkSummary.value.offMap}`, () => emit("undrawn", { inside: linkSummary.value.inside, offMap: linkSummary.value.offMap }), { immediate: true });
 
@@ -490,13 +562,13 @@ const ARC_CLASS: Record<ArcTone["tone"], string> = {
 };
 const drawnArcs = computed(() => {
   const latency = props.facts?.latency;
-  const source = latency && props.arcs && props.facts?.latencyState === "ready" ? markOf.value.get(latency.sourceId) : undefined;
+  const source = latency && props.arcs && hasAnswer(props.facts?.latencyState) ? markOf.value.get(latency.sourceId) : undefined;
   if (!latency || !source) return [];
   return clusters.value.flatMap((cluster) => {
     if (cluster.key === source) return [];
     const tone = clusterArcTone(cluster.ids.map((id) => latency.readings.get(id)), latency.lossAttention);
     const d = tone ? pathBetween(source, cluster.key) : "";
-    return tone && d ? [{ key: cluster.key, a: source, b: cluster.key, tone, d }] : [];
+    return tone && d ? [{ key: cluster.key, a: source, b: cluster.key, tone, d, pairs: cluster.ids.map((id) => ({ fromNodeId: latency.sourceId, toNodeId: id })) }] : [];
   });
 });
 function dashOf(tone: ArcTone): string | undefined {
@@ -521,6 +593,7 @@ const lineFocus = computed<LinkFocus>(() => {
   const target = hot.value;
   if (turning.value) return null;
   if (!target) return openFocus(props.activeIds, markOf.value);
+  if (target.id) return { machines: new Set([target.id]) };
   return target.kind === "mark" ? { mark: target.key } : { link: target.kind === "arc" ? `arc ${target.key}` : target.key };
 });
 
@@ -543,16 +616,61 @@ function noteFocus(element: Element, key: string): void {
   // Near the globe's edge a mark is seen from the side: turn it to the front.
   if (mark && (mark.depth < 0.35 || !inView)) {
     steered = true;
-    animateTo(groundDegrees(mark.cluster.x, mark.cluster.y), view.value.zoom);
+    animateTo(groundDegrees(mark.cluster.x, mark.cluster.y), view.value.zoom, () => refocus(key));
   }
 }
-function focusMark(key: string): void {
+/** Focus a mark; with `machine` the card is about that one of its machines, whatever moved the focus. */
+function focusMark(key: string, machine?: string): void {
   focusKey.value = key;
   void nextTick(() => {
     const element = svg.value?.querySelector<SVGElement>(`[data-marker="${CSS.escape(`c:${key}`)}"]`);
     element?.focus({ preventScroll: true });
-    if (element && element === document.activeElement) noteFocus(element, key);
+    if (!element || element !== document.activeElement) return;
+    if (machine) {
+      keyFocus.value = key;
+      focused.value = { kind: "mark", key, id: machine };
+    } else noteFocus(element, key);
   });
+}
+/** A turn can join or part the focused mark, and its element goes with it: the focus moves to the mark that machine (a key is one) is in now. */
+function refocus(id: string): void {
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== svg.value) return;
+  const key = markOf.value.get(id);
+  if (key) focusMark(key);
+}
+
+/** Turn a machine to the front, at `zoom`, and put the focus on its mark. The globe holds the focus on the way: the mark that had it may go behind. */
+function turnTo(id: string, zoom: number, machine?: string): void {
+  const point = pointById.value.get(id);
+  if (!point) return;
+  steered = true;
+  hideCard();
+  svg.value?.focus({ preventScroll: true });
+  focusKey.value = id;
+  animateTo(groundDegrees(point.x, point.y), zoom, () => {
+    const key = markOf.value.get(id);
+    if (key) focusMark(key, machine);
+  });
+}
+
+/** The next or the previous mark in the one order that holds them all, whichever side it is on. */
+function stepTo(by: 1 | -1): void {
+  const from = focusKey.value ? markOf.value.get(focusKey.value) : undefined;
+  const next = stepMark(from, clusters.value.map(({ key, x, y }) => ({ key, x: x % MAP_WIDTH, y })), by);
+  if (!next) return;
+  const mark = marks.value.find((entry) => entry.cluster.key === next);
+  if (mark && mark.depth >= 0.35) focusMark(next);
+  else turnTo(next, view.value.zoom);
+}
+const PAGES: Record<string, 1 | -1> = { PageDown: 1, PageUp: -1 };
+
+/** Bring one machine to the front with its own card, as deep as gives it a mark of its own: how the page's list of regions reaches it. */
+function showMachine(id: string): void {
+  const cluster = clusters.value.find((entry) => entry.ids.includes(id));
+  if (!cluster) return;
+  const split = splits.value.get(cluster.key);
+  turnTo(id, view.value.zoom * (split ? split / flatScale.value : 1), id);
 }
 function onBlur(event: FocusEvent): void {
   keyFocus.value = null;
@@ -562,7 +680,7 @@ function onCardFocusOut(event: FocusEvent): void {
   if (!cardBox.value?.contains(event.relatedTarget as Element | null)) focused.value = null;
 }
 function onCardEscape(): void {
-  if (focused.value) focusMark(focused.value.key);
+  if (focused.value) focusMark(focused.value.key, focused.value.id);
   else hideCard();
 }
 
@@ -574,7 +692,8 @@ function onMarkKeydown(event: KeyboardEvent, cluster: MapCluster): void {
     const from = marks.value.find((mark) => mark.cluster.key === cluster.key);
     const next = from && nearestInDirection(from, marks.value.filter((mark) => mark !== from).map((mark) => ({ key: mark.cluster.key, x: mark.x, y: mark.y })), direction);
     if (next) focusMark(next);
-  } else if (event.key === "Enter" || event.key === " ") activate(cluster, event.currentTarget as Element, true);
+  } else if (PAGES[event.key]) stepTo(PAGES[event.key]!);
+  else if (event.key === "Enter" || event.key === " ") activate(cluster, event.currentTarget as Element, true);
   else if (event.key === "Escape" && card.value) hideCard();
   else return;
   event.preventDefault();
@@ -586,18 +705,26 @@ function onMapKeydown(event: KeyboardEvent): void {
   if (event.key === "+" || event.key === "=") zoomBy(1.6);
   else if (event.key === "-" || event.key === "_") zoomBy(1 / 1.6);
   else if (event.key === "0") fitFleet();
+  else if (PAGES[event.key]) stepTo(PAGES[event.key]!);
   else return;
   event.preventDefault();
 }
 
 function activate(cluster: MapCluster, opener: Element, fromKeyboard = false): void {
   if (Date.now() < suppressClickUntil) return;
+  const shown = fromKeyboard ? focused.value?.id : undefined;
+  if (shown && cluster.ids.includes(shown)) {
+    // The card is about one machine of the pile (showMachine), and says that Enter opens it.
+    hideCard();
+    emit("select", [shown], opener);
+    return;
+  }
   const split = splits.value.get(cluster.key);
   if (split) {
     hideCard();
     steered = true;
     animateTo(groundDegrees(cluster.x, cluster.y), view.value.zoom * (split / flatScale.value), () => {
-      if (fromKeyboard && !svg.value?.querySelector(`[data-marker="${CSS.escape(`c:${cluster.key}`)}"]`)) svg.value?.focus({ preventScroll: true });
+      if (fromKeyboard) refocus(cluster.key);
     });
     return;
   }
@@ -613,7 +740,7 @@ function activate(cluster: MapCluster, opener: Element, fromKeyboard = false): v
 
 function openFromCard(): void {
   const id = card.value?.nodes[0]?.id;
-  const key = tapped.value?.key;
+  const key = hot.value?.key;
   if (!id || !key) return;
   const opener = svg.value?.querySelector(`[data-marker="${CSS.escape(`c:${key}`)}"]`) ?? svg.value!;
   hideCard();
@@ -627,7 +754,7 @@ function ringFor(cluster: MapCluster): { cls: string; width: number } | undefine
 }
 
 /** The page folds the flat map's spread through this; the globe has none. */
-defineExpose({ collapse: () => undefined, showPoints });
+defineExpose({ collapse: () => undefined, showPoints, showMachine });
 </script>
 
 <template>
@@ -663,7 +790,7 @@ defineExpose({ collapse: () => undefined, showPoints });
               @pointerleave="onLeaveHot"
             >
               <path :d="link.d" :stroke="linkEmphasis(link, lineFocus) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="link.width + (linkEmphasis(link, lineFocus) === 'lit' ? LIT_EXTRA_PX : 0)" pointer-events="none" />
-              <path :d="link.d" stroke="transparent" :stroke-width="Math.max(10, link.width + 6)" pointer-events="stroke" />
+              <path :d="link.d" stroke="transparent" :stroke-width="coarse ? 24 : 10" pointer-events="stroke" />
             </g>
           </g>
           <g v-if="drawnArcs.length" fill="none" stroke-linecap="round" data-testid="fleet-map-arcs">
@@ -677,7 +804,7 @@ defineExpose({ collapse: () => undefined, showPoints });
               @pointerleave="onLeaveHot"
             >
               <path :d="arc.d" :class="ARC_CLASS[arc.tone.tone]" stroke-width="1.75" :stroke-dasharray="dashOf(arc.tone)" pointer-events="none" />
-              <path :d="arc.d" stroke="transparent" stroke-width="10" pointer-events="stroke" />
+              <path :d="arc.d" stroke="transparent" :stroke-width="coarse ? 24 : 10" pointer-events="stroke" />
             </g>
           </g>
           <g
@@ -722,9 +849,9 @@ defineExpose({ collapse: () => undefined, showPoints });
         :place="card.place"
         :facts="facts"
         :hint="card.hint"
-        :lines="'lines' in card ? card.lines : undefined"
+        :connections="'connections' in card ? card.connections : undefined"
         :link="'link' in card ? card.link : undefined"
-        :openable="!!tapped"
+        :openable="card.mode === 'node' && coarse"
         @open="openFromCard"
       />
     </div>
@@ -734,7 +861,7 @@ defineExpose({ collapse: () => undefined, showPoints });
       class="absolute z-10"
       :style="{ right: `${inset.right + 12}px`, bottom: `${inset.bottom + 12}px` }"
       :can-zoom-in="view.zoom < maxZoom * 0.999"
-      :can-zoom-out="view.zoom > MIN_ZOOM * 1.001"
+      :can-zoom-out="view.zoom > MIN_GLOBE_ZOOM * 1.001"
       :can-fit="points.length > 0"
       :room="height - inset.top - inset.bottom - 24"
       @zoom-in="zoomBy(1.6)"

@@ -6,6 +6,7 @@ import {
   MAP_WIDTH,
   MAX_PX_PER_DEGREE,
   WORLD_FRAME,
+  cardBesideSpot,
   cardBesideSpread,
   centreOn,
   clampViewport,
@@ -18,10 +19,11 @@ import {
   copiesInView,
   copyOf,
   fitViewport,
-  latencyLayerState,
+  joinOverlapping,
   leadersClear,
   lineCopies,
   linkCurve,
+  markCircles,
   maxScaleFor,
   minScaleFor,
   nearestInDirection,
@@ -33,6 +35,7 @@ import {
   spreadCapacity,
   splitView,
   spreadSlots,
+  stepMark,
   unproject,
   unrollPoints,
   viewportBetween,
@@ -287,10 +290,10 @@ const DESK: Frame = { width: 1080, height: 844 };
 const WIDE: Frame = { width: 2320, height: 1000 };
 const PHONE: Frame = { width: 375, height: 760 };
 
-/** Where a map point is drawn, in px: the copy copyOf picks. */
-function drawnAt(view: Viewport, point: { x: number; y: number }): { x: number; y: number } {
+/** Where a map point is drawn, in px: the copy copyOf picks in a frame of `width` px (one world wide unless told). */
+function drawnAt(view: Viewport, point: { x: number; y: number }, width = MAP_WIDTH * view.scale - 0.001): { x: number; y: number } {
   const world = MAP_WIDTH * view.scale;
-  return { x: view.x + point.x * view.scale + copyOf(point.x * view.scale, view.x, world, 0) * world, y: view.y + point.y * view.scale };
+  return { x: view.x + point.x * view.scale + copyOf(point.x * view.scale, view.x, world, { left: 0, right: width }) * world, y: view.y + point.y * view.scale };
 }
 
 test("the deepest zoom gives a phone the ground detail a desktop gets", () => {
@@ -365,11 +368,30 @@ test("a mark is drawn once, in the copy that is in the frame", () => {
   // The view begins at 160 E: Los Angeles is in the second copy.
   const view = clampViewport({ scale: 2, x: -project(160, 0).x * 2, y: -100 }, 46, DESK);
   const world = MAP_WIDTH * view.scale;
-  assert.equal(copyOf(la.x * 2, view.x, world, 24), 1);
-  assert.equal(copyOf(project(170, 0).x * 2, view.x, world, 24), 0);
+  assert.equal(copyOf(la.x * 2, view.x, world, { left: 0, right: DESK.width }), 1);
+  assert.equal(copyOf(project(170, 0).x * 2, view.x, world, { left: 0, right: DESK.width }), 0);
   // Half past the left edge it stays there instead of moving to the far side.
-  assert.equal(copyOf(-view.x - 10, view.x, world, 24), 0);
-  assert.equal(copyOf(-view.x - 30, view.x, world, 24), 1);
+  assert.equal(copyOf(-view.x - 10, view.x, world, { left: 0, right: DESK.width }), 0);
+  assert.equal(copyOf(-view.x - 31, view.x, world, { left: 0, right: DESK.width }), 1);
+});
+
+test("a mark 20 px inside the right edge is drawn there, not outside the left one", () => {
+  // A world exactly as wide as the frame: at the left edge the same mark is 20 px outside, within what is still drawn there.
+  assert.equal(copyOf(1980, 0, 2000, { left: 0, right: 2000 }), 0);
+  for (const world of [2000, 2010, 1700]) {
+    for (let x = 0; x < world; x += 7) {
+      for (const viewX of [0, -3, -640, -world + 5]) {
+        const drawn = (copy: number) => x + viewX + copy * world;
+        const at = drawn(copyOf(x, viewX, world, { left: 0, right: 2000 }));
+        if ([-1, 0, 1, 2].some((copy) => drawn(copy) >= 0 && drawn(copy) <= 2000)) assert.ok(at >= 0 && at <= 2000, `${x} at view ${viewX} in a world of ${world} is drawn at ${at}`);
+      }
+    }
+  }
+});
+
+test("a view of a mark's drawn places covers one world", () => {
+  const view = clampViewport({ scale: 2, x: -project(160, 0).x * 2, y: -100 }, 46, DESK);
+  const world = MAP_WIDTH * view.scale;
   for (let lon = -179; lon < 180; lon += 7) {
     const at = drawnAt(view, project(lon, 0)).x;
     assert.ok(at >= 0 && at < world);
@@ -386,12 +408,12 @@ test("a line is drawn in every copy it shows in, and only there", () => {
 test("where two copies of a place are in the frame, the mark is in the one the panel does not cover", () => {
   const clear = { left: 0, right: 748 };
   // A world of 800 px in a frame of 1080, the panel from 748 on.
-  assert.equal(copyOf(760, 0, 800, 30, clear), 0, "under the panel, where its other copy is out of the frame");
-  assert.equal(copyOf(760, -100, 800, 30, clear), 0);
-  assert.equal(copyOf(10, -20, 800, 30, clear), 0, "half past the left edge, its other copy under the panel");
-  assert.equal(copyOf(10, -80, 800, 30, clear), 1);
-  assert.equal(copyOf(780, -30, 800, 30, { left: 200, right: 1080 }), 0);
-  assert.equal(copyOf(100, 0, 800, 30, { left: 200, right: 1080 }), 1, "a panel on the left works the same way");
+  assert.equal(copyOf(760, 0, 800, clear), 0, "under the panel, where its other copy is out of the frame");
+  assert.equal(copyOf(760, -100, 800, clear), 0);
+  assert.equal(copyOf(10, -20, 800, clear), 0, "half past the left edge, its other copy under the panel");
+  assert.equal(copyOf(10, -80, 800, clear), 1);
+  assert.equal(copyOf(780, -30, 800, { left: 200, right: 1080 }), 0);
+  assert.equal(copyOf(100, 0, 800, { left: 200, right: 1080 }), 1, "a panel on the left works the same way");
 });
 
 test("in a world narrower than the frame a line is drawn only where one of its marks is", () => {
@@ -474,7 +496,7 @@ test("the opening view holds the whole fleet beside the panel and under the tool
     const world = MAP_WIDTH * view.scale;
     for (const point of EVERYWHERE) {
       const x = point.x * view.scale;
-      const at = view.x + x + copyOf(x, view.x, world, 30, { left: 0, right: width - inset.right }) * world;
+      const at = view.x + x + copyOf(x, view.x, world, { left: 0, right: width - inset.right }) * world;
       const y = view.y + point.y * view.scale;
       assert.ok(at >= 20 && at <= width - inset.right - 20 && y >= inset.top + 10 && y <= height - 20, `${width}x${height}: ${JSON.stringify(unproject(point.x, point.y))} at ${at.toFixed(0)},${y.toFixed(0)}`);
     }
@@ -745,19 +767,6 @@ test("a click opens one node, zooms while a zoom splits, spreads a pile, and lis
   assert.deepEqual(asked, [12]);
 });
 
-test("the latency layer reads as loading until the paths matrix has answered", () => {
-  const read = (hasData: boolean, failed = false) => ({ hasData, failed });
-  const state = (paths: ReturnType<typeof read>, hasSource = true, canRead = true) => latencyLayerState({ canRead, paths, hasSource });
-  assert.equal(state(read(false)), "loading");
-  assert.equal(state(read(true)), "ready");
-  assert.equal(state(read(false, true)), "failed");
-  // A failed refresh over an answer still shows the answer.
-  assert.equal(state(read(true, true)), "ready");
-  // No check measures between nodes: nothing to wait for.
-  assert.equal(state(read(true), false), "nosource");
-  assert.equal(state(read(true), true, false), "denied");
-});
-
 test("a leg's card sits clear of the spread and of the page's list", () => {
   const card = { width: 256, height: 220 };
   const frame = { width: 1392, height: 696 };
@@ -806,4 +815,71 @@ test("an arrow key falls back to the nearest mark on that side when none lies wi
   assert.equal(nearestInDirection(from, [{ key: "off", x: 120, y: 300 }, { key: "behind", x: 40, y: 100 }], "right"), "off");
   // A mark in the cone wins over a nearer one off the cone.
   assert.equal(nearestInDirection(from, [{ key: "off", x: 110, y: 160 }, { key: "cone", x: 200, y: 110 }], "right"), "cone");
+});
+
+test("no mark, target or red number lies on a neighbour, for the marks as they are drawn", () => {
+  let seed = 5;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const statuses = ["online", "offline", "degraded"] as const;
+  for (const target of [11, 22]) {
+    for (let round = 0; round < 40; round += 1) {
+      const points: MapPoint[] = Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, x: random() * 400, y: random() * 300, status: statuses[Math.floor(random() * 3)]!, failing: random() < 0.4 }));
+      const reach = (count: number, red: number) => markCircles(count, red, Math.max(target, clusterRadius(count) + 4));
+      const drawn = clusterPoints(points, 18, reach).map((cluster) => reach(cluster.ids.length, redNumber(cluster)).map(({ dx, dy, r }) => ({ x: cluster.x + dx, y: cluster.y + dy, r })));
+      for (const [i, a] of drawn.entries())
+        for (const b of drawn.slice(i + 1)) for (const p of a) for (const q of b) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= p.r + q.r - 1e-6, "two marks overlap");
+    }
+  }
+});
+
+test("one machine's red number keeps its room: a neighbour under it joins", () => {
+  const at = (id: string, x: number, y: number, failing = false): MapPoint => ({ id, x, y, status: "online", failing });
+  const reach = (count: number, red: number) => markCircles(count, red, 11);
+  // 24 px apart to the upper right: the targets are clear, the number is not.
+  const pair = (failing: boolean) => clusterPoints([at("a", 100, 100, failing), at("b", 117, 83)], 1, reach).length;
+  assert.equal(pair(false), 2);
+  assert.equal(pair(true), 1);
+});
+
+test("clusters that a projection lays on each other are joined, and keep every member", () => {
+  const points: MapPoint[] = ["a", "b", "c"].map((id, i) => ({ id, x: i * 100, y: 0, status: i === 1 ? "offline" : "online" }));
+  const placed = clusterPoints(points, 1).map((cluster) => ({ cluster, x: cluster.key === "c" ? 200 : cluster.key === "b" ? 294.9 : 298.7, y: 0 }));
+  const joined = joinOverlapping(placed, new Map(points.map((point) => [point.id, point])), (count, red) => markCircles(count, red, 11));
+  assert.deepEqual(joined.map((cluster) => cluster.ids).sort(), [["a", "b"], ["c"]]);
+  const pile = joined.find((cluster) => cluster.key === "a")!;
+  assert.deepEqual({ down: pile.down, tone: pile.tone }, { down: 1, tone: "destructive" });
+  assert.ok(Math.abs(pile.x - 296.8) < 1e-9, "where it is drawn, not where it is on the ground");
+});
+
+test("next and previous go through every mark once, where the arrows leave one out", () => {
+  // Four corners and a middle: every arrow from a corner leads to a corner.
+  const marks = [[0, 0, "nw"], [80, 0, "ne"], [0, 80, "sw"], [80, 80, "se"], [40, 40, "middle"]].map(([x, y, key]) => ({ x: x as number, y: y as number, key: key as string }));
+  for (const by of [1, -1] as const) {
+    const seen = new Set<string>();
+    let at = stepMark(undefined, marks, by)!;
+    for (let i = 0; i < marks.length; i += 1) {
+      seen.add(at);
+      at = stepMark(at, marks, by)!;
+    }
+    assert.equal(seen.size, 5);
+    assert.ok(at === stepMark(undefined, marks, by), "and round again");
+  }
+  assert.equal(stepMark("nw", marks, 1), "sw");
+  assert.equal(stepMark("gone", marks, 1), "nw");
+  assert.equal(stepMark(undefined, [], 1), undefined);
+});
+
+test("a card never covers the strip with the cables' credit, and stays in the frame", () => {
+  const frame = { width: 1080, height: 844 };
+  const clear = { left: 0, top: 104, right: 332, bottom: 0 };
+  for (const x of [10, 300, 740]) {
+    for (let y = 104; y <= 840; y += 8) {
+      const place = cardBesideSpot({ x, y }, 12, frame, clear, 288, 38);
+      const top = place.top ?? 4;
+      const bottom = place.bottom === undefined ? top + place.maxHeight : frame.height - place.bottom;
+      assert.ok(bottom <= frame.height - 38 && bottom - place.maxHeight >= 4 - 1e-9, `at ${x},${y}: down to ${bottom}`);
+      assert.ok(place.maxHeight >= 300, "and there is room for it to be read");
+      assert.ok(place.left >= 4 && place.left + 288 <= frame.width - clear.right, `at ${x}`);
+    }
+  }
 });

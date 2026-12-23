@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { FleetService, ServiceCoverage } from "../../../lib/api/sovereignTypes.ts";
-import { countCategories, serviceLayerState, serviceTotals, servicesByMachine, servicesOf } from "../mapServicesModel.ts";
+import { countCategories, serviceTotals, servicesByMachine, servicesOf } from "../mapServicesModel.ts";
 
 let next = 0;
 function service(node: string, title: string, category: string, over: Partial<FleetService> = {}): FleetService {
@@ -55,16 +55,20 @@ test("operating-system parts are neither counted nor called failed", () => {
   assert.deepEqual({ total: edge.total, failed: edge.failed }, { total: 8, failed: 2 });
 });
 
-test("a machine that never reported is silent, not empty; one that went quiet is stale", () => {
-  const machines = servicesByMachine(report);
-  assert.equal(machines.get("old")!.state, "silent");
-  assert.equal(machines.get("quiet")!.state, "stale");
-  assert.equal(machines.get("edge")!.state, "reported");
-});
-
-test("quiet containers do not make a reporting machine stale", () => {
-  const machines = servicesByMachine({ services: [], coverage: [covered("a", "fresh"), covered("a", "stale", "containers")] });
-  assert.equal(machines.get("a")!.state, "reported");
+test("a machine's list is whole only when every source of it is, in the service list's own words", () => {
+  const machines = servicesByMachine({
+    services: report.services,
+    coverage: [...report.coverage, covered("app", "fresh"), covered("app", "stale", "containers"), covered("store", "partial"), covered("empty", "stale")],
+  });
+  const gaps = (id: string) => [...machines.get(id)!.coverage.silent, ...machines.get(id)!.coverage.cut].flatMap((machine) => machine.gaps.map((gap) => gap.kind));
+  assert.deepEqual(gaps("edge"), []);
+  assert.ok(machines.get("edge")!.coverage.complete);
+  assert.deepEqual(gaps("old"), ["never"]);
+  assert.deepEqual(gaps("quiet"), ["stale"]);
+  assert.deepEqual(gaps("app"), ["stale"], "quiet containers are a gap although the units report");
+  assert.deepEqual(gaps("store"), ["partial"], "a list cut short is not all there is");
+  assert.equal(machines.get("empty")!.total, 0);
+  assert.equal(machines.get("empty")!.coverage.complete, false, "an empty old list is not a machine without services");
 });
 
 test("categories with something broken come first, then the fullest", () => {
@@ -74,25 +78,17 @@ test("categories with something broken come first, then the fullest", () => {
   ]);
 });
 
-test("a mark counts its machines together, and carries nothing when none reported a service", () => {
+test("a mark counts its machines together and says how many of them report", () => {
   const machines = servicesByMachine(report);
-  assert.deepEqual(servicesOf(["edge", "quiet", "old"], machines), { total: 9, failed: 2 });
-  assert.equal(servicesOf(["old"], machines), undefined);
+  assert.deepEqual(servicesOf(["edge", "quiet", "old"], machines), { total: 9, failed: 2, machines: 3, reporting: 1, cut: 0, complete: false });
+  assert.deepEqual(servicesOf(["old"], machines), { total: 0, failed: 0, machines: 1, reporting: 0, cut: 0, complete: false }, "never reported is not zero services");
+  assert.equal(servicesOf(["edge"], machines)!.complete, true);
   assert.equal(servicesOf(["not in the report"], machines), undefined);
+  const cut = servicesByMachine({ services: [], coverage: [covered("a", "partial")] });
+  assert.deepEqual(servicesOf(["a"], cut), { total: 0, failed: 0, machines: 1, reporting: 1, cut: 1, complete: false });
 });
 
 test("the panel's totals follow the filters", () => {
   const totals = serviceTotals(report, new Set(["quiet", "old"]));
-  assert.deepEqual({ total: totals.total, failed: totals.failed, silent: totals.silent }, { total: 1, failed: 0, silent: 1 });
-});
-
-test("a server without the route is told apart from a failed read, and an old answer outlives a failed refresh", () => {
-  const read = (over: Partial<Parameters<typeof serviceLayerState>[0]>) => serviceLayerState({ canRead: true, hasData: false, error: undefined, ...over });
-  assert.equal(read({}), "loading");
-  assert.equal(read({ error: { status: 404 } }), "missing");
-  assert.equal(read({ error: { status: 502 } }), "failed");
-  assert.equal(read({ error: {} }), "failed");
-  assert.equal(read({ error: { status: 403 } }), "denied");
-  assert.equal(read({ hasData: true, error: { status: 502 } }), "ready");
-  assert.equal(read({ canRead: false, hasData: true }), "denied");
+  assert.deepEqual({ total: totals.total, failed: totals.failed, machines: totals.coverage.machines, reporting: totals.coverage.reporting }, { total: 1, failed: 0, machines: 2, reporting: 0 });
 });

@@ -8,42 +8,108 @@
  * takes, so nothing here knows about cables or routes.
  */
 
-/** One direction between two machines, as the topology or a line chain names it. */
+/**
+ * How the server knows of a link, the surest first: a route committed in
+ * Lattice, one the machine's own configuration declares, or one inferred from
+ * matching the two ends. The server names the surest of a direction's lines.
+ */
+export const LINE_KINDS = ["committed", "declared", "inferred"] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
+
+/** One direction between two machines, as the topology or the line chains name it. */
 export interface MachineLink {
   fromNodeId: string;
   toNodeId: string;
   /** VPN lines that run this way. */
   lineCount: number;
+  /** Undefined where the server says something this console does not know. */
+  kind?: LineKind;
+  /** Of these lines, those whose route is known to have failed, or to differ from what was committed. */
+  failed: number;
+  drifted: number;
 }
 
 export interface TopologyEdge {
   from_node_id: string;
   to_node_id: string;
   line_count: number;
+  kind?: string;
 }
 
+/** A line chain as the map needs it; `state` is topologyModel.chainState. */
 export interface ChainEnds {
+  source_line_uuid: string;
   source_node_id: string;
   current?: { target_node_id?: string } | null;
+  state: "converged" | "pending" | "drifted" | "failed";
 }
 
 /**
  * Every link between two different machines, once per direction. The topology
- * counts its lines; a chain only says that one exists, so it adds a link the
- * topology did not name and never a second count for one it did.
+ * counts its lines. Where it does not name a direction (a server without the
+ * route), the chains do, one line per source line. A chain never adds to what
+ * the topology counted, but what it knows of a failure is kept either way.
  */
 export function machineLinks(edges: readonly TopologyEdge[], chains: readonly ChainEnds[]): MachineLink[] {
   const byDirection = new Map<string, MachineLink>();
-  const add = (fromNodeId: string, toNodeId: string, lines: number, counted: boolean) => {
-    if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) return;
+  const linkOf = (fromNodeId: string, toNodeId: string): MachineLink | undefined => {
+    if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) return undefined;
     const key = `${fromNodeId}\n${toNodeId}`;
-    const held = byDirection.get(key);
-    if (!held) byDirection.set(key, { fromNodeId, toNodeId, lineCount: Math.max(1, lines) });
-    else if (counted) held.lineCount += Math.max(1, lines);
+    let held = byDirection.get(key);
+    if (!held) byDirection.set(key, (held = { fromNodeId, toNodeId, lineCount: 0, failed: 0, drifted: 0 }));
+    return held;
   };
-  for (const edge of edges) add(edge.from_node_id, edge.to_node_id, edge.line_count, true);
-  for (const chain of chains) add(chain.source_node_id, chain.current?.target_node_id ?? "", 1, false);
+  const surer = (a: LineKind | undefined, b: LineKind | undefined) => LINE_KINDS.find((kind) => kind === a || kind === b);
+  for (const edge of edges) {
+    const link = linkOf(edge.from_node_id, edge.to_node_id);
+    if (!link) continue;
+    link.lineCount += Math.max(1, edge.line_count);
+    link.kind = surer(link.kind, LINE_KINDS.find((kind) => kind === edge.kind));
+  }
+  const counted = new Set(byDirection.values());
+  const seen = new Set<string>();
+  for (const chain of chains) {
+    const link = linkOf(chain.source_node_id, chain.current?.target_node_id ?? "");
+    const line = chain.source_line_uuid.trim().toLowerCase();
+    if (!link || seen.has(line)) continue;
+    seen.add(line);
+    if (!counted.has(link)) {
+      link.lineCount += 1;
+      link.kind = "committed";
+    }
+    if (chain.state === "failed") link.failed += 1;
+    if (chain.state === "drifted") link.drifted += 1;
+  }
   return [...byDirection.values()];
+}
+
+/** One machine another one has VPN lines with, for the machine's card. */
+export interface Connection {
+  nodeId: string;
+  /** Lines from the card's machine to that one, and back. */
+  out: number;
+  back: number;
+  kinds: LineKind[];
+  failed: number;
+  drifted: number;
+}
+
+/** Whom a machine has VPN lines with: what failed first, then the most lines. */
+export function connectionsOf(id: string, links: readonly MachineLink[]): Connection[] {
+  const byPeer = new Map<string, Connection>();
+  for (const link of links) {
+    const outward = link.fromNodeId === id;
+    if (!outward && link.toNodeId !== id) continue;
+    const nodeId = outward ? link.toNodeId : link.fromNodeId;
+    const held = byPeer.get(nodeId) ?? { nodeId, out: 0, back: 0, kinds: [], failed: 0, drifted: 0 };
+    if (outward) held.out += link.lineCount;
+    else held.back += link.lineCount;
+    held.kinds = LINE_KINDS.filter((kind) => kind === link.kind || held.kinds.includes(kind));
+    held.failed += link.failed;
+    held.drifted += link.drifted;
+    byPeer.set(nodeId, held);
+  }
+  return [...byPeer.values()].sort((a, b) => b.failed - a.failed || b.drifted - a.drifted || b.out + b.back - (a.out + a.back) || (a.nodeId < b.nodeId ? -1 : 1));
 }
 
 /** The lines between two marks, drawn as one. */
@@ -114,19 +180,23 @@ export const LINE_OPACITY = { plain: 0.2, dim: 0.07, lit: 1 } as const;
 /** The latency layer's arcs: one per place and switched on to be read, so they rest strong. */
 export const ARC_OPACITY = { plain: 0.8, dim: 0.12, lit: 1 } as const;
 
-/** What the lines answer to: the line or the mark under the pointer or the keyboard, or the marks of the machines that are open. */
-export type LinkFocus = { link: string } | { mark: string } | { marks: ReadonlySet<string> } | null;
+/**
+ * What the lines answer to: the line or the mark under the pointer or the
+ * keyboard, or machines: one of a pile, or those that are open. A machine
+ * lights its own lines only, not those of the others in its mark.
+ */
+export type LinkFocus = { link: string } | { mark: string } | { machines: ReadonlySet<string> } | null;
 
-/** The marks of the open machines, as the lines' focus while nothing is pointed at. */
+/** The open machines as the lines' focus while nothing is pointed at; those not on the map (`markOf`) do not count. */
 export function openFocus(ids: readonly string[], markOf: ReadonlyMap<string, string>): LinkFocus {
-  const marks = new Set(ids.map((id) => markOf.get(id)).filter((key): key is string => key !== undefined));
-  return marks.size ? { marks } : null;
+  const machines = new Set(ids.filter((id) => markOf.has(id)));
+  return machines.size ? { machines } : null;
 }
 
-/** Whether a line is lit, steps back, or rests. A mark lights every line that ends in it. */
-export function linkEmphasis(link: Pick<MarkLink, "key" | "a" | "b">, focus: LinkFocus): "lit" | "dim" | "plain" {
+/** Whether a line is lit, steps back, or rests. A mark lights every line that ends in it, a machine those it is an end of. */
+export function linkEmphasis(link: Pick<MarkLink, "key" | "a" | "b"> & { pairs: readonly Pick<MachineLink, "fromNodeId" | "toNodeId">[] }, focus: LinkFocus): "lit" | "dim" | "plain" {
   if (!focus) return "plain";
   if ("link" in focus) return focus.link === link.key ? "lit" : "dim";
-  if ("marks" in focus) return focus.marks.has(link.a) || focus.marks.has(link.b) ? "lit" : "dim";
+  if ("machines" in focus) return link.pairs.some((pair) => focus.machines.has(pair.fromNodeId) || focus.machines.has(pair.toNodeId)) ? "lit" : "dim";
   return focus.mark === link.a || focus.mark === link.b ? "lit" : "dim";
 }

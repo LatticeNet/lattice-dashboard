@@ -42,6 +42,11 @@ test("regions put trouble first, then the fullest, name their cities, and leave 
   assert.equal(regions[2]!.points.length, 3);
 });
 
+test("a region holds each of its machines to choose from, those that need a hand first, then by name", () => {
+  const [region] = regionsOf([{ ...node("a", "US", "x"), name: "web-2" }, { ...node("b", "US", "x"), name: "web-1" }, { ...node("c", "US", "x", "offline"), name: "web-3" }]);
+  assert.deepEqual(region!.machines.map((machine) => machine.name), ["web-3", "web-1", "web-2"]);
+});
+
 test("a disabled machine is not counted as down", () => {
   assert.equal(regionsOf([node("a", "US", "Los Angeles", "disabled")])[0]!.down, 0);
 });

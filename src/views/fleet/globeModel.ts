@@ -95,6 +95,17 @@ export function maxGlobeZoom(radius: number): number {
   return Math.max(2, MAX_PX_PER_DEGREE / (radius * RAD));
 }
 
+export const MIN_GLOBE_ZOOM = 0.8;
+
+/**
+ * A zoom the globe may have at a whole-globe radius. The radius grows when the
+ * panel closes or the page goes full screen, so the same zoom can be too deep
+ * a moment later: it is held again then, and at every step of a glide.
+ */
+export function clampGlobeZoom(zoom: number, wholeRadius: number): number {
+  return Math.max(MIN_GLOBE_ZOOM, Math.min(maxGlobeZoom(wholeRadius), zoom));
+}
+
 /** The scale of a sheet MAP_WIDTH units round with the same px per degree as the globe's middle: groundPoint is in its units. */
 export function flatScaleOf(radius: number): number {
   return (radius * RAD * 360) / MAP_WIDTH;

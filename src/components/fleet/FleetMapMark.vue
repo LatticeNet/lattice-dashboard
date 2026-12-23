@@ -11,7 +11,7 @@
  */
 import { computed } from "vue";
 
-import { clusterRadius, type ClusterTone } from "@/views/fleet/fleetMapModel";
+import { RED_OFFSET, RED_RADIUS_PX, clusterRadius, type ClusterTone } from "@/views/fleet/fleetMapModel";
 
 const props = defineProps<{
   count: number;
@@ -48,8 +48,8 @@ const radius = computed(() => clusterRadius(props.count));
     <circle :r="radius" fill="oklch(0.18 0.025 265)" />
     <circle :r="radius" :class="leg ? LEG_TONE[tone] : TONE[tone]" stroke-width="1.5" />
     <text v-if="count > 1" text-anchor="middle" dominant-baseline="central" class="fill-white font-mono font-semibold" font-size="10">{{ count }}</text>
-    <g v-if="trouble > 0" data-testid="map-mark-trouble" :transform="`translate(${radius * 0.8} ${-radius * 0.8})`">
-      <circle r="6.5" class="fill-destructive" />
+    <g v-if="trouble > 0" data-testid="map-mark-trouble" :transform="`translate(${radius * RED_OFFSET} ${-radius * RED_OFFSET})`">
+      <circle :r="RED_RADIUS_PX" class="fill-destructive" />
       <text text-anchor="middle" dominant-baseline="central" class="fill-white font-mono font-semibold" font-size="8.5">{{ trouble }}</text>
     </g>
   </g>
