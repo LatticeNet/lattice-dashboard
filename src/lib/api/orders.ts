@@ -17,6 +17,11 @@ import { ApiError } from "@/lib/api/client";
 /** What /api/me says an order from this session needs; absent from an older server. */
 export type OrderStepUp = "required" | "no_second_factor" | "token";
 
+/** /api/me says what an order needs only on a server that has all of this. */
+export function serverBoundsOrders(principal: { order_step_up?: OrderStepUp } | undefined): boolean {
+  return !!principal?.order_step_up;
+}
+
 export const STEP_UP_REQUIRED_CODE = "step_up_required";
 export const CUTOFF_ACTIVE_CODE = "cutoff_active";
 /** Not a server code: the operator closed the second factor dialog, so the order never went out. */

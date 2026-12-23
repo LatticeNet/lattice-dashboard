@@ -5,6 +5,7 @@ import { toast } from "@/lib/toast";
 import { Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserCog } from "lucide-vue-next";
 import {
   api,
+  serverBoundsOrders,
   unwrap,
   type UserCreateRequest,
   type UserUpdateRequest,
@@ -15,6 +16,8 @@ import { useAuthStore } from "@/stores/auth";
 import { formatDateTime, shortId } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import ScopePicker from "@/components/settings/ScopePicker.vue";
+import AccountTokensChoice from "@/components/settings/AccountTokensChoice.vue";
+import { lowersRights } from "./tokenModel";
 import { SCOPE_CATALOG } from "@/lib/scopes";
 
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
@@ -132,6 +135,15 @@ const canSubmit = computed(
   () => (editing.value || !!form.username.trim()) && effectiveScopes.value.length > 0,
 );
 
+/*
+ * A new password or lowered rights do not reach the account's API tokens, so
+ * the form shows them once the edit is one of the two (AccountTokensChoice).
+ * Only for a server that revokes them with the change.
+ */
+const lowering = computed(() => !!editing.value && lowersRights(editing.value, effectiveScopes.value, effectiveAllowlist.value));
+const asksForTokens = computed(() => serverBoundsOrders(auth.principal) && !!editing.value && (lowering.value || !!form.password.trim()));
+const revokeTokens = ref(false);
+
 async function submitForm() {
   submitAttempted.value = true;
   if (!canSubmit.value || !canAdmin.value) return;
@@ -146,8 +158,9 @@ async function submitForm() {
         server_allowlist: effectiveAllowlist.value,
       };
       if (form.password.trim()) req.password = form.password;
-      await api.users.update(req);
-      toast.success(t("settings.users.toast.updated"));
+      if (asksForTokens.value && revokeTokens.value) req.revoke_tokens = true;
+      const { tokens_revoked: gone = 0 } = await api.users.update(req);
+      toast.success(t("settings.users.toast.updated"), gone ? { description: t("orders.tokens.account.done", { n: gone }, gone) } : undefined);
     } else {
       const req: UserCreateRequest = {
         username: form.username.trim(),
@@ -426,6 +439,15 @@ function menuFor(user: UserView): RowMenuItem[] {
               {{ editing ? $t('settings.users.form.passwordHintEdit') : $t('settings.users.form.passwordHintCreate') }}
             </p>
           </div>
+
+          <AccountTokensChoice
+            v-if="asksForTokens && editing"
+            :key="editing.id"
+            v-model:revoke="revokeTokens"
+            :actor-id="editing.id"
+            :name="editing.username"
+            :rights="lowering"
+          />
 
           <DialogFooter>
             <Button type="button" variant="outline" :disabled="saving" @click="formOpen = false">

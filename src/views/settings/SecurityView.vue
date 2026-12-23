@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-vue-next";
 import { toast } from "@/lib/toast";
-import { api, ApiError, type TOTPEnrollResponse, type WebAuthnCredentialView } from "@/lib/api";
+import { api, ApiError, serverBoundsOrders, type TOTPEnrollResponse, type WebAuthnCredentialView } from "@/lib/api";
 import {
   isPasskeyCancellation,
   isWebAuthnSupported,
@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { formatClock, formatDateTime } from "@/lib/format";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import AccountTokensChoice from "@/components/settings/AccountTokensChoice.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataState from "@/components/common/DataState.vue";
@@ -134,6 +135,10 @@ function validatePasswordForm(): string | undefined {
   return undefined;
 }
 
+/** The operator's own API tokens, offered once a new password is being typed, on a server that revokes them with it. */
+const revokeTokens = ref(false);
+const asksForTokens = computed(() => serverBoundsOrders(auth.principal) && newPassword.value.length > 0);
+
 async function submitPassword() {
   const validation = validatePasswordForm();
   if (validation) {
@@ -144,11 +149,12 @@ async function submitPassword() {
   passwordPending.value = true;
   passwordError.value = undefined;
   try {
-    await api.auth.changePassword(currentPassword.value, newPassword.value);
+    const answer = await api.auth.changePassword(currentPassword.value, newPassword.value, asksForTokens.value && revokeTokens.value);
+    const gone = answer?.tokens_revoked ?? 0;
     currentPassword.value = "";
     newPassword.value = "";
     confirmPassword.value = "";
-    toast.success(t("settings.security.password.changed"));
+    toast.success(t("settings.security.password.changed"), gone ? { description: t("orders.tokens.account.done", { n: gone }, gone) } : undefined);
     await clearSessionAndLogin();
   } catch (error) {
     passwordError.value = toMessage(error);
@@ -541,6 +547,8 @@ onMounted(loadPasskeys);
                 :aria-invalid="!!passwordError"
               />
             </div>
+
+            <AccountTokensChoice v-if="asksForTokens" v-model:revoke="revokeTokens" :actor-id="auth.principal?.actor_id" />
 
             <p
               v-if="passwordError"
