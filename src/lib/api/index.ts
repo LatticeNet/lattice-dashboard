@@ -1,4 +1,5 @@
 import { ApiError, http, type RequestOptions } from "./client";
+import { keepOrderGrant, sendOrder, type OrderStopped, type OrderStops, type OrderStopScope } from "./orders";
 import { unwrapApproval, unwrapApprovalCounts } from "./approvalsEnvelope";
 import { afterReferenceChange } from "@/lib/referenceChanges";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@/lib/webauthn";
@@ -19,6 +20,7 @@ import type {
   WorkloadUnit,
 } from "./sovereignTypes";
 import type {
+  AccountTokens,
   Incident,
   IncidentListQuery,
   IncidentListResponse,
@@ -205,6 +207,7 @@ export * from "./types";
 export * from "./systemTypes";
 export * from "./sovereignTypes";
 export * from "./approvalsEnvelope";
+export * from "./orders";
 export { ApiError, setCsrfToken, getCsrfToken, setUnauthorizedListener } from "./client";
 
 export const API_ERROR_APPROVAL_STALE = "approval_stale";
@@ -274,8 +277,9 @@ export const api = {
       http.post<WebAuthnLoginBeginResponse>("/api/auth/webauthn/login/begin", {}),
     webauthnLoginFinish: (challenge_id: string, credential: AuthenticationResponseJSON) =>
       http.post<LoginResponse>("/api/auth/webauthn/login/finish", { challenge_id, credential }),
-    changePassword: (current_password: string, new_password: string) =>
-      http.post<void>("/api/auth/password", { current_password, new_password }),
+    // revoke_tokens only when asked: an older server refuses the field.
+    changePassword: (current_password: string, new_password: string, revoke_tokens = false) =>
+      http.post<AccountTokens | undefined>("/api/auth/password", { current_password, new_password, ...(revoke_tokens ? { revoke_tokens } : {}) }),
     totpEnroll: () => http.post<TOTPEnrollResponse>("/api/2fa/totp/enroll", {}),
     totpActivate: (code: string) => http.post<void>("/api/2fa/totp/activate", { code }),
     totpDisable: (code: string) => http.post<void>("/api/2fa/totp/disable", { code }),
@@ -291,11 +295,21 @@ export const api = {
   },
 
   security: {
-    stepUp: (code: string) => http.post<StepUpResponse>("/api/security/step-up", { code }),
+    // Whoever asked for the check, its answer also covers the next orders.
+    stepUp: (code: string) => http.post<StepUpResponse>("/api/security/step-up", { code }).then(keepOrderGrant),
     stepUpWebAuthnBegin: () =>
       http.post<WebAuthnLoginBeginResponse>("/api/security/step-up/webauthn/begin", {}),
     stepUpWebAuthnFinish: (challenge_id: string, credential: AuthenticationResponseJSON) =>
-      http.post<StepUpResponse>("/api/security/step-up/webauthn/finish", { challenge_id, credential }),
+      http
+        .post<StepUpResponse>("/api/security/step-up/webauthn/finish", { challenge_id, credential })
+        .then(keepOrderGrant),
+    // The switches that stop orders, for all machines or for one. Turning one
+    // on is never held up by a second factor; turning it off is an order.
+    orderStops: {
+      get: (opts?: RequestOptions) => http.get<OrderStops>("/api/security/cutoff", undefined, opts),
+      on: (scope: OrderStopScope, reason: string) => http.post<OrderStopped>("/api/security/cutoff", { ...scope, reason }),
+      off: (scope: OrderStopScope) => sendOrder((grant) => http.del<OrderStops>("/api/security/cutoff", undefined, { ...scope, ...grant })),
+    },
     // Passkey (WebAuthn) management for the current operator. Registering and
     // deleting a login-capable credential require a fresh step-up grant when the
     // account has TOTP enrolled (server-enforced); rename does not.
@@ -355,7 +369,7 @@ export const api = {
       agent_source_allowlist?: string[];
       group_ids?: string[];
       agent_launch?: AgentLaunchConfig;
-    }) => http.post<EnrollTokenResponse>("/api/nodes/enroll-token", input),
+    }) => sendOrder((grant) => http.post<EnrollTokenResponse>("/api/nodes/enroll-token", { ...input, ...grant })),
     reconfigureCommand: (input: { node_id: string; agent_launch?: AgentLaunchConfig }) =>
       http.post<{
         node_id: string;
@@ -367,7 +381,7 @@ export const api = {
         agent_version?: string;
       }>("/api/nodes/reconfigure-command", input),
     rotateToken: (node_id: string) =>
-      http.post<{ node_id: string; token: string }>("/api/nodes/rotate-token", { node_id }),
+      sendOrder((grant) => http.post<{ node_id: string; token: string }>("/api/nodes/rotate-token", { node_id, ...grant })),
     disable: (node_id: string, disabled: boolean) =>
       http.post<void>("/api/nodes/disable", { node_id, disabled }),
     // Edit a node's operator-owned identity and agent source policy after enrollment.
@@ -441,6 +455,8 @@ export const api = {
       plan: (input: BeaconPlanRequest) => http.post<BeaconPlanResponse>("/api/nodes/beacon/plan", input),
       rotate: (node_id: string) => http.post<BeaconRotateResponse>("/api/nodes/beacon/rotate", { node_id }),
     },
+    /** Accept what the machine withholds: `withheld` is the list the operator was shown. 409 when it withholds more by now. */
+    acceptLevel: (node_id: string, withheld: string[]) => http.post<Node>("/api/nodes/agent-level/accept", { node_id, withheld }),
     // Hard-delete the node and cascade-clean every dependent record. Irreversible;
     // returns the applied cleanup counts (mutated=true).
     delete: (node_id: string) =>
@@ -464,7 +480,11 @@ export const api = {
       static_ipv6?: string;
       resolvers?: string[];
       script?: string;
-    }) => http.post<Node>("/api/nodes/ip-config", input),
+    }) =>
+      // Only a script makes the node run something; the other modes are settings.
+      input.mode === "script"
+        ? sendOrder((grant) => http.post<Node>("/api/nodes/ip-config", { ...input, ...grant }))
+        : http.post<Node>("/api/nodes/ip-config", input),
   },
 
   tasks: {
@@ -507,11 +527,12 @@ export const api = {
       // Confines the task to nodes in scope for this capability. Narrows only:
       // it can never reach a node the operator could not already target.
       capability?: string;
-    }) => http.post<TaskView>("/api/tasks", input),
+    }) => sendOrder((grant) => http.post<TaskView>("/api/tasks", { ...input, ...grant })),
     // Re-queue a stored task by id. The script body stays server-side (task
     // views only expose its SHA), so rerun is a server re-create, not a resubmit.
-    rerun: (id: string) => http.post<TaskView>("/api/tasks/rerun", { id }),
-    rerunNode: (id: string, node_id: string) => http.post<TaskView>("/api/tasks/rerun-node", { id, node_id }),
+    rerun: (id: string) => sendOrder((grant) => http.post<TaskView>("/api/tasks/rerun", { id, ...grant })),
+    rerunNode: (id: string, node_id: string) =>
+      sendOrder((grant) => http.post<TaskView>("/api/tasks/rerun-node", { id, node_id, ...grant })),
     cancel: (id: string) => http.post<TaskView>("/api/tasks/cancel", { id }),
     delete: (id: string) => http.post<{ ok: boolean }>("/api/tasks/delete", { id }),
   },
@@ -520,7 +541,7 @@ export const api = {
     list: (opts?: RequestOptions) =>
       http.get<{ sessions: TerminalSession[] }>("/api/terminal/sessions", undefined, opts),
     create: (input: { node_id: string; shell?: string; cols?: number; rows?: number }) =>
-      http.post<TerminalSession>("/api/terminal/sessions", input),
+      sendOrder((grant) => http.post<TerminalSession>("/api/terminal/sessions", { ...input, ...grant })),
     events: (session_id: string, cursor = 0) =>
       http.get<TerminalEventsResponse>(`/api/terminal/sessions/${encodeURIComponent(session_id)}/events`, {
         cursor,
@@ -584,12 +605,14 @@ export const api = {
       http
         .get<{ approval: ApprovalView } | ApprovalView>("/api/network/approvals", { id }, opts)
         .then((r) => unwrapApproval(r)),
-    approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string) =>
-      http.post<void>("/api/network/approvals/approve", {
-        approval_id,
-        queue_apply,
-        plan_sha256,
-      }),
+    // An approval that queues its apply is an order; one that only records the
+    // decision is not.
+    approve: (approval_id: string, queue_apply: boolean, plan_sha256?: string) => {
+      const body = { approval_id, queue_apply, plan_sha256 };
+      return queue_apply
+        ? sendOrder((grant) => http.post<void>("/api/network/approvals/approve", { ...body, ...grant }))
+        : http.post<void>("/api/network/approvals/approve", body);
+    },
     reject: (approval_id: string) =>
       http.post<ApprovalView>("/api/network/approvals/reject", {
         approval_id,
@@ -1105,14 +1128,15 @@ export const api = {
 
   users: {
     list: (opts?: RequestOptions) => http.get<{ users: UserView[] }>("/api/users", undefined, opts),
-    create: (input: UserCreateRequest) => http.post<UserView>("/api/users", input),
-    update: (input: UserUpdateRequest) => http.post<UserView>("/api/users/update", input),
-    delete: (id: string) => http.post<{ ok: boolean }>("/api/users/delete", { id }),
+    create: (input: UserCreateRequest) => sendOrder((grant) => http.post<UserView>("/api/users", { ...input, ...grant })),
+    update: (input: UserUpdateRequest) => sendOrder((grant) => http.post<UserView & AccountTokens>("/api/users/update", { ...input, ...grant })),
+    delete: (id: string) => sendOrder((grant) => http.post<{ ok: boolean }>("/api/users/delete", { id, ...grant })),
   },
 
   tokens: {
     list: (opts?: RequestOptions) => http.get<TokenView[]>("/api/tokens", undefined, opts),
-    create: (input: TokenCreateRequest) => http.post<TokenCreateResponse>("/api/tokens", input),
+    create: (input: TokenCreateRequest) =>
+      sendOrder((grant) => http.post<TokenCreateResponse>("/api/tokens", { ...input, ...grant })),
     revoke: (token_id: string) => http.post<TokenView>("/api/tokens/revoke", { token_id }),
     delete: (token_id: string) => http.post<{ ok: boolean }>("/api/tokens/delete", { token_id }),
   },

@@ -40,6 +40,7 @@ import {
   isActionablePendingApproval,
   isAgentUpdateNoopError,
   isApprovalStaleError,
+  isOrderNotSent,
   isStaleAgentUpdateApprovalView,
   unwrap,
   type ApprovalCounts,
@@ -88,6 +89,7 @@ import {
   groupApprovalsIntoEvents,
   isApprovalMoving,
   isApprovalStuck,
+  notSentReason,
   partitionBatchResults,
   runWithConcurrency,
   type AgentUpdateStaleField,
@@ -1053,7 +1055,9 @@ async function performBatch(
       const state = batches.value[group.key];
       if (state) batches.value = { ...batches.value, [group.key]: { ...state, done, total } };
     },
+    isOrderNotSent,
   );
+  const notSent = notSentReason(results);
   const { succeeded, failed } = partitionBatchResults(targets, results);
   const hidden = new Set(concealed.value);
   for (const item of succeeded) hidden.add(item.id);
@@ -1061,6 +1065,10 @@ async function performBatch(
   const next = { ...batches.value };
   if (failed.length === 0) {
     toast.success(t(`operations.approvals.events.${mode === "approve-queue" ? "toastBatchApproveDone" : "toastBatchRejectDone"}`, { count: succeeded.length }, succeeded.length));
+    delete next[group.key];
+  } else if (notSent && !succeeded.length) {
+    // The operator closed the second factor dialog: a decision, not a failure.
+    toast.info(notSent);
     delete next[group.key];
   } else {
     toast.warning(

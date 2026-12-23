@@ -27,10 +27,11 @@ import {
   startRegistration,
 } from "@/lib/webauthn";
 import { useStepUp } from "@/composables/useStepUp";
+import { stepUpRefusalText } from "@/lib/stepUpRefusal";
 import { useAuthStore } from "@/stores/auth";
 import { cn } from "@/lib/utils";
 
-import { formatDateTime } from "@/lib/format";
+import { formatClock, formatDateTime } from "@/lib/format";
 
 import PageHeader from "@/components/common/PageHeader.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
@@ -80,6 +81,23 @@ const isSuperuser = computed(() => (auth.principal?.scopes ?? []).includes("*"))
 const accountLabel = computed(
   () => auth.principal?.username || auth.principal?.actor_id || "",
 );
+/** The server asks for a second factor before orders, and this account has none to ask for. */
+const noSecondFactor = computed(() => auth.principal?.order_step_up === "no_second_factor");
+
+/** A passkey added or removed can change what the next order needs. */
+async function rereadPrincipal(): Promise<void> {
+  if (auth.principal?.order_step_up) await auth.bootstrap();
+}
+
+const totpCard = ref<HTMLElement | null>(null);
+/** From the notice to the enrolment itself, started and in view. */
+async function enrollFromNotice(): Promise<void> {
+  if (!enrollment.value) await startEnrollment();
+  await nextTick();
+  totpCard.value?.scrollIntoView({ block: "start" });
+  totpCard.value?.querySelector<HTMLInputElement>("#totp-activate-code")?.focus({ preventScroll: true });
+}
+
 const principalScopes = computed(() => auth.principal?.scopes ?? []);
 
 const passwordReady = computed(() => {
@@ -209,7 +227,7 @@ async function disableTotp() {
     toast.success(t("settings.security.totp.disabled"));
     await clearSessionAndLogin();
   } catch (error) {
-    totpError.value = toMessage(error);
+    totpError.value = stepUpRefusalText(error, t, formatClock) ?? toMessage(error);
     toast.error(t("settings.security.totp.disableFailed"));
   } finally {
     totpPending.value = undefined;
@@ -299,6 +317,7 @@ async function addPasskey() {
     passkeys.value = [...passkeys.value, res.credential];
     toast.success(t("settings.security.passkeys.added"));
     beginRename(res.credential); // let the operator name it right away
+    void rereadPrincipal();
   } catch (error) {
     if (!isPasskeyCancellation(error)) {
       passkeyError.value = toMessage(error);
@@ -359,6 +378,7 @@ async function confirmDeletePasskey() {
     await api.security.webauthn.delete(cred.id, grant);
     passkeys.value = passkeys.value.filter((c) => c.id !== cred.id);
     toast.success(t("settings.security.passkeys.deleted"));
+    void rereadPrincipal();
     deleteOpen.value = false;
     deleteTarget.value = undefined;
   } catch (error) {
@@ -447,6 +467,31 @@ onMounted(loadPasskeys);
         </p>
       </div>
     </div>
+
+    <section
+      v-if="noSecondFactor"
+      class="flex flex-col gap-3 rounded-md border border-border bg-muted/20 p-4 text-sm sm:flex-row sm:items-start"
+      aria-labelledby="no-second-factor-title"
+      data-testid="no-second-factor"
+    >
+      <Fingerprint class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div class="min-w-0 space-y-3">
+        <div class="space-y-1">
+          <h2 id="no-second-factor-title" class="font-medium">{{ $t("orders.noSecondFactor.title") }}</h2>
+          <p class="max-w-prose text-muted-foreground">{{ $t("orders.noSecondFactor.body") }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" size="sm" :disabled="totpPending === 'enroll'" @click="enrollFromNotice">
+            <Smartphone class="size-4" aria-hidden="true" />
+            {{ $t("orders.noSecondFactor.authenticator") }}
+          </Button>
+          <Button v-if="supportsPasskey" type="button" size="sm" variant="outline" :disabled="passkeyAdding" @click="addPasskey">
+            <KeyRound class="size-4" aria-hidden="true" />
+            {{ $t("orders.noSecondFactor.passkey") }}
+          </Button>
+        </div>
+      </div>
+    </section>
 
     <div class="grid grid-cols-1 min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
       <Card>
@@ -573,6 +618,7 @@ onMounted(loadPasskeys);
       </Card>
     </div>
 
+    <div ref="totpCard" class="scroll-mt-4">
     <Card>
       <CardHeader>
         <CardTitle class="flex items-center gap-2">
@@ -748,6 +794,7 @@ onMounted(loadPasskeys);
         </form>
       </CardContent>
     </Card>
+    </div>
 
     <Card>
       <CardHeader>

@@ -39,8 +39,10 @@ const props = withDefaults(
     confirmHint?: string;
     confirmLabel?: string;
     testId?: string;
+    /** False for an account with a passkey and no authenticator: the passkey is then the only way. */
+    passcode?: boolean;
   }>(),
-  { audit: "", confirm: false, confirmHint: "", confirmLabel: "", testId: "step-up" },
+  { passcode: true, audit: "", confirm: false, confirmHint: "", confirmLabel: "", testId: "step-up" },
 );
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
 
@@ -80,7 +82,8 @@ function cancel(): void {
         </div>
       </div>
       <form v-else class="space-y-4" @submit.prevent="stepUp.submitTotp">
-        <div class="grid gap-2">
+        <p v-if="!passcode && error" :id="errorId" class="text-xs text-destructive" role="alert">{{ error }}</p>
+        <div v-if="passcode" class="grid gap-2">
           <Label :for="codeId">{{ $t('common.stepUp.code') }}</Label>
           <Input
             :id="codeId"
@@ -98,12 +101,12 @@ function cancel(): void {
         </div>
         <div class="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button type="button" variant="outline" @click="cancel">{{ $t('common.actions.cancel') }}</Button>
-          <Button type="button" variant="outline" :disabled="!!pending || !stepUp.supportsPasskey" @click="stepUp.submitPasskey">
+          <Button type="button" :variant="passcode ? 'outline' : 'default'" :disabled="!!pending || !stepUp.supportsPasskey" @click="stepUp.submitPasskey">
             <RefreshCw v-if="pending === 'passkey'" class="size-4 animate-spin" aria-hidden="true" />
             <KeyRound v-else class="size-4" aria-hidden="true" />
             {{ $t('common.stepUp.passkey') }}
           </Button>
-          <Button type="submit" :disabled="!!pending || !code.trim()" :data-testid="`${testId}-submit`">
+          <Button v-if="passcode" type="submit" :disabled="!!pending || !code.trim()" :data-testid="`${testId}-submit`">
             <RefreshCw v-if="pending === 'totp'" class="size-4 animate-spin" aria-hidden="true" />
             <component :is="submitIcon ?? Eye" v-else class="size-4" aria-hidden="true" />
             {{ submitLabel }}

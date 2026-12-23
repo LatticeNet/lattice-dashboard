@@ -1,7 +1,8 @@
 import { nextTick, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { api } from "@/lib/api";
-import { isRejectedPasscode } from "@/lib/stepUpRefusal";
+import { formatClock } from "@/lib/format";
+import { stepUpRefusalText } from "@/lib/stepUpRefusal";
 import {
   isPasskeyCancellation,
   isWebAuthnSupported,
@@ -77,7 +78,7 @@ export function useStepUp(copy: StepUpCopy) {
       const result = await api.security.stepUp(trimmed);
       accept(result.grant, result.expires_at);
     } catch (err) {
-      error.value = isRejectedPasscode(err) ? t("common.stepUp.rejected") : err instanceof Error ? err.message : copy.failed;
+      error.value = stepUpRefusalText(err, t, formatClock) ?? (err instanceof Error ? err.message : copy.failed);
       pending.value = "";
       await refocusCode(form);
     } finally {

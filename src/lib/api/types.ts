@@ -5,6 +5,7 @@ import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from "@/lib/webauthn";
+import type { OrderStepUp } from "./orders";
 import type {
   DiskMount,
   HostUserSummary,
@@ -22,6 +23,8 @@ export interface Principal {
   totp_enabled?: boolean;
   mfa_required?: boolean;
   totp_policy_required?: boolean;
+  /** What an order from this session needs (lib/api/orders). Absent from a server that never asks. */
+  order_step_up?: OrderStepUp;
 }
 
 export interface BuildInfo {
@@ -305,6 +308,17 @@ export interface Node {
   status_since?: string;
   /** One sentence naming the evidence behind `status`. */
   status_reason?: string;
+  /**
+   * What the machine says about itself with every report (lib/nodeLevel); all
+   * absent from an older server or agent. It sets this, the console cannot.
+   */
+  agent_level?: string;
+  /** The items it does not report or accept, by the server's names. */
+  agent_withheld?: string[];
+  /** Orders were stopped by hand on the machine itself. */
+  agent_frozen?: boolean;
+  /** Of agent_withheld, what nobody has accepted yet. */
+  agent_withheld_unaccepted?: string[];
   disabled?: boolean;
   agent_source_allowlist?: string[];
   token_last_used_at?: string;
@@ -2234,6 +2248,8 @@ export interface StepUpResponse {
   ok: boolean;
   grant: string;
   expires_at: string;
+  /** Until when the same answer covers orders; absent from a server that never asks before one. */
+  order_expires_at?: string;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4030,6 +4046,8 @@ export interface UserUpdateRequest {
    */
   server_allowlist?: string[];
   password?: string; // omit/blank to keep the existing password
+  /** Also revoke every API token of the account. Sent only to a server that knows it. */
+  revoke_tokens?: boolean;
 }
 
 export interface TokenView {
@@ -4040,12 +4058,33 @@ export interface TokenView {
   server_allowlist: string[];
   created_at: string;
   revoked_at?: string;
+  /** "automation" (cannot approve or run anything), "break_glass" or absent. */
+  tier?: string;
+  expires_at?: string;
+  // The rest is absent from a server that does not bound tokens.
+  /** Works until somebody revokes it. */
+  no_expiry?: boolean;
+  /** Addresses and prefixes the token is accepted from; empty for any. */
+  allowed_networks?: string[];
+  last_used_at?: string;
+  last_used_address?: string;
 }
 
 export interface TokenCreateRequest {
   name: string;
   scopes: string[];
   server_allowlist?: string[];
+  tier?: "automation";
+  /** 1 to 2160; needed above the automation tier. Sent only to a server that asks for it. */
+  ttl_hours?: number;
+  allowed_networks?: string[];
+}
+
+/** What an account change says about the account's API tokens; absent from an older server. */
+export interface AccountTokens {
+  /** Those that still work. */
+  tokens?: TokenView[];
+  tokens_revoked?: number;
 }
 
 export interface TokenCreateResponse {

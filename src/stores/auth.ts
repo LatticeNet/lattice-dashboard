@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
-import { api, ApiError, setCsrfToken, type Principal } from "@/lib/api";
+import { api, ApiError, dropOrderGrant, setCsrfToken, type Principal } from "@/lib/api";
 import { allowsRuntimeScope, allowsScopeGrant } from "@/lib/scopes";
 import { startAuthentication } from "@/lib/webauthn";
 import { setRecentErrorsOwner } from "@/lib/toast";
@@ -23,6 +23,8 @@ export const useAuthStore = defineStore("auth", () => {
   const serverAllowlist = computed(() => principal.value?.server_allowlist ?? []);
 
   function applyPrincipal(p: Principal | undefined) {
+    // A second factor check covers the orders of the session that made it.
+    if (p?.actor_id !== principal.value?.actor_id) dropOrderGrant();
     principal.value = p;
     setCsrfToken(p?.csrf_token);
     // Sign-out, expiry and a different operator signing in all start the

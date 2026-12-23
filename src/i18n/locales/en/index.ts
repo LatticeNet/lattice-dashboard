@@ -8,6 +8,7 @@ import operations from "./operations";
 import networking from "./networking";
 import platform from "./platform";
 import settings from "./settings";
+import orders from "./orders";
 
 export default {
   ...frame,
@@ -16,4 +17,5 @@ export default {
   ...networking,
   ...platform,
   ...settings,
+  ...orders,
 };

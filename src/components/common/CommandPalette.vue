@@ -23,10 +23,10 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import type { NavItem } from "@/router/nav";
-import { api, isActionablePendingApproval, unwrap, type ApprovalView, type Node } from "@/lib/api";
+import { api, isActionablePendingApproval, isOrderNotSent, unwrap, type ApprovalView, type Node } from "@/lib/api";
 import { sha256Hex } from "@/lib/crypto";
 import { approvalRawLabel, approvalTitleMessage } from "@/lib/approvalKind";
-import { partitionBatchResults, runWithConcurrency } from "@/views/operations/approvalsModel";
+import { notSentReason, partitionBatchResults, runWithConcurrency } from "@/views/operations/approvalsModel";
 import { approvalDigest } from "@/views/operations/approvalsListModel";
 import { useConsoleNavigation } from "@/layout/useConsoleNavigation";
 import { shortcutsHelpOpen } from "@/layout/useKeyboardShortcuts";
@@ -663,7 +663,8 @@ async function runApproveSystemEvents(): Promise<void> {
         true,
         await approvalDigest(item, { hashPlan: (row) => sha256Hex(row.plan || ""), fetchFull: api.approvals.get }),
       );
-    });
+    }, undefined, isOrderNotSent);
+    const notSent = notSentReason(results);
     const { succeeded, failed } = partitionBatchResults(targets, results);
     approvalsCache.invalidate();
     // After a partial failure the action stays offered with exactly the
@@ -671,6 +672,8 @@ async function runApproveSystemEvents(): Promise<void> {
     pendingSystemApprovals.value = failed.map((entry) => entry.item);
     if (failed.length === 0) {
       toast.success(t("shell.command.approveSystemEventsDone", { count: succeeded.length }));
+    } else if (notSent && !succeeded.length) {
+      toast.info(notSent);
     } else {
       // Shell-scoped copy: the operations event-card text refers to "the
       // card", which does not exist in palette context. Here the honest

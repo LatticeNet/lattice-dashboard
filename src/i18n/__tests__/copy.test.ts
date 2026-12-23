@@ -10,15 +10,17 @@ import enNetworking from "../locales/en/networking.ts";
 import enOperations from "../locales/en/operations.ts";
 import enPlatform from "../locales/en/platform.ts";
 import enSettings from "../locales/en/settings.ts";
+import enOrders from "../locales/en/orders.ts";
 import zhFrame from "../locales/zh-CN/frame.ts";
 import zhFleet from "../locales/zh-CN/fleet.ts";
 import zhNetworking from "../locales/zh-CN/networking.ts";
 import zhOperations from "../locales/zh-CN/operations.ts";
 import zhPlatform from "../locales/zh-CN/platform.ts";
 import zhSettings from "../locales/zh-CN/settings.ts";
+import zhOrders from "../locales/zh-CN/orders.ts";
 
-const en = [enFrame, enFleet, enNetworking, enOperations, enPlatform, enSettings];
-const zhCN = [zhFrame, zhFleet, zhNetworking, zhOperations, zhPlatform, zhSettings];
+const en = [enFrame, enFleet, enNetworking, enOperations, enPlatform, enSettings, enOrders];
+const zhCN = [zhFrame, zhFleet, zhNetworking, zhOperations, zhPlatform, zhSettings, zhOrders];
 
 /**
  * House style, enforced where it is cheapest to enforce: on the copy itself.

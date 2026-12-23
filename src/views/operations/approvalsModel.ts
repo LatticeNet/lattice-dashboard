@@ -20,6 +20,7 @@
  * `runWithConcurrency`, which only orchestrates the caller's worker.
  */
 
+import { isOrderNotSent } from "@/lib/api/orders";
 import { approvalActionPrefix, approvalKind } from "@/lib/approvalKind";
 
 export { approvalActionPrefix };
@@ -280,18 +281,30 @@ export function partitionBatchResults<T>(
   return { succeeded, failed };
 }
 
+/** The sentence of a batch the operator stopped at the second factor dialog, or "". */
+export function notSentReason(results: readonly PromiseSettledResult<unknown>[]): string {
+  for (const result of results) if (result.status === "rejected" && isOrderNotSent(result.reason)) return result.reason.message;
+  return "";
+}
+
 /**
  * Run `worker` over `items` with at most `limit` in flight, preserving input
  * order in the settled-results array. Individual rejections are captured, not
  * thrown. A batch disposition must always run to completion so the operator
  * sees the full success/failure split instead of a halt at the first error.
+ *
+ * `stopOn` names the one kind of failure that ends the batch: the operator
+ * closed the second factor dialog, and must not be asked again by every item
+ * that is left. Those get the same reason without being sent.
  */
 export async function runWithConcurrency<T>(
   items: readonly T[],
   limit: number,
   worker: (item: T, index: number) => Promise<unknown>,
   onProgress?: (done: number, total: number) => void,
+  stopOn?: (reason: unknown) => boolean,
 ): Promise<PromiseSettledResult<unknown>[]> {
+  let stopped: { reason: unknown } | undefined;
   const results: PromiseSettledResult<unknown>[] = new Array(items.length);
   let cursor = 0;
   let done = 0;
@@ -304,8 +317,10 @@ export async function runWithConcurrency<T>(
       if (index >= items.length) return;
       const item = items[index] as T;
       try {
+        if (stopped) throw stopped.reason;
         results[index] = { status: "fulfilled", value: await worker(item, index) };
       } catch (reason) {
+        if (stopOn?.(reason)) stopped ??= { reason };
         results[index] = { status: "rejected", reason };
       }
       done += 1;

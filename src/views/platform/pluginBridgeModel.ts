@@ -349,7 +349,7 @@ function apiErrorDetail(error: unknown): { apiCode?: string; httpStatus?: number
 
 class StepUpCancelled extends Error {
   constructor() {
-    super("Step-up was cancelled in the console, so nothing was revealed.");
+    super("The second factor check was cancelled in the console, so nothing was sent.");
     this.name = "StepUpCancelled";
   }
 }

@@ -276,7 +276,7 @@ export default {
         skipLocalTotpConsequence:
           "When on, anyone using a browser that is signed in to an operator's account at this provider can open the console without the authenticator code.",
         skipLocalTotpHint:
-          "Each account enters its code at its first sign-in through this provider after this is turned on, and again after a password change, two-factor reset or session revoke. Signing in with a recovery code instead does not count, so the next sign-in asks again. Password sign-in and step-up for sensitive actions always ask for the code.",
+          "Each account enters its code at its first sign-in through this provider after this is turned on, and again after a password change, two-factor reset or session revoke. Signing in with a recovery code instead does not count, so the next sign-in asks again. Password sign-in and the check before sensitive actions always ask for the code.",
         disableLastWarning:
           "This is the only enabled provider. Turning it off removes SSO from the login screen for everyone.",
       },

@@ -1,0 +1,168 @@
+/**
+ * The whole console, shell included, for what stands in front of an order:
+ * the second factor, the switch that stops orders, tokens that end, and
+ * machines that report less. Served by the shared config:
+ *
+ *   LATTICE_HARNESS=guard LATTICE_HARNESS_PORT=5477 pnpm exec vite --config vite.harness.config.ts
+ *   open http://127.0.0.1:5477/settings/security
+ *
+ * Pages read dev/frameFakeApi.ts, and the services and generic machine names
+ * of dev/servicesFakeApi.ts. Everything about orders goes through the real
+ * `api` and the real client to dev/guardServer.ts behind window.fetch, so the
+ * second request, Retry-After and the refusal of unknown fields are the real
+ * code paths. Switches, in the query string, read once per load:
+ *
+ *   ?server=old             a server from before all of this: the console is as it was
+ *   ?factor=code|passkey|none   what the account has; none is never asked
+ *   ?ask=open               sends an order once the page is up: the dialog
+ *   ?ask=wrong              the same, with a wrong code
+ *   ?ask=limit              the same, with one wrong code too many (429)
+ *   ?ask=cancel             the same, closed again: nothing was sent
+ *                           by hand: 000000 is wrong, 999999 is one too many, any other code works once
+ *   ?stop=fleet|node|file|start   orders are stopped: by a person, for edge-01, by the file, by a start option
+ *   ?save=fail              the switch goes on but could not be saved
+ *   ?level=frozen|observe|private|less|all   edge-01's own level; all sets it on edge-01 to edge-04
+ *   ?accept=conflict        edge-01 withholds more by the time it is accepted
+ *   ?theme=light|dark  ?lang=en|zh-CN
+ */
+import { toast } from "@/lib/toast";
+import { api as real } from "@/lib/api/index";
+import type { Node, Principal, ServiceReport, TerminalSession } from "@/lib/api/index";
+
+import { api as frame } from "./frameFakeApi";
+import { api as services } from "./servicesFakeApi";
+import { FLAGS, ME, OLD_SERVER, ORDER_STEP_UP, TOTP_ENABLED, answer, fleetStopped, withLevel, withholds, type Workers } from "./guardServer";
+
+export * from "@/lib/api/index";
+
+type Namespace = Record<string, unknown>;
+type Call = (...args: unknown[]) => Promise<unknown>;
+const base = frame as unknown as Record<string, Record<string, Call>>;
+
+const onSshGuard = () => location.pathname.startsWith("/network/ssh-guard");
+
+async function listNodes(): Promise<{ nodes: Node[] }> {
+  const got = (onSshGuard() ? await base.nodes!.list!() : await services.nodes.list()) as { nodes: Node[] } | Node[];
+  return { nodes: (Array.isArray(got) ? got : got.nodes).map(withLevel) };
+}
+
+const workers: Workers = {
+  node: async (id) => (await listNodes()).nodes.find((node) => node.id === id),
+  work: {
+    "/api/tasks": (body) => base.tasks!.create!(body),
+    "/api/tasks/rerun": (body) => base.tasks!.rerun!(body.id),
+    "/api/tasks/rerun-node": (body) => base.tasks!.rerunNode!(body.id, body.node_id),
+    "/api/network/approvals/approve": (body) => base.approvals!.approve!(body.approval_id, body.queue_apply, body.plan_sha256),
+    "/api/nodes/enroll-token": (body) => base.nodes!.enrollToken!(body),
+    "/api/nodes/rotate-token": (body) => base.nodes!.rotateToken!(body.node_id),
+    "/api/nodes/ip-config": (body) => base.nodes!.ipConfig!(body),
+    "/api/terminal/sessions": (body): Partial<TerminalSession> => ({ id: "term_harness", node_id: String(body.node_id), status: "pending", created_at: new Date().toISOString() }) as Partial<TerminalSession>,
+  },
+};
+
+const through = window.fetch.bind(window);
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+  if (url.pathname.startsWith("/api/")) {
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    const got = await answer(init?.method ?? "GET", url.pathname, body, workers);
+    if (got) {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      return new Response(JSON.stringify(got.body), { status: got.status, headers: { "Content-Type": "application/json", ...got.headers } });
+    }
+  }
+  return through(input, init);
+};
+
+const overlay: Record<string, Namespace> = {
+  auth: {
+    me: async (): Promise<Principal> => ({
+      ...((await base.auth!.me!()) as Principal),
+      actor_id: ME,
+      username: "operator",
+      scopes: ["*"],
+      server_allowlist: [],
+      totp_enabled: TOTP_ENABLED,
+      ...(OLD_SERVER ? {} : { order_step_up: ORDER_STEP_UP }),
+    }),
+    changePassword: real.auth.changePassword,
+    totpDisable: real.auth.totpDisable,
+    logout: () => Promise.resolve(),
+  },
+  security: { ...real.security, webauthn: { ...real.security.webauthn, list: () => Promise.resolve({ credentials: [] }) } },
+  tasks: { create: real.tasks.create, rerun: real.tasks.rerun, rerunNode: real.tasks.rerunNode },
+  terminal: { create: real.terminal.create },
+  approvals: { approve: real.approvals.approve },
+  tokens: real.tokens,
+  users: real.users,
+  nodes: {
+    list: listNodes,
+    enrollToken: real.nodes.enrollToken,
+    rotateToken: real.nodes.rotateToken,
+    ipConfig: real.nodes.ipConfig,
+    acceptLevel: real.nodes.acceptLevel,
+  },
+  groups: { list: services.groups.list },
+  cloud: services.cloud,
+  sovereign: services.sovereign,
+  services: {
+    ...services.services,
+    list: async (query?: { node_id?: string; system?: 1 }): Promise<ServiceReport> => {
+      const report = await services.services.list(query);
+      const kept = report.coverage.filter((entry) => !withholds(entry.node_id, "services"));
+      const withheld = [...new Map(report.coverage.filter((entry) => withholds(entry.node_id, "services")).map((entry) => [entry.node_id, entry])).values()];
+      return {
+        ...report,
+        services: report.services.filter((service) => !withholds(service.node_id, "services")),
+        coverage: [...kept, ...withheld.map((entry) => ({ node_id: entry.node_id, node_name: entry.node_name, source: "service-collector", status: "withheld" as const }))] as ServiceReport["coverage"],
+      };
+    },
+  },
+};
+
+const version: Call = async () => ({
+  server_version: "alpha-0.2.2a130",
+  server_commit: "0123456789abcdef0123456789abcdef01234567",
+  server_date: new Date().toISOString(),
+  ...(fleetStopped() ? { task_execution_disabled: true } : {}),
+});
+
+export const api = new Proxy({} as typeof real, {
+  get(_target, namespace: string) {
+    if (namespace === "version") return version;
+    const over = overlay[namespace];
+    const under = base[namespace]!;
+    if (!over || (onSshGuard() && namespace === "approvals")) return under;
+    return new Proxy(over, { get: (inner, method: string) => (method in inner ? inner[method] : under[method]) });
+  },
+});
+
+/* ?ask= sends an order when the page is up and drives the dialog, so each of its states has an address. */
+const ASK = FLAGS.get("ask");
+const find = async <T extends Element>(selector: string): Promise<T> => {
+  for (let tries = 0; tries < 100; tries += 1) {
+    const found = document.querySelector<T>(selector);
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`harness: ${selector} did not appear`);
+};
+
+async function drive(): Promise<void> {
+  await find("#main-content h1, #main-content h2");
+  void real.nodes
+    .rotateToken("node_001")
+    .then(() => toast.success("Harness: the order was sent."))
+    .catch((error: Error) => toast.error(error.message));
+  const code = await find<HTMLInputElement>('[data-testid="order-check-code"]');
+  if (ASK === "cancel") {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    code.closest("form")?.querySelector<HTMLButtonElement>('button[type="button"]')?.click();
+  } else if (ASK === "wrong" || ASK === "limit") {
+    code.value = ASK === "wrong" ? "000000" : "999999";
+    code.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    (await find<HTMLButtonElement>('[data-testid="order-check-submit"]')).click();
+  }
+}
+if (ASK) void drive();

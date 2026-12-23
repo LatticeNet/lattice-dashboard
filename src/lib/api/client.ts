@@ -35,8 +35,10 @@ export class ApiError extends Error {
    * body exercises the same path as the server.
    */
   readonly field?: string;
+  /** Seconds the server asks the caller to wait (Retry-After), when it said so. */
+  readonly retryAfter?: number;
 
-  constructor(status: number, code: string, message: string, requestId?: string, body?: unknown) {
+  constructor(status: number, code: string, message: string, requestId?: string, body?: unknown, retryAfter?: number) {
     super(messageWithRequestId(message, requestId));
     this.name = "ApiError";
     this.status = status;
@@ -46,6 +48,7 @@ export class ApiError extends Error {
     this.body = body;
     const field = (body as ApiErrorBody | undefined)?.error?.field;
     this.field = typeof field === "string" && field.trim() ? field.trim() : undefined;
+    this.retryAfter = retryAfter;
   }
 
   /** True when a save named a version someone else already replaced. */
@@ -71,6 +74,12 @@ function messageWithRequestId(message: string, requestId?: string): string {
   if (!trimmed) return `request_id: ${req}`;
   if (trimmed.includes(req)) return trimmed;
   return `${trimmed} (request_id: ${req})`;
+}
+
+/** Retry-After in seconds. The server sends whole seconds; a date or anything else counts as not said. */
+function retryAfterSeconds(header: string | null): number | undefined {
+  const seconds = header && /^\s*\d+\s*$/.test(header) ? Number(header) : 0;
+  return seconds > 0 ? seconds : undefined;
 }
 
 let csrfToken = "";
@@ -274,7 +283,7 @@ async function performRequest<T>(
       errBody?.error?.message ||
       (typeof data === "string" && data ? data : res.statusText || "Request failed");
     if (res.status === 401) reportUnauthorized(path);
-    throw new ApiError(res.status, code, message, requestId || errBody?.error?.request_id, data);
+    throw new ApiError(res.status, code, message, requestId || errBody?.error?.request_id, data, retryAfterSeconds(res.headers.get("Retry-After")));
   }
 
   return data as T;
@@ -365,5 +374,5 @@ export const http = {
   // as the others, so it inherits the CSRF header that every unsafe method
   // requires. Which is the reason this belongs here rather than as a one-off
   // fetch at the call site.
-  del: <T>(path: string, opts?: RequestOptions) => request<T>("DELETE", path, undefined, opts),
+  del: <T>(path: string, opts?: RequestOptions, body?: unknown) => request<T>("DELETE", path, body, opts),
 };
