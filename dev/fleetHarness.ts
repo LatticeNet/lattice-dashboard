@@ -9,6 +9,12 @@
  *   open http://127.0.0.1:5471/dev/fleet-node.html?id=node_020  (DMIT-4, offline 6d, a stalled task)
  *   open http://127.0.0.1:5471/dev/fleet-machines.html          (Machines)
  *   open http://127.0.0.1:5471/dev/fleet-map.html               (Map; ?geo=six&latency=one&layer=latency for a spread and the probe arcs)
+ *        ?map=full        44 machines, 200 links, services with failures, three without a place (dev/mapFixture.ts)
+ *        ?map=unplaced    no machine has a place
+ *        ?map=pacific     a fleet around the Pacific
+ *        &services=old    a server without GET /api/services; &services=many|never|healthy
+ *        &layer=latency &mode=3d &cables=on|off &lang=en|zh-CN &theme=light|dark
+ *        &bench=1         times a drag and a zoom and prints it over the map (dev/mapBench.ts)
  *   open http://127.0.0.1:5471/dev/fleet-monitoring.html        (Monitoring, 0 monitors; ?monitors=some)
  *   open http://127.0.0.1:5471/dev/fleet-groups.html            (Groups)
  *   open http://127.0.0.1:5471/dev/fleet-capabilities.html      (Capability Gates with trust posture)
@@ -16,7 +22,9 @@
  * Every page takes `?fleet=prod|dense|empty`, `?fail=<reads>` and
  * `?theme=light|dark` (see fleetFakeApi.ts). Same shell as the other
  * harnesses: the view sits in the app's content measure without the sidebar
- * and the main is the only scroller. Routes the pages link to but this
+ * and the main is the only scroller; a view that claims the viewport pane (the
+ * map) fills it, as in AppLayout. The map inside the real shell:
+ * vite.harness.frame.config.ts, /map?map=full. Routes the pages link to but this
  * harness does not render resolve to placeholders, so a link never throws.
  */
 // First: `?m3=golden` moves the clock to when the golden responses were taken, before any fixture reads it.
@@ -39,6 +47,7 @@ import MonitoringView from "@/views/fleet/MonitoringView.vue";
 import GroupsView from "@/views/fleet/GroupsView.vue";
 import CapabilitiesView from "@/views/settings/CapabilitiesView.vue";
 import AppHeader from "@/layout/components/AppHeader.vue";
+import { viewportPaneClaimed } from "@/layout/viewportPane";
 
 import "@/style/app.css";
 
@@ -49,8 +58,8 @@ const Shell = defineComponent({
   render: () =>
     h(TooltipProvider, { delayDuration: 200 }, () => [
       withHeader ? h(AppHeader, { mobileOpen: false }) : null,
-      h("main", { class: "h-full overflow-y-auto" }, [
-        h("div", { class: "mx-auto w-full max-w-(--content-max)" }, [h(RouterView)]),
+      h("main", { class: viewportPaneClaimed.value ? "relative h-full overflow-hidden" : "h-full overflow-y-auto" }, [
+        h("div", { class: viewportPaneClaimed.value ? "contents" : "mx-auto w-full max-w-(--content-max)" }, [h(RouterView)]),
       ]),
       h(Toaster),
     ]),
@@ -107,6 +116,7 @@ async function main() {
   app.use(router);
   await router.isReady();
   app.mount("#app");
+  if (new URLSearchParams(window.location.search).get("bench") === "1") await (await import("./mapBench")).runMapBench();
 }
 
 void main();
