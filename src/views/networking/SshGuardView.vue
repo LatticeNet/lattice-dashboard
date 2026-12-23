@@ -21,7 +21,7 @@ import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "@/lib/toast";
-import { AlertTriangle, ChevronDown, ChevronRight, KeyRound, Lock, RefreshCw, RotateCw, Timer, X } from "lucide-vue-next";
+import { AlertTriangle, Archive, ChevronDown, ChevronRight, Eye, KeyRound, Lock, RefreshCw, RotateCw, Timer, X } from "lucide-vue-next";
 
 import {
   api,
@@ -54,6 +54,8 @@ import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue"
 import { useProof } from "@/composables/useProof";
 import DataState from "@/components/common/DataState.vue";
 import CopyButton from "@/components/common/CopyButton.vue";
+import RowMenu, { type RowMenuItem } from "@/components/common/RowMenu.vue";
+import SshGuardRetireDialog from "@/components/networking/SshGuardRetireDialog.vue";
 import ShellText from "@/components/common/ShellText.vue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -111,6 +113,7 @@ import {
   armHistory,
   batchRefusal,
   boardStage,
+  canRetireGate,
   controlPlaneNodeIds,
   coverageBucket,
   coverageCounts,
@@ -136,6 +139,8 @@ import {
   revertingNodes,
   sshPosture,
   summarizeBatch,
+  timerRunning,
+  withRetirements,
   type BatchMember,
   type BatchOutcome,
   type BoardStage,
@@ -607,7 +612,9 @@ onBeforeUnmount(() => clearInterval(clock));
 /* The fleet as the approvals describe it, unordered. The table order needs
    each row's posture, which is folded from this same list below, so the two
    are kept apart rather than ordered in one step. */
-const fleet = computed<NodeGuardState[]>(() => buildFleetStates(approvals.value, nodesQuery.data.value ?? []));
+const fleet = computed<NodeGuardState[]>(() =>
+  withRetirements(buildFleetStates(approvals.value, nodesQuery.data.value ?? []), statusById.value),
+);
 
 /* The table order: the finding first (password open, partial, not reported),
    then the calm secured rows, each group in rollout order. */
@@ -741,7 +748,7 @@ const rowFacts = computed(
           scope,
           evidence: evidence.value.get(state.nodeId),
           knock: knockRowKnowledge(state, knockRows.value.get(state.nodeId)).knowledge,
-          reverting: state.revertArmed && stage !== "reverted",
+          reverting: timerRunning(state, now.value),
           armable: isArmable(state),
         };
         return [state.nodeId, facts] as const;
@@ -880,6 +887,33 @@ const POSTURE_VARIANT: Record<PostureTone, "outline" | "warning" | "secondary"> 
   muted: "secondary",
 };
 
+/* A gate that was replaced on purpose is retired, so its absence stops raising an alert. Nothing is sent to the node either way. */
+const retireTarget = ref<{ id: string; name: string } | null>(null);
+const unretiring = ref("");
+
+async function watchGateAgain(nodeId: string): Promise<void> {
+  if (unretiring.value) return;
+  unretiring.value = nodeId;
+  try {
+    await api.sshGuard.unretire(nodeId);
+    toast.success(t("networking.sshGuard.retire.watching", { name: nameOf(nodeId) }));
+  } catch (err) {
+    toast.error(`${nameOf(nodeId)}: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    unretiring.value = "";
+    void statusQuery.refresh();
+  }
+}
+
+function rowMenu(state: NodeGuardState): RowMenuItem[] {
+  if (!canAdmin.value) return [];
+  if (stageOf(state) === "retired") {
+    return [{ key: "watch", label: t("networking.sshGuard.retire.watchAgain"), icon: Eye, disabled: unretiring.value !== "", run: () => void watchGateAgain(state.nodeId) }];
+  }
+  if (!canRetireGate(statusById.value.get(state.nodeId))) return [];
+  return [{ key: "retire", label: t("networking.sshGuard.retire.action"), icon: Archive, run: () => (retireTarget.value = { id: state.nodeId, name: state.name || state.nodeId }) }];
+}
+
 /** The history line under the badge, in words; the reason toggle prints a failure's text itself. */
 function historyOf(state: NodeGuardState) {
   return armHistory(state, now.value);
@@ -941,10 +975,11 @@ function clearSelection() {
 /**
  * A node an arm plan can be written for: nothing live on it, and in scope. A
  * node whose window closed has nothing live either; its hardening is gone.
+ * Arming a node whose gate was retired is how it gets a gate again.
  */
 function isArmable(state: NodeGuardState): boolean {
   const stage = stageOf(state);
-  return (stage === "idle" || stage === "armFailed" || stage === "reverted") && scopeOf(state.nodeId) === "enrolled";
+  return (stage === "idle" || stage === "retired" || stage === "armFailed" || stage === "reverted") && scopeOf(state.nodeId) === "enrolled";
 }
 const armableSelected = computed(() => selectedVisible.value.filter(isArmable));
 
@@ -1653,8 +1688,21 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                      move stays on the row; a reverted, refused, retired or
                      failed arm is stated as a fact with its moment, never as
                      a colour. -->
+                <template v-if="historyOf(state).kind === 'retired'">
+                  <p class="mt-1 text-[11px] text-muted-foreground" :title="$t('networking.sshGuard.stage.retired')" data-history="retired">
+                    {{ $t('networking.sshGuard.table.gateRetired', { who: state.retired!.by, time: formatDateTime(state.retired!.at) }) }}
+                  </p>
+                  <button
+                    type="button"
+                    class="reason-toggle block max-w-[18rem] text-left text-[11px] text-foreground"
+                    :class="expandedReasons.has(`row:${state.nodeId}`) ? 'whitespace-pre-wrap break-words' : 'truncate max-sm:max-w-24'"
+                    :aria-expanded="expandedReasons.has(`row:${state.nodeId}`)"
+                    :title="expandedReasons.has(`row:${state.nodeId}`) ? $t('networking.sshGuard.table.reasonCollapse') : $t('networking.sshGuard.table.reasonExpand')"
+                    @click="toggleReason(`row:${state.nodeId}`)"
+                  >{{ state.retired!.note }}</button>
+                </template>
                 <p
-                  v-if="historyOf(state).kind === 'done'"
+                  v-else-if="historyOf(state).kind === 'done'"
                   class="mt-1 text-[11px] text-muted-foreground max-sm:truncate"
                   :title="$t('networking.sshGuard.stage.confirmed')"
                   data-history="done"
@@ -1834,7 +1882,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                        nothing left to cancel. A control that vanished would
                        leave the operator wondering where it went. -->
                   <span
-                    v-if="state.stage === 'awaitingConfirm'"
+                    v-if="state.stage === 'awaitingConfirm' && stageOf(state) !== 'retired'"
                     :title="stageOf(state) === 'reverted'
                       ? $t('networking.sshGuard.table.confirmReverted', { time: formatDateTime(revertDeadline(state)!.at) })
                       : undefined"
@@ -1917,6 +1965,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                     <RotateCw class="size-4" aria-hidden="true" />
                     <span class="sr-only">{{ $t('networking.sshGuard.rotate.titleFor', { name: state.name || state.nodeId }) }}</span>
                   </Button>
+                  <RowMenu :name="state.name || state.nodeId" :items="rowMenu(state)" />
                 </span>
               </td>
             </tr>
@@ -1924,6 +1973,8 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
         </table>
       </div>
     </DataState>
+
+    <SshGuardRetireDialog :node="retireTarget" @close="retireTarget = null" @retired="statusQuery.refresh()" />
 
     <!-- The plan sheet. Full screen at phone width; a wide dialog otherwise. -->
     <Dialog v-model:open="sheetOpen">
@@ -2085,6 +2136,7 @@ const advancedId = (name: string) => `sshguard-adv-${name}`;
                     : commitment.unattested.length >= members.length
                       ? $t('networking.sshGuard.sheet.hardeningAll', { count: members.length, window: formatDuration(commitment.windowSec) }, members.length)
                       : $t('networking.sshGuard.sheet.hardening', { count: commitment.unattested.length, total: members.length, window: formatDuration(commitment.windowSec) }, commitment.unattested.length) }}
+                <template v-if="form.enableKnock">{{ ' ' }}{{ $t('networking.sshGuard.sheet.knockCloudFirewall') }}</template>
               </p>
               <p v-if="commitment.kind !== 'durable'" class="mt-1 font-mono text-xs tabular text-warning-text" data-testid="confirm-deadline">
                 {{ $t('networking.sshGuard.sheet.confirmDeadline', { window: formatDuration(commitment.windowSec) }) }}

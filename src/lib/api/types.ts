@@ -983,7 +983,16 @@ export type SSHGuardStatusStage =
   | "reverted"
   /** The window closed unconfirmed, yet the node still reports the gate. */
   | "in_force"
+  /** An operator gave the gate up on purpose, and no later arm replaced it. */
+  | "retired"
   | string;
+
+/** Who gave a node's gate up, when and why. */
+export interface SSHGuardRetirement {
+  note: string;
+  by: string;
+  at: string;
+}
 
 export interface SSHGuardNodeStatus {
   node_id: string;
@@ -1004,6 +1013,8 @@ export interface SSHGuardNodeStatus {
   actionable_approval_id?: string;
   last_arm?: SSHGuardApprovalRef;
   last_confirm?: SSHGuardApprovalRef;
+  /** Set while the retirement of the node's gate holds. */
+  retired?: SSHGuardRetirement;
   knock: Pick<SSHGuardKnockStateResponse, "knowledge" | "revealable" | "requires_step_up" | "interactive_only" | "note" | "approval_id" | "confirmed">;
 }
 

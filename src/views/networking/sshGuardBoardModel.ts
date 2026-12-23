@@ -46,15 +46,65 @@ import {
 export type ScopeState = "enrolled" | "excluded" | "undecided";
 
 /**
- * The stage the board shows, which is the approval stage plus one thing the
- * approvals cannot say: an applied arm whose confirmation window has closed.
- * The server still records "applied, no confirm", but the box reverted on its
+ * The stage the board shows, which is the approval stage plus two things the
+ * approvals cannot say. An applied arm whose confirmation window has closed:
+ * the server still records "applied, no confirm", but the box reverted on its
  * own when its timer fired, so the row reads "reverted" rather than counting
- * down past zero. Recomputed from the clock on every render.
+ * down past zero. And a gate an operator gave up on purpose, which reads
+ * "retired". Recomputed from the clock on every render.
  */
-export type BoardStage = GuardStage | "reverted";
+export type BoardStage = GuardStage | "reverted" | "retired";
+
+/** A revert timer is running on the node now. */
+export function timerRunning(state: NodeGuardState, now: number): boolean {
+  return state.revertArmed && !revertWindowPassed(state, now);
+}
+
+/** The fleet with the retirements the status rows carry. */
+export function withRetirements(states: readonly NodeGuardState[], status: ReadonlyMap<string, Pick<SSHGuardNodeStatus, "retired">>): NodeGuardState[] {
+  return states.map((state) => {
+    const retired = status.get(state.nodeId)?.retired;
+    return retired ? { ...state, retired } : state;
+  });
+}
+
+/**
+ * Whether the row reads "retired", by the server's rule
+ * (sshGuardNodeStatusFor): an arm filed after the retirement is the news,
+ * unless it failed. The approvals are read more often than the status rows, so
+ * a new arm shows before the server's row says that the retirement is over. A
+ * running timer always shows: it is about to change the node.
+ */
+export function gateRetired(state: NodeGuardState, now: number): boolean {
+  if (!state.retired || timerRunning(state, now)) return false;
+  const laterArm = Date.parse(state.arm?.created_at ?? "") > Date.parse(state.retired.at);
+  return !laterArm || state.stage === "armFailed";
+}
+
+/**
+ * Whether there is a confirmed gate to retire: the arm that installed a
+ * firewall was confirmed, also when its record or its confirm's was closed as
+ * superseded later. Hardening alone installs no gate. A server without status
+ * rows says nothing, and then nothing is offered.
+ */
+export function canRetireGate(status: Pick<SSHGuardNodeStatus, "stage" | "knock" | "last_arm"> | undefined): boolean {
+  if (!status || status.stage === "retired") return false;
+  const { knowledge, confirmed } = status.knock;
+  if (knowledge === "installed_superseded" || (knowledge === "installed" && confirmed === true)) return true;
+  return status.stage === "confirmed" && status.last_arm?.gates_firewall === true;
+}
+
+/** The server counts the note in bytes. */
+export const RETIRE_NOTE_MAX_BYTES = 500;
+
+export function retireNoteError(note: string): "required" | "long" | undefined {
+  const trimmed = note.trim();
+  if (!trimmed) return "required";
+  return new TextEncoder().encode(trimmed).length > RETIRE_NOTE_MAX_BYTES ? "long" : undefined;
+}
 
 export function boardStage(state: NodeGuardState, now: number): BoardStage {
+  if (gateRetired(state, now)) return "retired";
   return revertWindowPassed(state, now) ? "reverted" : state.stage;
 }
 
@@ -83,14 +133,15 @@ export function isCoverageFilter(value: unknown): value is CoverageFilter {
  *
  * A reverted node counts as a failed arm: the arm was applied and did not
  * survive, which is what "failed" means on this board, and the operator's
- * next move (read why, arm again) is the same.
+ * next move (read why, arm again) is the same. A retired gate counts as not
+ * armed: SSH Guard holds nothing on that node and an arm can be written for it.
  */
 export function coverageBucket(stage: BoardStage, scope: ScopeState): Exclude<CoverageFilter, "all"> {
   if (stage === "confirmed") return "confirmed";
-  const nothingLive = stage === "idle" || stage === "armFailed" || stage === "reverted";
+  const nothingLive = stage === "idle" || stage === "retired" || stage === "armFailed" || stage === "reverted";
   if (scope === "excluded" && nothingLive) return "excluded";
   if (stage === "armFailed" || stage === "reverted") return "failed";
-  if (stage === "idle") return "open";
+  if (stage === "idle" || stage === "retired") return "open";
   if (stage === "armPending" || stage === "armApproved") return "armPending";
   return "reverting";
 }
@@ -117,7 +168,7 @@ export function filterByCoverage(
 
 /** Nodes whose revert timer is still running: the urgent card's list. */
 export function revertingNodes(states: readonly NodeGuardState[], now: number): NodeGuardState[] {
-  return states.filter((s) => s.revertArmed && !revertWindowPassed(s, now));
+  return states.filter((s) => timerRunning(s, now));
 }
 
 /**
@@ -136,7 +187,8 @@ export function orderForBoard(
 ): NodeGuardState[] {
   const stageRank = (s: NodeGuardState) => {
     const stage = boardStage(s, now);
-    return stage === "reverted" ? STAGE_ORDER.armFailed : STAGE_ORDER[stage];
+    if (stage === "reverted") return STAGE_ORDER.armFailed;
+    return stage === "retired" ? STAGE_ORDER.idle : STAGE_ORDER[stage];
   };
   const postureRank = (s: NodeGuardState) => (postureOf ? POSTURE_ORDER[postureOf(s.nodeId)] : 0);
   return [...states].sort(
@@ -162,7 +214,7 @@ export function proofCounts(states: readonly NodeGuardState[], now: number): Pro
     const stage = boardStage(s, now);
     if (stage === "confirmed") confirmed += 1;
     if (stage === "armFailed" || stage === "reverted") failedArms += 1;
-    if (s.revertArmed && stage !== "reverted") reverting += 1;
+    if (timerRunning(s, now)) reverting += 1;
   }
   return { total: states.length, confirmed, failedArms, reverting };
 }
@@ -596,6 +648,8 @@ export type ArmHistory =
   | { kind: "done" }
   /** A durable hardening-only arm applied: permanent, nothing to confirm. */
   | { kind: "hardened" }
+  /** The gate was given up on purpose; Lattice no longer reports it missing. */
+  | { kind: "retired"; note: string; by: string; at: string }
   | { kind: "live"; stage: Exclude<GuardStage, "idle" | "confirmed" | "armFailed"> }
   /** The window closed with no confirm; the box undid the arm at `at`. */
   | { kind: "reverted"; at: number }
@@ -610,6 +664,7 @@ export type ArmHistory =
 
 export function armHistory(state: NodeGuardState, now: number): ArmHistory {
   const stage = boardStage(state, now);
+  if (stage === "retired") return { kind: "retired", ...state.retired! };
   if (stage === "idle") return { kind: "none" };
   if (stage === "confirmed") return state.durable ? { kind: "hardened" } : { kind: "done" };
   if (stage === "reverted") return { kind: "reverted", at: revertDeadline(state)!.at };

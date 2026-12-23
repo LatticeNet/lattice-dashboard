@@ -150,6 +150,7 @@ import type {
   SSHGuardKnockStateResponse,
   SSHGuardKnockRevealResponse,
   SSHGuardStatusResponse,
+  SSHGuardNodeStatus,
   SSOProvider,
   StaticObject,
   StepUpResponse,
@@ -813,6 +814,11 @@ export const api = {
     // and the approvals folded in as history. One call for the fleet.
     status: (node_ids?: string[], opts?: RequestOptions) =>
       http.post<SSHGuardStatusResponse>("/api/sshguard/status", node_ids?.length ? { node_ids } : {}, opts),
+    // Bookkeeping only: neither sends anything to the node. A retired gate no
+    // longer raises control.lost, and a later arm ends the retirement.
+    retire: (node_id: string, note: string) =>
+      http.post<{ ok: boolean; node: SSHGuardNodeStatus }>("/api/sshguard/retire", { node_id, note }),
+    unretire: (node_id: string) => http.post<{ ok: boolean; node: SSHGuardNodeStatus }>("/api/sshguard/unretire", { node_id }),
   },
 
   ddns: {
