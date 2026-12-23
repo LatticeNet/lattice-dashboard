@@ -2,14 +2,16 @@
  * A list page's query (src/lib/query) as reactive state: the rows it keeps,
  * in the order it asks for, and the problem with the text when it has one.
  *
- * An invalid query keeps the last valid one running, so a half-typed
- * `cpu>` or a typo never empties the list under the operator; `stale` says
- * the rows on screen answer an earlier query, and the bar says so beside the
- * error. "The last valid one" is the last that stood still for
- * SETTLE_MS: typing `cpu>80` passes through `cpu`, a bare word that matches
- * almost nothing, and falling back to that would show the operator a list
- * for a query they never meant. A query that was invalid from the start (a
- * pasted link) runs as the empty query: every row.
+ * An invalid query keeps a valid one running, so a half-typed `cpu>` or a
+ * typo never empties the list under the operator; `stale` says the rows on
+ * screen answer another query than the text, and the bar says which beside
+ * the error. That query is the last that stood still for SETTLE_MS: typing
+ * `cpu>80` passes through `cpu`, a bare word that matches almost nothing, and
+ * falling back to that would show the operator a list for a query they never
+ * meant. When the text has moved on from that one and only its last term does
+ * not read, the terms before it run (`finishedPart`): typed without a pause,
+ * `name:nginx state:` keeps the nginx rows on screen instead of bringing
+ * every row back between two keystrokes. With neither, every row.
  */
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref, type WritableComputedRef } from "vue";
 
@@ -68,7 +70,7 @@ export interface ListQuery<T> extends ListQueryState {
    * page binds this rather than `invalid` to the container that holds both.
    */
   staleRows: Readonly<Ref<boolean>>;
-  /** The rows answer an earlier, valid query because the text is not one. */
+  /** The rows answer another, valid query because the text is not one. */
   stale: Readonly<Ref<boolean>>;
   /** The query that ran. */
   active: Readonly<Ref<CompiledQuery<T>>>;
@@ -78,6 +80,18 @@ export interface ListQuery<T> extends ListQueryState {
   sorted: Readonly<Ref<boolean>>;
   /** Field descriptions with values read from the rows, for the bar. */
   fields: Readonly<Ref<QueryFieldInfo[]>>;
+}
+
+/** The query without its last term, when that is what does not read: `name:nginx` of `name:nginx state:`. Undefined when the mistake is further in. */
+function finishedPart<T>(text: string, schema: QuerySchema<T>): CompiledQuery<T> | undefined {
+  let rest = text.trimEnd();
+  for (;;) {
+    const result = compileQuery(rest, schema);
+    if (result.ok) return result.query;
+    const { start } = result.error;
+    if (start >= rest.length || /\s/.test(rest.slice(start))) return undefined;
+    rest = rest.slice(0, start).trimEnd();
+  }
 }
 
 export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, schema: QuerySchema<T>, text: Readonly<Ref<string>>): ListQuery<T> {
@@ -94,7 +108,12 @@ export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, schema: Que
   });
   onScopeDispose(() => clearTimeout(timer));
 
-  const active = computed(() => (compiled.value.ok ? compiled.value.query : settled.value));
+  const active = computed(() => {
+    if (compiled.value.ok) return compiled.value.query;
+    const finished = finishedPart(text.value, schema);
+    // The settled query is the better one while the text is still part of it: deleting the value of `cpu>80` keeps those rows.
+    return finished && !settled.value.source.startsWith(finished.source) ? finished : settled.value;
+  });
   const error = computed(() => (compiled.value.ok ? null : compiled.value.error));
   const rows = computed(() => applyQuery(source.value, active.value));
 

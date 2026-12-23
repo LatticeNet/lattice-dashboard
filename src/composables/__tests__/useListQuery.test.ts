@@ -78,3 +78,32 @@ test("a query that reads dims nothing", () => {
   assert.equal(query.staleRows.value, false);
   stop();
 });
+
+test("an unfinished last term leaves the terms before it running", () => {
+  const { query, text, stop } = listQuery("");
+  // Typed without a pause, so nothing has settled.
+  for (const typed of ["host:alpha host:", "host:alpha -", "host:alpha -host:", "host:alpha OR", "host:alpha OR host:", "host:alpha hots:x", "host:alpha  host: "]) {
+    text.value = typed;
+    assert.equal(query.stale.value, true, typed);
+    assert.deepEqual(query.rows.value, [{ host: "alpha" }], typed);
+    assert.equal(query.active.value.source, "host:alpha", typed);
+  }
+  text.value = "host:";
+  assert.equal(query.rows.value.length, 2, "nothing before it: every row");
+  stop();
+});
+
+test("a mistake before the end keeps the settled query", async () => {
+  const { query, text, stop } = listQuery("host:beta");
+  text.value = "hots:beta host:alpha";
+  assert.deepEqual(query.rows.value, [{ host: "beta" }]);
+  await nextTick();
+  stop();
+});
+
+test("deleting the value of a settled query keeps its rows", () => {
+  const { query, text, stop } = listQuery("host:beta");
+  text.value = "host:";
+  assert.deepEqual(query.rows.value, [{ host: "beta" }]);
+  stop();
+});
