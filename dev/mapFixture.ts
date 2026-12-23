@@ -15,6 +15,7 @@
  *   pacific   the machines around the Pacific only, so the fit crosses it
  * `?services=` picks the services (servicesFixture.ts: prod, many, healthy,
  * never, empty) and `old` answers 404, as a server without GET /api/services.
+ * `?links=606` draws that many links instead of 200, for the frame timer.
  */
 import type { GroupView, Node, NodeStatus, PathsResponse, PathView } from "@/lib/api/index";
 
@@ -104,13 +105,14 @@ export const MAP_GROUPS: GroupView[] = [
   return { id, name, slug: name.toLowerCase(), color, order, members, resolved_members: members, rollup: { total: members.length, online: members.length, offline: 0, disabled: 0 }, created_at: ago(900 * HOUR), updated_at: ago(90 * HOUR) } as GroupView;
 });
 
-/** 200 links between different machines, most with one line and a few with many, from a fixed seed. */
+/** 200 links (or `?links=`) between different machines, most with one line and a few with many, from a fixed seed. */
+const LINKS = Math.max(0, Math.min(1500, Number(PARAMS.get("links") ?? 200) || 0));
 export function mapEdges(): { from_node_id: string; to_node_id: string; line_count: number; kind: string }[] {
   const seen = new Set<string>();
   const out: { from_node_id: string; to_node_id: string; line_count: number; kind: string }[] = [];
   let seed = 29;
   const next = (below: number) => ((seed = (seed * 16807) % 2147483647) % below);
-  for (let tries = 0; out.length < 200 && tries < 5000; tries += 1) {
+  for (let tries = 0; out.length < LINKS && tries < 50_000; tries += 1) {
     const from = MACHINES[next(MACHINES.length)]!;
     const to = MACHINES[next(MACHINES.length)]!;
     const key = `${from.id}>${to.id}`;
