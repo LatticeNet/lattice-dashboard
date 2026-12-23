@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { OrderStop } from "../../../lib/api/orders.ts";
-import { canLiftHere, endedParts, holdOn, stopOrigin, stopReason } from "../orderStopModel.ts";
+import { asStops, canLiftHere, endedParts, holdOn, liftQuestion, liftedParts, stopOrigin, stopReason } from "../orderStopModel.ts";
 
 const stop = (over: Partial<OrderStop> = {}): OrderStop => ({ source: "api", reason: "copying a disk", at: "2026-01-01T00:00:00Z", ...over });
 
@@ -30,4 +30,42 @@ test("the server's stand-ins for a missing reason are not shown as one", () => {
 test("what ended is named only where something did", () => {
   assert.deepEqual(endedParts({ terminals_closed: 2, sessions_ended: 0 }), [{ key: "terminals", n: 2 }]);
   assert.deepEqual(endedParts({}), []);
+});
+
+const view = (fleet: unknown, nodes: unknown[] = []) => asStops({ fleet, nodes })!;
+
+test("how many tasks wait is kept as a number, as not known, or as not said by a server that has no such field", () => {
+  assert.equal(view(stop({ waiting_tasks: 5 })).fleet!.waiting_tasks, 5);
+  assert.equal(view(stop({ waiting_tasks: null })).fleet!.waiting_tasks, null);
+  assert.equal("waiting_tasks" in view(stop()).fleet!, false);
+  for (const odd of ["5", -1, 2.5, {}]) assert.equal(view({ ...stop(), waiting_tasks: odd }).fleet!.waiting_tasks, null, JSON.stringify(odd));
+  assert.equal(view(null, [stop({ node_id: "n1", waiting_tasks: 2 })]).nodes[0]!.waiting_tasks, 2);
+});
+
+test("the question before lifting: none without the field and none for no task, else the number or that it is not known", () => {
+  assert.equal(liftQuestion(undefined, true), null);
+  assert.equal(liftQuestion(stop(), true), null);
+  assert.equal(liftQuestion(stop(), false), null);
+  assert.equal(liftQuestion(stop({ waiting_tasks: 0 }), true), null);
+  assert.deepEqual(liftQuestion(stop({ waiting_tasks: 5 }), true), { waiting: 5 });
+  assert.deepEqual(liftQuestion(stop({ waiting_tasks: null }), true), { waiting: null });
+  for (const waiting_tasks of [0, 5]) assert.deepEqual(liftQuestion(stop({ waiting_tasks }), false), { waiting: null }, "a number from an old read is not known");
+});
+
+test("the result says how many were cancelled or run, what is not known, and whose tasks still wait", () => {
+  const fleet = { scope: "fleet" } as const;
+  const node = { scope: "node", node_id: "n1" } as const;
+  const lifted = (over: object) => ({ fleet: null, nodes: [], ...over });
+  assert.deepEqual(liftedParts(lifted({}), fleet, undefined), [], "a server without the counts");
+  assert.deepEqual(liftedParts(lifted({ tasks_cancelled: 5, tasks_released: 0 }), fleet, false), [{ key: "cancelled", n: 5 }]);
+  assert.deepEqual(liftedParts(lifted({ tasks_cancelled: 0, tasks_released: 3 }), fleet, true), [{ key: "released", n: 3 }]);
+  assert.deepEqual(liftedParts(lifted({ tasks_cancelled: null, tasks_released: null }), fleet, false), [{ key: "cancelledUnknown" }]);
+  assert.deepEqual(liftedParts(lifted({ tasks_cancelled: null, tasks_released: null }), fleet, true), [{ key: "releasedUnknown" }]);
+  assert.deepEqual(liftedParts(lifted({ tasks_cancelled: 0, tasks_released: 0 }), fleet, false), [{ key: "noneLeft" }]);
+  assert.deepEqual(liftedParts(lifted({ tasks_cancelled: 0, tasks_released: 0 }), fleet, undefined), [], "nobody was asked, nothing was there");
+  const own = [stop({ node_id: "n1", waiting_tasks: 2 }), stop({ node_id: "n2", waiting_tasks: 0 }), stop({ node_id: "n3", waiting_tasks: null })];
+  assert.deepEqual(liftedParts(lifted({ nodes: own, tasks_cancelled: 0, tasks_released: 3 }), fleet, true), [{ key: "released", n: 3 }, { key: "stillWaiting", nodes: ["n1", "n3"] }]);
+  assert.deepEqual(liftedParts(lifted({ nodes: own, tasks_cancelled: 0, tasks_released: 0 }), fleet, true), [{ key: "stillWaiting", nodes: ["n1", "n3"] }], "all of them wait there: not 'no task was left'");
+  assert.deepEqual(liftedParts(lifted({ nodes: own, tasks_cancelled: 5, tasks_released: 0 }), fleet, false), [{ key: "cancelled", n: 5 }]);
+  assert.deepEqual(liftedParts(lifted({ fleet: stop({ waiting_tasks: 9 }), tasks_cancelled: 0, tasks_released: 0 }), node, true), [{ key: "stillStopped" }], "the switch for all machines still holds this one");
 });

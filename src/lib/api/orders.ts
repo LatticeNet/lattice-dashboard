@@ -4,20 +4,20 @@
  * orders, the level a node sets for itself. One file, so a change on the
  * server is one edit here.
  *
- * An order is a request that makes a node run something or hands out standing
- * access. A server that asks a session for its second factor answers the first
- * one 403 step_up_required; sendOrder asks once, sends the same request again
- * with the answer in it, and keeps that answer for the next orders until the
- * server's order_expires_at. A server that predates this answers neither the
- * code nor the field, so nothing here is ever sent to it: its handlers refuse
- * a body with a field they do not know.
+ * Which requests need the second factor is the server's to say: it answers one
+ * 403 step_up_required, and withSecondFactor, through which the client sends
+ * every change, asks once, sends the same request again with the answer in it,
+ * and keeps that answer for the next ones until the server's order_expires_at.
+ * So the console has no list of such endpoints. The answer goes only to an
+ * endpoint that asked in this tab: any other refuses a body with a field it
+ * does not know, and a server that predates this never asks.
  *
  * An order goes out only while the page that made it is there, the same person
  * is signed in and nobody pressed cancel. One counter stands for all three:
  * endOrders moves it on, and an order, a check or a dialog that began before
  * is over. Whatever answer still comes for it is thrown away.
  */
-import { ApiError } from "@/lib/api/client";
+import { ApiError } from "./errors";
 
 /** What /api/me says an order from this session needs; absent from an older server. */
 export type OrderStepUp = "required" | "no_second_factor" | "token";
@@ -40,6 +40,8 @@ export interface OrderStop {
   reason: string;
   actor_id?: string;
   at: string;
+  /** Tasks it keeps from running; null when the server cannot say. Absent from a server that does not count them. */
+  waiting_tasks?: number | null;
 }
 
 /** GET /api/security/cutoff: the switches that are on, of the nodes the caller reads. */
@@ -54,6 +56,12 @@ export interface OrderStopped extends OrderStops {
   sessions_ended: number;
 }
 
+/** What turning a switch off did with the tasks that waited; null when the server cannot say. */
+export interface OrdersLifted extends OrderStops {
+  tasks_cancelled?: number | null;
+  tasks_released?: number | null;
+}
+
 export type OrderStopScope = { scope: "fleet" } | { scope: "node"; node_id: string };
 
 /** The part of a completed second factor check that covers orders. */
@@ -62,9 +70,6 @@ export interface OrderGrantAnswer {
   /** Absent from a server that does not ask before orders: then nothing is kept. */
   order_expires_at?: string;
 }
-
-/** The field an order carries; empty when there is nothing to carry. */
-export type OrderGrantField = { step_up_grant?: string };
 
 /** The console's dialog, registered once by components/common/OrderStepUp.vue. */
 export interface OrderPrompt {
@@ -162,6 +167,7 @@ export async function keepingOrderGrant<T extends OrderGrantAnswer>(send: () => 
 /** Another principal, or none: nothing held counts, and nothing that waits goes out. */
 export function dropOrderGrant(): void {
   held = undefined;
+  askers.clear();
   endOrders();
 }
 
@@ -172,8 +178,6 @@ export function setOrderPrompt(next: OrderPrompt | undefined): void {
 function heldGrant(): string {
   return held && Date.now() < held.until - 1000 ? held.grant : "";
 }
-
-const field = (grant: string): OrderGrantField => (grant ? { step_up_grant: grant } : {});
 
 /** One dialog for however many orders wait on it, and one end for all of them. */
 function askOnce(from: OrderPrompt): Promise<string> {
@@ -195,47 +199,68 @@ function askOnce(from: OrderPrompt): Promise<string> {
 /** What the server answers an order while a switch is on: a terminal by one code, tasks and approvals by the other. */
 const STOPPED_CODES = new Set([CUTOFF_ACTIVE_CODE, "task_execution_disabled"]);
 
+/** The server refuses, by either code, because orders are stopped. */
+export function isStopped(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && STOPPED_CODES.has(error.code);
+}
+
 /** The error a page shows: the server's, but for a switch that is on in the console's words. */
 function told(error: unknown): unknown {
-  if (!(error instanceof ApiError) || error.status !== 409 || !STOPPED_CODES.has(error.code)) return error;
+  if (!(error instanceof ApiError) || !isStopped(error)) return error;
   const words = prompt?.stopped?.();
   return words ? new ApiError(error.status, error.code, words, undefined, error.body) : error;
 }
 
-/** An order, with a refusal by a switch in the console's words. Lifting a switch is refused for its own reason, so it uses sendOrder. */
-export async function sendStoppableOrder<T>(send: (grant: OrderGrantField) => Promise<T>): Promise<T> {
+/** Endpoints that asked for the second factor in this tab, as "METHOD /path": they know the field. */
+const askers = new Set<string>();
+
+const isFields = (body: unknown): body is Record<string, unknown> | undefined => body === undefined || (typeof body === "object" && body !== null && !Array.isArray(body));
+
+/**
+ * Send a change, with the second factor when the server asks for it. Only a
+ * step_up_required answer is followed by another request: the server says so
+ * before it does anything, while any other failure may come after the change
+ * took effect. A held answer is tried first; one too old for this endpoint is
+ * followed by the dialog, once, and what the dialog gives is the last try. And
+ * nothing goes out again when the order is over by then.
+ *
+ * A body that already carries an answer is from a page that asked by itself,
+ * so it is sent as it is.
+ */
+export async function withSecondFactor<T>(endpoint: string, body: unknown, send: (body: unknown) => Promise<T>, options: { once?: boolean; ownRefusal?: boolean } = {}): Promise<T> {
   try {
-    return await sendOrder(send);
+    if (options.once || !isFields(body) || body?.step_up_grant) return await send(body);
+    return await resending(endpoint, body, send);
   } catch (error) {
-    throw told(error);
+    throw options.once || options.ownRefusal ? error : told(error);
   }
 }
 
-/**
- * Send an order. Only a step_up_required answer is followed by a second
- * request: the server says so before it does anything, while any other failure
- * may come after the order took effect. There is no third. And the second goes
- * out only if the order is not over by then.
- */
-export async function sendOrder<T>(send: (grant: OrderGrantField) => Promise<T>): Promise<T> {
+async function resending<T>(endpoint: string, body: Record<string, unknown> | undefined, send: (body: unknown) => Promise<T>): Promise<T> {
   const order = beginOrder();
-  const first = heldGrant();
-  try {
-    return await send(field(first));
-  } catch (error) {
-    if (!isStepUpRequired(error) || !prompt) throw error;
-    // The one held was refused (too old for this order, or of an ended session).
-    if (first && held?.grant === first) held = undefined;
-  }
-  const from = prompt;
-  order.check();
-  const grant = heldGrant() || (await askOnce(from));
-  order.check();
-  try {
-    return await send(field(grant));
-  } catch (error) {
-    if (!isStepUpRequired(error)) throw error;
-    if (held?.grant === grant) held = undefined;
-    throw new OrderNotSentError(from.refusedAgain());
+  const refused = new Set<string>();
+  let grant = askers.has(endpoint) ? heldGrant() : "";
+  let fromDialog = false;
+  for (;;) {
+    try {
+      return await send(grant ? { ...body, step_up_grant: grant } : body);
+    } catch (error) {
+      if (!isStepUpRequired(error)) throw error;
+      askers.add(endpoint);
+      if (!prompt) throw error;
+    }
+    order.check();
+    if (fromDialog) {
+      if (held?.grant === grant) held = undefined;
+      throw new OrderNotSentError(prompt.refusedAgain());
+    }
+    if (grant) refused.add(grant);
+    const kept = heldGrant();
+    if (kept && !refused.has(kept)) grant = kept;
+    else {
+      grant = await askOnce(prompt);
+      fromDialog = true;
+      order.check();
+    }
   }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ApiError } from "../api/client.ts";
-import { changedFields, conflictValue, isVersionConflict, pathSteps, refusalFocusIndex, refusalOf, resolveField, theirValues, valueAt } from "../saveRefusal.ts";
+import { lostRace, changedFields, conflictValue, isVersionConflict, pathSteps, refusalFocusIndex, refusalOf, resolveField, theirValues, valueAt } from "../saveRefusal.ts";
 
 // Design 32 R6: the server names the deepest field it can; the editor
 // registers the controls it has. The longest registered ancestor wins.
@@ -87,4 +87,14 @@ test("an error reads as a conflict only by its code, and a refusal keeps its fie
   assert.deepEqual(refusalOf(refused, "failed"), { message: "addresses[1]: a tcp target is host:port", field: "addresses[1]" });
   assert.deepEqual(refusalOf(new Error(""), "failed"), { message: "failed" });
   assert.equal(new ApiError(400, "bad_request", "m").field, undefined);
+});
+
+test("a save held back because orders are stopped is not a lost race: the draft is still good", () => {
+  const conflict = (code: string, status = 409) => new ApiError(status, code, "x");
+  assert.equal(lostRace(conflict("version_conflict")), true);
+  assert.equal(lostRace(conflict("409")), true, "older routes name no code");
+  assert.equal(lostRace(conflict("cutoff_active")), false);
+  assert.equal(lostRace(conflict("task_execution_disabled")), false);
+  assert.equal(lostRace(conflict("x", 500)), false);
+  assert.equal(lostRace(new Error("x")), false);
 });

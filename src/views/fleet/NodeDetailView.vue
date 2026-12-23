@@ -1321,13 +1321,17 @@ watch(
   { immediate: true },
 );
 
-/** A script runs on the machine, so saving one is an order; every other mode is a setting. */
-const ipScriptBlocked = computed(() => (ipMode.value === "script" ? orderBlock.reason(node.value, "ip_script") : ""));
+/** A script runs on the machine, so saving one is an order; an address or resolvers are pushed as a setting. The server's answer explains the rest. */
+const ipSaveBlocked = computed(() => {
+  if (ipMode.value === "script") return orderBlock.reason(node.value, "ip_script");
+  const pushes = ["static", "resolver"].includes(ipMode.value) || (ipMode.value === "auto" && !!(ipStaticV4.value.trim() || ipStaticV6.value.trim() || ipResolvers.value.trim()));
+  return pushes ? orderBlock.reason(node.value, "setting") : "";
+});
 
 async function saveIPConfig() {
   if (!node.value || !canAdminNodes.value) return;
-  if (ipScriptBlocked.value) {
-    toast.error(ipScriptBlocked.value);
+  if (ipSaveBlocked.value) {
+    toast.error(ipSaveBlocked.value);
     return;
   }
   ipConfigPending.value = true;
@@ -2407,8 +2411,8 @@ async function saveDebug(): Promise<void> {
             </p>
           </div>
           <template #actions>
-            <span v-if="ipScriptBlocked" id="ip-script-blocked" class="text-xs text-warning-text">{{ ipScriptBlocked }}</span>
-            <Button size="sm" :disabled="ipConfigPending || !ipDirty || !canSaveIPConfig || !!ipScriptBlocked" :aria-describedby="ipScriptBlocked ? 'ip-script-blocked' : undefined" @click="saveIPConfig">
+            <span v-if="ipSaveBlocked" id="ip-save-blocked" class="text-xs text-warning-text">{{ ipSaveBlocked }}</span>
+            <Button size="sm" :disabled="ipConfigPending || !ipDirty || !canSaveIPConfig || !!ipSaveBlocked" :aria-describedby="ipSaveBlocked ? 'ip-save-blocked' : undefined" @click="saveIPConfig">
               <RefreshCw v-if="ipConfigPending" class="size-3.5 animate-spin" aria-hidden="true" />
               {{ $t('common.actions.save') }}
             </Button>

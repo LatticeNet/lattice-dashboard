@@ -47,3 +47,16 @@ test("a batch for three machines names the two that cannot take it, each with it
   const nodes = [{ id: "n1" }, { id: "n2", agent_frozen: true }, { id: "n3", agent_withheld: ["terminal"] }];
   assert.deepEqual(blockedTargets(ONE, ["n1", "n2", "n3"], nodes), [{ id: "n1", block: "node" }, { id: "n2", block: "frozen" }]);
 });
+
+test("a setting pushed to a machine waits for no switch: it is refused while one is on, by a server that says so", () => {
+  const counted = (stops: OrderStops): OrderStops => ({ fleet: stops.fleet && { ...stops.fleet, waiting_tasks: 0 }, nodes: stops.nodes.map((entry) => ({ ...entry, waiting_tasks: null })) });
+  assert.equal(orderBlock(counted(FLEET), { id: "n2" }, "setting"), "fleet");
+  assert.equal(orderBlock(counted(FLEET), undefined, "setting"), "fleet");
+  assert.equal(orderBlock(counted(ONE), { id: "n1" }, "setting"), "node");
+  assert.equal(orderBlock(counted(ONE), { id: "n2" }, "setting"), null);
+  // A server from before takes the setting and sends it later.
+  assert.equal(orderBlock(FLEET, { id: "n1" }, "setting"), null);
+  assert.equal(orderBlock(ONE, { id: "n1" }, "setting"), null);
+  // The machine reads its settings when it takes them again.
+  assert.equal(orderBlock(NONE, { id: "n1", agent_frozen: true, agent_withheld: ["tasks", "beacon"] }, "setting"), null);
+});

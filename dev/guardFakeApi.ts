@@ -19,8 +19,10 @@
  *   ?ask=limit              the same, with one wrong code too many (429)
  *   ?ask=cancel             the same, closed again: nothing was sent
  *                           by hand: 000000 is wrong, 999999 is one too many, any other code works once
- *   ?stop=fleet|node|file|start   orders are stopped: by a person, for edge-01, by the file, by a start option
+ *   ?stop=fleet|node|both|file|start   orders are stopped: by a person, for edge-01, by both, by the file, by a start option
  *   ?stop=unread            the state of the switch cannot be read
+ *   ?waiting=some|none|unknown    the server counts the tasks that wait (3 for edge-02, 2 for edge-01), and refuses
+ *                           settings while orders are stopped; left out, it does neither
  *   ?save=fail|refused|lost turning the switch on: on but not saved, refused, or no answer at all
  *   ?level=frozen|observe|private|less|all   edge-01's own level; all sets it on edge-01 to edge-04
  *   ?accept=conflict        edge-01 withholds more by the time it is accepted
@@ -40,6 +42,8 @@ export * from "@/lib/api/index";
 type Namespace = Record<string, unknown>;
 type Call = (...args: unknown[]) => Promise<unknown>;
 const base = frame as unknown as Record<string, Record<string, Call>>;
+/** One level down: api.nodes.beacon, api.monitors.latency, api.monitors.definitions. */
+const inner = (space: string, name: string) => base[space]![name] as unknown as Record<string, Call>;
 
 const onSshGuard = () => location.pathname.startsWith("/network/ssh-guard");
 
@@ -78,6 +82,15 @@ const workers: Workers = {
     "/api/nodes/enroll-token": (body) => base.nodes!.enrollToken!(body),
     "/api/nodes/rotate-token": (body) => base.nodes!.rotateToken!(body.node_id),
     "/api/nodes/ip-config": (body) => base.nodes!.ipConfig!(body),
+    "/api/monitors": (body) => base.monitors!.create!(body),
+    "/api/monitors/update": (body) => base.monitors!.update!(body),
+    "/api/monitors/delete": (body) => base.monitors!.delete!(body.id),
+    "/api/monitors/latency": (body) => inner("monitors", "latency").save!(body),
+    "/api/monitors/definitions": (body) => inner("monitors", "definitions").create!(body),
+    "/api/monitors/definitions/update": (body) => inner("monitors", "definitions").update!(body),
+    "/api/monitors/definitions/delete": (body) => inner("monitors", "definitions").delete!(body),
+    "/api/nodes/beacon/plan": (body) => inner("nodes", "beacon").plan!(body),
+    "/api/nodes/beacon/rotate": (body) => inner("nodes", "beacon").rotate!(body.node_id),
     "/api/terminal/sessions": (body): Partial<TerminalSession> => ({ id: "term_harness", node_id: String(body.node_id), status: "pending", created_at: new Date().toISOString() }) as Partial<TerminalSession>,
   },
 };
@@ -130,9 +143,17 @@ const overlay: Record<string, Namespace> = {
     rotateToken: real.nodes.rotateToken,
     ipConfig: real.nodes.ipConfig,
     acceptLevel: real.nodes.acceptLevel,
+    beacon: { ...inner("nodes", "beacon"), plan: real.nodes.beacon.plan, rotate: real.nodes.beacon.rotate },
   },
   groups: { list: services.groups.list },
-  monitors: { paths: listPaths },
+  monitors: {
+    paths: listPaths,
+    create: real.monitors.create,
+    update: real.monitors.update,
+    delete: real.monitors.delete,
+    latency: { ...inner("monitors", "latency"), save: real.monitors.latency.save },
+    definitions: { ...inner("monitors", "definitions"), create: real.monitors.definitions.create, update: real.monitors.definitions.update, delete: real.monitors.definitions.delete },
+  },
   cloud: services.cloud,
   sovereign: services.sovereign,
   services: {

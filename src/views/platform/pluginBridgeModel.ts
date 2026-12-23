@@ -352,6 +352,15 @@ class StepUpCancelled extends Error {
 }
 
 /**
+ * Where the dialog's words for a plugin's call are. Revealing a secret was the
+ * only thing the server asked for; one that asks before orders too gets here
+ * with calls that show nothing, which must not be announced as a reveal.
+ */
+export function pluginStepUpWords(method: string, boundsOrders: boolean): "pluginViews.stepUp" | "orders.plugin" {
+  return boundsOrders && !/reveal/i.test(method) ? "orders.plugin" : "pluginViews.stepUp";
+}
+
+/**
  * Prompts for plugin calls, one after the other. Each call keeps its own
  * dialog, because every reveal is its own decision, so a second one waits
  * instead of joining the first. What ends orders ends all of them: after a

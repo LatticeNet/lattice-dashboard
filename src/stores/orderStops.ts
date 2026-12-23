@@ -12,9 +12,9 @@
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
 
-import { ApiError, api, serverBoundsOrders, type OrderStop, type OrderStopped, type OrderStops, type OrderStopScope } from "@/lib/api";
+import { ApiError, api, serverBoundsOrders, type OrdersLifted, type OrderStop, type OrderStopped, type OrderStops, type OrderStopScope } from "@/lib/api";
 import { clearGetCache } from "@/lib/api/client";
-import { asStops, holdOn, stopOutcome, switchState, type StopHold, type StopOutcome, type StopState } from "@/components/security/orderStopModel";
+import { asStops, holdOn, liftQuestion, stopOutcome, switchState, type StopHold, type StopOutcome, type StopState } from "@/components/security/orderStopModel";
 import { useAuthStore } from "@/stores/auth";
 
 /** Two polls and a half (OrderStopBanner reads every 30 s): one late answer is not old yet. */
@@ -111,6 +111,22 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
     }
   }
 
+  const ownOf = (scope: OrderStopScope): OrderStop | null => (scope.scope === "node" ? nodeStop(scope.node_id) : fleet.value);
+
+  /** What to ask before turning a switch off, by a number read now. A server that does not count the tasks is not read again. */
+  async function beforeLift(scope: OrderStopScope): Promise<{ waiting: number | null } | null> {
+    if (ownOf(scope)?.waiting_tasks === undefined) return null;
+    await read(true);
+    return liftQuestion(ownOf(scope), sure.value);
+  }
+
+  /** Turn a switch off. `keep` lets the waiting tasks run; left out when there was nothing to choose. */
+  async function turnOff(scope: OrderStopScope, keep?: boolean): Promise<OrdersLifted> {
+    const answer = await api.security.orderStops.off(scope, keep);
+    take(answer);
+    return answer;
+  }
+
   /** The operator has read it. */
   function dismiss(): void {
     failure.value = null;
@@ -144,5 +160,5 @@ export const useOrderStopsStore = defineStore("orderStops", () => {
     asking.value = { scope, name };
   }
 
-  return { stops, failed, sure, stateOf, failure, turnOn, dismiss, known, readable, canStopFleet, canStopNode, fleet, nodeStop, hold, read, take, asking, ask };
+  return { stops, failed, sure, stateOf, failure, turnOn, beforeLift, turnOff, dismiss, known, readable, canStopFleet, canStopNode, fleet, nodeStop, hold, read, take, asking, ask };
 });

@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 import { toast } from "@/lib/toast";
 import { AlertTriangle, PlugZap, RefreshCw } from "lucide-vue-next";
 
-import { api, endOrders, onOrdersEnded, type PluginInterfaceContract, type PluginUIRuntime } from "@/lib/api";
+import { api, endOrders, onOrdersEnded, serverBoundsOrders, type PluginInterfaceContract, type PluginUIRuntime } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -15,6 +15,7 @@ import {
   resolvePluginFrameURL,
   type BridgeHostMessage,
   type PluginPageState,
+  pluginStepUpWords,
   promptsInTurn,
   type PluginStepUpRequest,
 } from "./pluginBridgeModel";
@@ -29,6 +30,7 @@ import { claimViewportPane } from "@/layout/viewportPane";
 import { pendingNavigationOf } from "@/router/navigationState";
 import { copyForFrame as hostCopy } from "./pluginClipboard";
 import { useStepUp } from "@/composables/useStepUp";
+import { useAuthStore } from "@/stores/auth";
 import PluginStepUpDialog, { type PluginStepUpAsk } from "./PluginStepUpDialog.vue";
 
 const props = defineProps<{
@@ -281,6 +283,7 @@ async function copyForFrame(text: string): Promise<boolean> {
  * stack prompts, and cancel ends both. The grant is handed to the session, which
  * adds it to that one call; it is never posted to the frame.
  */
+const auth = useAuthStore();
 const frameStepUp = useStepUp({
   required: t("pluginViews.stepUp.required"),
   failed: t("pluginViews.stepUp.failed"),
@@ -304,7 +307,7 @@ onScopeDispose(onOrdersEnded(() => answerConfirm(false)));
 
 const stepUpForFrame = promptsInTurn(async (request: PluginStepUpRequest): Promise<string> => {
   const fresh = frameStepUp.peek();
-  stepUpAsk.value = { plugin: props.pluginName, service: request.service, method: request.method, confirm: !!fresh };
+  stepUpAsk.value = { plugin: props.pluginName, service: request.service, method: request.method, words: pluginStepUpWords(request.method, serverBoundsOrders(auth.principal)), confirm: !!fresh };
   const onAbort = () => {
     if (stepUpAsk.value?.confirm) answerConfirm(false);
     else frameStepUp.abandon();

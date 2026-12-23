@@ -34,7 +34,12 @@ machine token, an address script, a user, a console token.
 
 When the server answers an order `step_up_required`, one dialog asks for the
 passkey or a code and the same request goes out again, once. No other answer is
-ever followed by a second request. The answer to the dialog covers further
+ever followed by a second request. The shared client (`src/lib/api/client.ts`)
+does this for every request that changes something, so a new endpoint needs
+nothing in the console. The exceptions are marked `once` in
+`src/lib/api/index.ts`: signing in and out, the check itself, terminal keystrokes
+and size, and the two calls whose page asks in its own words (plugin calls and
+the sign-in provider). The answer to the dialog covers further
 orders until `order_expires_at`, in the memory of this tab only. Closing the
 dialog leaves the form as it was and says that nothing was sent.
 
@@ -56,6 +61,15 @@ with an optional reason. Turning it off asks for the second factor. Machines,
 their services, their reports and sign-in go on. While the switch for all
 machines is on, every page shows a banner, and a button that would send an order
 is off and says why. A switch set on the server itself can only be lifted there.
+
+When the server counts the tasks that wait (`waiting_tasks`), turning a switch
+off first asks what becomes of them: cancel them, which is chosen, or let them
+run. With none waiting there is no question; when the number is not known the
+question says so and stays. The result says how many were cancelled or run, and
+whose tasks go on waiting behind a switch of their own. Such a server also
+refuses resolvers, static addresses, checks and beacon settings while a switch
+is on; those controls are off with the same reason as an order (the `setting`
+need in `src/lib/orderTarget.ts`).
 
 The page says on, off or not known. Off needs a read that succeeded in the last
 75 seconds; without one the state is not known, a retry is offered, and stopping

@@ -3,7 +3,8 @@
  * The switch that stops orders, with its state: for all machines on the
  * Security page, for one on that machine's page (`nodeId`). Stopping is one
  * button and one confirmation; allowing again is an order, so the server asks
- * for the second factor (lib/api/orders).
+ * for the second factor (lib/api/orders). When tasks waited meanwhile, or
+ * nobody knows, it first asks what becomes of them.
  *
  * Three states: on, off, not known. Stopping is offered in each but one, a
  * switch that is on for certain, because not knowing is no reason to wait.
@@ -12,14 +13,16 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { CircleHelp, OctagonPause, Play, RefreshCw } from "lucide-vue-next";
 
-import { api, isCutoffActive, isOrderNotSent, type OrderStopScope } from "@/lib/api";
+import { api, beginOrder, isCutoffActive, isOrderNotSent, unwrap, type OrderStopScope } from "@/lib/api";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/auth";
 import { useOrderStopsStore } from "@/stores/orderStops";
-import { canLiftHere, stopOrigin, stopReason } from "./orderStopModel";
+import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import { canLiftHere, heldApart, liftedParts, stopOrigin, stopReason, type LiftedPart } from "./orderStopModel";
 import { usePersonName } from "./usePersonName";
+import WaitingTasksChoice from "./WaitingTasksChoice.vue";
 
 const props = defineProps<{ nodeId?: string; nodeName?: string }>();
 
@@ -56,13 +59,54 @@ async function retry(): Promise<void> {
   retrying.value = false;
 }
 
+/** Open while the operator chooses what becomes of the waiting tasks. */
+const question = ref<{ waiting: number | null; held: string[] } | null>(null);
+const keep = ref(false);
+
+/** Names for the machines whose own switch stays on; an id where the list cannot be read. */
+async function namesOf(ids: readonly string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const nodes = await api.nodes.list().then((answer) => unwrap(answer, "nodes")).catch(() => []);
+  return ids.map((id) => nodes.find((node) => node.id === id)?.name || id);
+}
+
+async function askLift(): Promise<void> {
+  if (lifting.value) return;
+  const order = beginOrder();
+  lifting.value = true;
+  problem.value = "";
+  try {
+    const asked = await stops.beforeLift(scope.value);
+    const held = asked && !props.nodeId ? await namesOf(heldApart(stops.stops)) : [];
+    if (order.over()) return;
+    keep.value = false;
+    question.value = asked && { ...asked, held };
+  } finally {
+    lifting.value = false;
+  }
+  if (!question.value) await lift();
+}
+
+async function resultText(parts: LiftedPart[]): Promise<string> {
+  const out: string[] = [];
+  for (const part of parts) {
+    if ("n" in part) out.push(t(`orders.stop.waiting.${part.key}`, { n: part.n }, part.n));
+    else if ("nodes" in part) out.push(t("orders.stop.waiting.stillWaiting", { names: (await namesOf(part.nodes)).join(t("orders.withheld.join")) }, part.nodes.length));
+    else out.push(t(`orders.stop.waiting.${part.key}`));
+  }
+  return out.join(" ");
+}
+
 async function lift(): Promise<void> {
   if (lifting.value) return;
   lifting.value = true;
   problem.value = "";
+  const choice = question.value ? keep.value : undefined;
   try {
-    stops.take(await api.security.orderStops.off(scope.value));
-    toast.success(props.nodeId ? t("orders.stop.liftedNode", { name: props.nodeName || props.nodeId }) : t("orders.stop.lifted"));
+    const answer = await stops.turnOff(scope.value, choice);
+    question.value = null;
+    const description = await resultText(liftedParts(answer, scope.value, choice));
+    toast.success(props.nodeId ? t("orders.stop.liftedNode", { name: props.nodeName || props.nodeId }) : t("orders.stop.lifted"), description ? { description } : undefined);
   } catch (error) {
     if (isOrderNotSent(error)) problem.value = error.message;
     else if (isCutoffActive(error)) problem.value = t("orders.stop.heldByFile");
@@ -111,7 +155,7 @@ async function lift(): Promise<void> {
           <RefreshCw :class="['size-4', retrying && 'animate-spin']" aria-hidden="true" />
           {{ $t("common.actions.retry") }}
         </Button>
-        <Button v-if="own && canLiftHere(own)" type="button" variant="outline" :disabled="lifting || !mayChange" data-testid="allow-orders" @click="lift">
+        <Button v-if="own && canLiftHere(own)" type="button" variant="outline" :disabled="lifting || !mayChange" data-testid="allow-orders" @click="askLift">
           <RefreshCw v-if="lifting" class="size-4 animate-spin" aria-hidden="true" />
           <Play v-else class="size-4" aria-hidden="true" />
           {{ $t("orders.stop.allow") }}
@@ -122,7 +166,7 @@ async function lift(): Promise<void> {
         </Button>
       </div>
     </div>
-    <p v-if="problem" class="text-destructive" role="alert">{{ problem }}</p>
+    <p v-if="problem && !question" class="text-destructive" role="alert">{{ problem }}</p>
     <p v-if="!mayChange" class="text-xs text-muted-foreground">{{ nodeId ? $t("orders.stop.needsAdmin") : $t("orders.stop.needsFleetAdmin") }}</p>
     <dl class="grid gap-x-6 gap-y-3 text-muted-foreground sm:grid-cols-2">
       <div>
@@ -134,5 +178,17 @@ async function lift(): Promise<void> {
         <dd>{{ $t("orders.stop.goesOnAll") }}</dd>
       </div>
     </dl>
+    <ConfirmDialog
+      :open="!!question"
+      variant="default"
+      :title="nodeId ? $t('orders.stop.liftTitleNode', { name: nodeName || nodeId }) : $t('orders.stop.liftTitle')"
+      :confirm-label="$t('orders.stop.allow')"
+      :pending="lifting"
+      @update:open="(open) => { if (!open) question = null; }"
+      @confirm="lift"
+    >
+      <WaitingTasksChoice v-if="question" v-model:keep="keep" :waiting="question.waiting" :held="question.held" />
+      <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
+    </ConfirmDialog>
   </div>
 </template>

@@ -29,6 +29,7 @@ afterEach(() => {
   dropOrderGrant();
 });
 
+const later = () => new Date(Date.now() + 600_000).toISOString();
 const settle = async () => {
   for (let i = 0; i < 30; i += 1) await Promise.resolve();
 };
@@ -70,4 +71,26 @@ test("another person signed in ends it; the same person read again does not", as
   me = { actor_id: "u2", scopes: ["*"] };
   await auth.bootstrap();
   await order.over;
+});
+
+test("a server rolled back under an open tab gets no field it does not know", async () => {
+  const auth = useAuthStore();
+  const bodies: Record<string, unknown>[] = [];
+  let old = false;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    if (path === "/api/me") return new Response(JSON.stringify({ actor_id: "u1", scopes: ["*"], ...(old ? {} : { order_step_up: "required" }) }));
+    if (path === "/api/security/step-up") return new Response(JSON.stringify({ grant: "g1", expires_at: later(), order_expires_at: later() }));
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    bodies.push(body);
+    return old || body.step_up_grant ? new Response("{}") : new Response(JSON.stringify({ error: { code: "step_up_required", message: "x" } }), { status: 403 });
+  }) as typeof fetch;
+  setOrderPrompt({ ask: async () => (await api.security.stepUp("1")).grant, notSent: () => "", refusedAgain: () => "" });
+  await auth.bootstrap();
+  await api.tasks.rerun("t1");
+  await api.tasks.rerun("t1");
+  assert.equal(bodies.at(-1)!.step_up_grant, "g1");
+  old = true;
+  await auth.reread();
+  await api.tasks.rerun("t1");
+  assert.deepEqual(bodies.at(-1), { id: "t1" });
 });

@@ -197,3 +197,55 @@ test("a failed switch-on stays until it is dealt with", async () => {
   await again.stops.read(true);
   assert.equal(again.stops.failure, null, "the switch turned out to be on: that is the answer");
 });
+
+/** A server that counts the waiting tasks: every request but the reads is recorded. */
+function counting(first: unknown, lifted: () => Response) {
+  const bodies: Record<string, unknown>[] = [];
+  let reads = 0;
+  let now = first;
+  globalThis.fetch = (async (_path: string, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return lifted();
+    }
+    reads += 1;
+    return now === null ? json(502, {}) : json(200, now);
+  }) as typeof fetch;
+  return { bodies, reads: () => reads, next: (value: unknown) => (now = value) };
+}
+const withTasks = (waiting_tasks: number | null) => ({ fleet: { ...FLEET.fleet, waiting_tasks }, nodes: [] });
+
+test("lifting asks by a fresh number, and sends the choice", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  const server = counting(withTasks(2), () => json(200, { ...OFF, tasks_cancelled: 7, tasks_released: 0 }));
+  await stops.read(true);
+  server.next(withTasks(7));
+  assert.deepEqual(await stops.beforeLift({ scope: "fleet" }), { waiting: 7 });
+  const answer = await stops.turnOff({ scope: "fleet" }, false);
+  assert.deepEqual(server.bodies, [{ scope: "fleet", keep_waiting: false }]);
+  assert.equal(answer.tasks_cancelled, 7);
+  assert.equal(stops.stateOf(), "off");
+  await stops.turnOff({ scope: "node", node_id: "n1" }, true);
+  assert.deepEqual(server.bodies[1], { scope: "node", node_id: "n1", keep_waiting: true });
+});
+
+test("a number that cannot be read now is not known, and the question stays", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  const server = counting(withTasks(0), () => json(200, OFF));
+  await stops.read(true);
+  server.next(null);
+  assert.deepEqual(await stops.beforeLift({ scope: "fleet" }), { waiting: null });
+});
+
+test("a server without the field: no question, no second read, and the request of before", async () => {
+  signIn();
+  const stops = useOrderStopsStore();
+  const server = counting(FLEET, () => json(200, OFF));
+  await stops.read(true);
+  assert.equal(await stops.beforeLift({ scope: "fleet" }), null);
+  assert.equal(server.reads(), 1);
+  await stops.turnOff({ scope: "fleet" });
+  assert.deepEqual(server.bodies, [{ scope: "fleet" }]);
+});

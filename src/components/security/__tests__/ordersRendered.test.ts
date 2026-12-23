@@ -82,3 +82,28 @@ test("the level label takes a class, reads without a stray sign, and is nothing 
   assert.equal(open.text, "");
   assert.deepEqual(open.warnings, []);
 });
+
+const CHOICE = "/src/components/security/WaitingTasksChoice.vue";
+
+test("the question before lifting: the number, both choices, cancel chosen, in both languages", async () => {
+  const cases: [string, "en" | "zh-CN", number | null, RegExp][] = [
+    ["some", "en", 5, /5 tasks were waiting when orders were stopped/],
+    ["one", "en", 1, /1 task was waiting when orders were stopped/],
+    ["not known", "en", null, /It is not known how many tasks are waiting/],
+    ["some", "zh-CN", 5, /停止下发命令时有 5 个任务在等待/],
+    ["not known", "zh-CN", null, /不知道有多少任务在等待/],
+  ];
+  for (const [name, locale, waiting, says] of cases) {
+    const { html, text, warnings } = await view.render(CHOICE, { locale, props: { waiting, keep: false } });
+    assert.match(text, says, name);
+    assert.equal((html.match(/type="radio"/g) ?? []).length, 2, name);
+    assert.match(html, /value="cancel"[^>]*checked|checked[^>]*value="cancel"/, name);
+    assert.doesNotMatch(html, /value="keep"[^>]*checked|checked[^>]*value="keep"/, name);
+    assert.deepEqual(warnings, [], name);
+  }
+});
+
+test("a machine with its own switch on is named where its tasks go on waiting", async () => {
+  const { text } = await view.render(CHOICE, { props: { waiting: 5, keep: true, held: ["edge-01", "edge-02"] } });
+  assert.match(text, /edge-01, edge-02.*go on waiting/);
+});

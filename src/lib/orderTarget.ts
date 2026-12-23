@@ -16,9 +16,11 @@ import { refusal, type LevelFields } from "@/lib/nodeLevel";
 /**
  * What goes to the machine. "plan" is only a plan made for it: that waits for
  * the switches, so they do not count, but a machine that takes no orders would
- * never run it.
+ * never run it. "setting" is what the server pushes with the machine's
+ * configuration (resolvers, a static address, checks, the beacon): a switch
+ * refuses the change itself, and a machine that is frozen reads it later.
  */
-export type OrderNeed = "tasks" | "terminal" | "ip_script" | "plan";
+export type OrderNeed = "tasks" | "terminal" | "ip_script" | "plan" | "setting";
 export type OrderBlock = "fleet" | "node" | "frozen" | "level";
 /** A machine as far as this asks: its id, and what it says about itself when the page knows. */
 export type OrderTarget = Pick<Node, "id"> & LevelFields;
@@ -26,7 +28,11 @@ export type OrderTarget = Pick<Node, "id"> & LevelFields;
 /** The cause, or null when nothing the console knows is in the way. Without a node: orders in general. */
 export function orderBlock(stops: OrderStops | undefined, node: OrderTarget | null | undefined, need: OrderNeed = "tasks"): OrderBlock | null {
   if (need === "plan") return refusal(node, "tasks");
-  return holdOn(stops, node?.id) ?? refusal(node, need);
+  const hold = holdOn(stops, node?.id);
+  if (need !== "setting") return hold ?? refusal(node, need);
+  // Only a server that counts the waiting tasks refuses settings; one from before takes them and sends them later.
+  const stop = hold === "fleet" ? stops?.fleet : stops?.nodes.find((entry) => entry.node_id === node?.id);
+  return hold && stop?.waiting_tasks !== undefined ? hold : null;
 }
 
 /** The machine by its id, or the bare id for one the page has not read: its switches still count. */

@@ -84,19 +84,39 @@ const STOP = OLD_SERVER ? "" : (FLAGS.get("stop") ?? "");
 const NODE_ONE = "node_001";
 const stops: { fleet: Switch | null; nodes: Map<string, Switch> } = {
   fleet:
-    STOP === "fleet"
+    STOP === "fleet" || STOP === "both"
       ? { source: "api", reason: "Unknown sign-in on edge-04, checking all machines", actor_id: "usr_second", at: iso(-37 * MINUTE) }
       : STOP === "file"
         ? { source: "file", reason: "the cut-off file is present", at: iso(-12 * MINUTE) }
         : STOP === "start"
           ? { source: "start_option", reason: "the server was started with task execution disabled", at: iso(-3 * 60 * MINUTE) }
           : null,
-  nodes: new Map(STOP === "node" ? [[NODE_ONE, { source: "api", reason: "Disk is being copied", actor_id: ME, at: iso(-9 * MINUTE) }]] : []),
+  nodes: new Map(STOP === "node" || STOP === "both" ? [[NODE_ONE, { source: "api", reason: "Disk is being copied", actor_id: ME, at: iso(-9 * MINUTE) }]] : []),
 };
 
 export const fleetStopped = () => stops.fleet !== null;
 const stoppedFor = (nodeId: unknown) => stops.fleet !== null || stops.nodes.has(String(nodeId ?? ""));
-const stopsView = () => ({ fleet: stops.fleet, nodes: [...stops.nodes].map(([node_id, sw]) => ({ node_id, ...sw })) });
+
+/** ?waiting=: this server counts the tasks that wait, by machine. Without it the switches carry no such field. */
+const WAITING = FLAGS.get("waiting");
+const COUNTS = WAITING !== null;
+const tasks = new Map<string, number>(WAITING === "some" ? [[NODE_ONE, 2], ["node_002", 3]] : []);
+const sum = (ids: Iterable<string>) => [...ids].reduce((n, id) => n + (tasks.get(id) ?? 0), 0);
+const counted = (n: number) => (WAITING === "unknown" ? null : n);
+const waitingOf = (ids: Iterable<string>) => (COUNTS ? { waiting_tasks: counted(sum(ids)) } : {});
+const stopsView = () => ({
+  fleet: stops.fleet && { ...stops.fleet, ...waitingOf(tasks.keys()) },
+  nodes: [...stops.nodes].map(([node_id, sw]) => ({ node_id, ...sw, ...waitingOf([node_id]) })),
+});
+
+/** A switch went off: its tasks are cancelled, or run where no other switch holds them. */
+function settleTasks(nodeId: string, keep: boolean): Body {
+  if (!COUNTS) return {};
+  const mine = (nodeId ? [nodeId] : [...tasks.keys()]).filter((id) => !keep || !stoppedFor(id));
+  const n = sum(mine);
+  for (const id of mine) tasks.delete(id);
+  return { tasks_cancelled: counted(keep ? 0 : n), tasks_released: counted(keep ? n : 0) };
+}
 
 /** ?save=lost: the switch-on got no answer, and nothing after it does either. */
 let lost = false;
@@ -113,11 +133,13 @@ function cutoff(method: string, body: Body): Answer {
     if (FLAGS.get("save") === "fail") return no(500, "500", "the cut-off is on, but it could not be written to disk and may end with a restart");
     return ok({ ...stopsView(), terminals_closed: 2, sessions_ended: nodeId ? 0 : 3 });
   }
+  if ("keep_waiting" in body && !COUNTS) return no(400, "400", "invalid request body (harness: unknown field keep_waiting)");
   if (!covered(body)) return no(403, "step_up_required", "second-factor step-up required");
   if (!nodeId && stops.fleet?.source === "file") return no(409, "cutoff_active", "the cut-off is held by the file in the data directory; remove the file on that machine");
   if (nodeId) stops.nodes.delete(nodeId);
   else stops.fleet = null;
-  return ok(stopsView());
+  const settled = settleTasks(nodeId, body.keep_waiting === true);
+  return ok({ ...stopsView(), ...settled });
 }
 
 /* ------------------------------------------------------------------ */
@@ -243,6 +265,10 @@ const GRANT_BEFORE = new Set(["/api/tokens"]);
 
 const ORDER_PATHS = new Set(["/api/tasks", "/api/tasks/rerun", "/api/tasks/rerun-node", "/api/terminal/sessions", "/api/network/approvals/approve", "/api/users", "/api/users/update", "/api/users/delete", "/api/nodes/enroll-token", "/api/nodes/rotate-token", "/api/nodes/ip-config"]);
 
+/** Settings the server pushes to machines. One that counts the waiting tasks refuses them while a switch is on. */
+const SETTING_PATHS = new Set(["/api/monitors", "/api/monitors/update", "/api/monitors/delete", "/api/monitors/latency", "/api/monitors/definitions", "/api/monitors/definitions/update", "/api/monitors/definitions/delete", "/api/nodes/beacon/plan", "/api/nodes/beacon/rotate"]);
+const pushesAddress = (path: string, body: Body) => path === "/api/nodes/ip-config" && body.mode !== "script";
+
 export interface Workers {
   /** What the page's own fake does with an order that was let through. */
   work: Record<string, Work>;
@@ -273,6 +299,8 @@ export async function answer(method: string, path: string, body: Body, workers: 
     return check.status === 200 ? ok({ ok: true }) : check;
   }
   if (path === "/api/users" && method === "GET") return ok({ users: USERS });
+  if (method !== "GET" && COUNTS && (SETTING_PATHS.has(path) || pushesAddress(path, body)) && stoppedFor(body.node_id)) return no(409, "cutoff_active", "a cut-off is on for the fleet or this node: the change is not taken until it is lifted");
+  if (method !== "GET" && SETTING_PATHS.has(path)) return ok((await workers.work[path]?.(body)) ?? { ok: true });
   if (!ORDER_PATHS.has(path)) return undefined;
 
   const order = path === "/api/network/approvals/approve" ? body.queue_apply === true : path === "/api/nodes/ip-config" ? body.mode === "script" : true;

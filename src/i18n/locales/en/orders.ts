@@ -6,7 +6,7 @@ export default {
     check: {
       title: "Confirm with your second factor",
       description:
-        "This makes a machine run something or gives access, so the server asks who is sending it. Nothing is sent before you confirm. The orders you send in the next minutes go out without asking again.",
+        "This makes a machine run something, or changes who has access, so the server asks who is sending it. Nothing is sent before you confirm. The orders you send in the next minutes go out without asking again.",
       submit: "Confirm and send",
       notSent: "Nothing was sent, because the second factor was not confirmed.",
       refusedAgain: "Nothing was sent. The server did not accept the second factor for this order. Try once more.",
@@ -14,6 +14,16 @@ export default {
       passkeyFailed: "The passkey could not be checked.",
       wait: "Too many wrong codes. The next try is possible in {n} minute, at {time}. A passkey works right away. | Too many wrong codes. The next try is possible in {n} minutes, at {time}. A passkey works right away.",
       waitUnknown: "Too many wrong codes. Try again later. A passkey works right away.",
+    },
+    // A plugin's call that needs the second factor and reveals nothing.
+    plugin: {
+      title: "{plugin} asks for your second factor",
+      description:
+        "This call makes a machine run something, or changes who has access, so the server asks who is sending it. The plugin never sees your code, the passkey prompt or what the check gives; it gets the call's answer.",
+      submit: "Confirm and send",
+      audit: "The call is recorded in the audit log under your name.",
+      confirmHint: "You confirmed your second factor less than a minute ago. Confirm this call too, or cancel it. Nothing is sent until you choose.",
+      confirm: "Send",
     },
     noSecondFactor: {
       title: "Your account has no second factor",
@@ -92,6 +102,23 @@ export default {
       noAnswer: "the server gave no reason",
       dismiss: "Close this message",
       terminalClosed: "Closed because orders were stopped",
+      waiting: {
+        some: "{n} task was waiting when orders were stopped | {n} tasks were waiting when orders were stopped",
+        unknown: "It is not known how many tasks are waiting",
+        cancel: "Cancel them",
+        cancelHint: "None of them runs. Somebody who still needs one creates it again.",
+        keep: "Let them run",
+        keepHint: "They go to their machines as soon as orders go out again.",
+        cancelled: "{n} waiting task was cancelled. | {n} waiting tasks were cancelled.",
+        released: "{n} waiting task runs now. | {n} waiting tasks run now.",
+        cancelledUnknown: "The waiting tasks were cancelled. The server could not say how many.",
+        releasedUnknown: "The waiting tasks run now. The server could not say how many.",
+        noneLeft: "No task was waiting any more.",
+        stillWaiting: "The tasks of {names} go on waiting, because its own switch is still on. | The tasks of {names} go on waiting, because their own switches are still on.",
+        stillStopped: "Its tasks go on waiting, because orders are stopped for all machines.",
+      },
+      liftTitle: "Allow orders again?",
+      liftTitleNode: "Allow orders to {name} again?",
       lifted: "Orders go out again",
       liftedNode: "Orders go to {name} again",
       liftFailed: "Orders are still stopped: {reason}",

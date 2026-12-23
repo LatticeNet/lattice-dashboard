@@ -96,15 +96,6 @@ for (const [name, send] of ORDERS) {
   });
 }
 
-test("a decision that only records, and an address setting, are not orders", async () => {
-  const sent = serve(() => refused("step_up_required"));
-  promptWith(async () => "g1");
-  await assert.rejects(api.approvals.approve("a1", false));
-  await assert.rejects(api.nodes.ipConfig({ node_id: "n1", mode: "auto" }));
-  assert.equal(asked, 0);
-  assert.equal(sent.length, 2);
-});
-
 test("a completed check covers the next orders until the server's time, and no longer", async () => {
   let until = inTenMinutes();
   const sent = serve((r) =>

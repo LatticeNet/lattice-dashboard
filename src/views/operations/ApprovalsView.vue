@@ -757,7 +757,7 @@ async function approve(approval: ApprovalView, queueApply: boolean): Promise<voi
   const order = beginOrder();
   try {
     const digest = await decisionDigest(approval);
-    if (queueApply) order.check();
+    order.check();
     await api.approvals.approve(approval.id, queueApply, digest);
     decidedOpenId = approval.id;
     rememberSheetDecision(approval);

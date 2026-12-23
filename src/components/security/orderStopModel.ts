@@ -3,7 +3,7 @@
  * why, whether it can be lifted here, and which switch holds a machine.
  * Pure: no Vue, no i18n.
  */
-import type { OrderStop, OrderStops } from "@/lib/api/orders";
+import type { OrdersLifted, OrderStop, OrderStops, OrderStopScope } from "@/lib/api/orders";
 
 /** The machine's own switch, or the one for all machines, which outranks it. */
 export type StopHold = "fleet" | "node";
@@ -21,7 +21,10 @@ function asStop(raw: unknown): OrderStop | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const stop = raw as Partial<OrderStop>;
   if (typeof stop.source !== "string" || typeof stop.at !== "string") return undefined;
-  return { ...stop, source: stop.source, at: stop.at, reason: typeof stop.reason === "string" ? stop.reason : "" };
+  const known: OrderStop = { ...stop, source: stop.source, at: stop.at, reason: typeof stop.reason === "string" ? stop.reason : "" };
+  // A field that is there and no number is a number nobody knows; one that is not there is a server that does not count.
+  if ("waiting_tasks" in stop) known.waiting_tasks = Number.isInteger(stop.waiting_tasks) && stop.waiting_tasks! >= 0 ? stop.waiting_tasks : null;
+  return known;
 }
 
 /** The server's answer, or undefined when it is not one: a page of a proxy, or a field that is missing, says nothing about the switches. */
@@ -93,4 +96,45 @@ export function endedParts(ended: { terminals_closed?: number; sessions_ended?: 
 /** The account's name where the list of accounts has it, else the id. */
 export function nameOfPerson(id: string, users: readonly { id: string; username: string }[]): string {
   return users.find((user) => user.id === id)?.username || id;
+}
+
+/**
+ * What to ask before a switch is turned off: null when there is nothing to
+ * choose (no task waits, or the server does not count them), else the number,
+ * itself null when it is not known. A number from a read that is not `sure`
+ * is not known either.
+ */
+export function liftQuestion(stop: OrderStop | null | undefined, sure: boolean): { waiting: number | null } | null {
+  if (stop?.waiting_tasks === undefined) return null;
+  if (!sure) return { waiting: null };
+  return stop.waiting_tasks === 0 ? null : { waiting: stop.waiting_tasks };
+}
+
+/** Machines whose own switch is on and may hold tasks: those wait on when the switch for all machines goes off. */
+export function heldApart(stops: OrderStops | undefined): string[] {
+  return (stops?.nodes ?? []).filter((stop) => stop.node_id && stop.waiting_tasks !== undefined && stop.waiting_tasks !== 0).map((stop) => stop.node_id!);
+}
+
+export type LiftedPart =
+  | { key: "cancelled" | "released"; n: number }
+  | { key: "cancelledUnknown" | "releasedUnknown" | "noneLeft" }
+  /** These machines keep their own switch on. */
+  | { key: "stillWaiting"; nodes: string[] }
+  /** The switch for all machines still holds this one. */
+  | { key: "stillStopped" };
+
+/** What to say after a switch was turned off. `keep` is the choice, undefined when none was offered. */
+export function liftedParts(answer: OrdersLifted, scope: OrderStopScope, keep: boolean | undefined): LiftedPart[] {
+  const n = keep ? answer.tasks_released : answer.tasks_cancelled;
+  const word = keep ? "released" : "cancelled";
+  const out: LiftedPart[] = [];
+  if (n) out.push({ key: word, n });
+  else if (n === null && keep !== undefined) out.push({ key: `${word}Unknown` });
+  if (keep && scope.scope === "fleet") {
+    const nodes = heldApart(answer);
+    if (nodes.length) out.push({ key: "stillWaiting", nodes });
+  }
+  if (keep && scope.scope === "node" && answer.fleet) out.push({ key: "stillStopped" });
+  if (n === 0 && keep !== undefined && !out.length) out.push({ key: "noneLeft" });
+  return out;
 }
