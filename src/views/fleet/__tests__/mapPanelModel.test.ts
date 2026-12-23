@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { cableChoiceCodec, cablesShown, panelOpenAtStart, regionsOf, sheetCloses, toggleCables, type PlacedNode } from "../mapPanelModel.ts";
+
+test("cables are on from 768 px and off on a phone until someone says otherwise", () => {
+  assert.equal(cablesShown("auto", true), true);
+  assert.equal(cablesShown("auto", false), false);
+  assert.equal(cablesShown("on", false), true);
+  assert.equal(cablesShown("off", true), false);
+});
+
+test("the switch writes only a choice that differs from the screen's own, and the address reads back", () => {
+  assert.equal(toggleCables(true, true), "off");
+  assert.equal(toggleCables(false, true), "auto");
+  assert.equal(toggleCables(false, false), "on");
+  assert.equal(toggleCables(true, false), "auto");
+  for (const choice of ["on", "off", "auto"] as const) assert.equal(cableChoiceCodec.parse(cableChoiceCodec.format(choice)), choice);
+  assert.equal(cableChoiceCodec.parse("yes"), "auto");
+});
+
+test("the panel remembers how it was left, and starts closed only on a phone", () => {
+  assert.equal(panelOpenAtStart(null, true), true);
+  assert.equal(panelOpenAtStart(null, false), false);
+  assert.equal(panelOpenAtStart("closed", true), false);
+  assert.equal(panelOpenAtStart("open", false), true);
+});
+
+const node = (id: string, country: string | undefined, city: string | undefined, status: PlacedNode["status"] = "online", lat: number | undefined = 10): PlacedNode => ({ id, status, geo: { lat, lon: 20, country, city } });
+
+test("regions put trouble first, then the fullest, name their cities, and leave out machines without a place", () => {
+  const regions = regionsOf([
+    node("a", "US", "Los Angeles"),
+    node("b", "US", "San Jose"),
+    node("c", "us", "Los Angeles"),
+    node("d", "DE", "Falkenstein", "offline"),
+    node("e", undefined, undefined, "never_reported"),
+    { id: "f", status: "offline" },
+  ]);
+  assert.deepEqual(regions.map((region) => [region.country, region.ids.length, region.down]), [["", 1, 1], ["DE", 1, 1], ["US", 3, 0]]);
+  assert.deepEqual(regions[2]!.cities, ["Los Angeles", "San Jose"]);
+  assert.equal(regions[2]!.points.length, 3);
+});
+
+test("a disabled machine is not counted as down", () => {
+  assert.equal(regionsOf([node("a", "US", "Los Angeles", "disabled")])[0]!.down, 0);
+});
+
+test("a sheet closes by where the flick was going, not by where it was let go", () => {
+  assert.equal(sheetCloses(40, 0, 400), false);
+  assert.equal(sheetCloses(260, 0, 400), true);
+  assert.equal(sheetCloses(40, 2500, 400), true, "a short fast flick down");
+  assert.equal(sheetCloses(260, -1500, 400), false, "pulled back up at the end");
+});
