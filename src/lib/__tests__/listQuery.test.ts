@@ -508,6 +508,56 @@ test("a time without a zone is local, and a date the calendar lacks is refused",
   }
 });
 
+test("a page's own rule for bare words replaces the scored search and keeps the page's order", () => {
+  type Row = { name: string; port?: number };
+  const rows: Row[] = [{ name: "the web shop" }, { name: "web" }, { name: "w-e-b", port: 80 }];
+  const schema: QuerySchema<Row> = {
+    fields: [{ key: "name", type: "string", get: (row) => row.name }],
+    text: (row) => [row.name],
+    word: (row, word, quoted) => row.name.includes(word) || (!quoted && word === `:${row.port}`),
+  };
+  const find = (query: string) => {
+    const compiled = compileQuery(query, schema);
+    assert.ok(compiled.ok, query);
+    return applyQuery(rows, compiled.query, NOW).map((row) => row.name);
+  };
+  // No subsequence, and the exact match does not jump the queue.
+  assert.deepEqual(find("WEB"), ["the web shop", "web"]);
+  assert.deepEqual(find(":80"), ["w-e-b"]);
+  assert.deepEqual(find('":80"'), []);
+  assert.deepEqual(find("-web"), ["w-e-b"]);
+  assert.deepEqual(find("w*b"), ["web", "w-e-b"]);
+});
+
+test("a number field may match a value its numbers do not list, and comparisons still read the numbers", () => {
+  type Row = { id: string; range?: [number, number] };
+  const rows: Row[] = [{ id: "pool", range: [20000, 20999] }, { id: "none" }];
+  const schema: QuerySchema<Row> = {
+    fields: [
+      {
+        key: "port",
+        type: "number",
+        get: (row) => row.range,
+        match: (row, value) => (value === "7" ? undefined : !!row.range && row.range[0] <= Number(value) && Number(value) <= row.range[1]),
+      },
+    ],
+    text: (row) => [row.id],
+  };
+  const find = (query: string) => {
+    const compiled = compileQuery(query, schema);
+    assert.ok(compiled.ok, query);
+    return applyQuery(rows, compiled.query, NOW).map((row) => row.id);
+  };
+  assert.deepEqual(find("port:20500"), ["pool"]);
+  assert.deepEqual(find("port:=20500"), ["pool"]);
+  assert.deepEqual(find("port:7,20500"), ["pool"]);
+  assert.deepEqual(find("port:7"), []);
+  assert.deepEqual(find("port:21000"), []);
+  assert.deepEqual(find("port>20998"), ["pool"]);
+  assert.deepEqual(find("-port:21000"), ["pool", "none"]);
+  assert.equal(compileQuery("port:web", schema).ok, false);
+});
+
 test("SSH Guard: board fields and node fields reached through the row", () => {
   const byId = new Map(FLEET.map((n) => [n.id, n]));
   const states = ["n-hk", "n-fsn", "ghost"].map((nodeId) => ({ nodeId, name: byId.get(nodeId)?.name ?? nodeId }) as NodeGuardState);

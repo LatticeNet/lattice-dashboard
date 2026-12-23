@@ -26,7 +26,8 @@
  * the shared value aliases (mac finds darwin). Under a negation a bare word
  * matches by substring only: `-test` must not drop every row whose name
  * happens to hold t, e, s, t in order. With no `sort:`, rows that a bare
- * word matched float up by relevance; `sort:` replaces that order.
+ * word matched float up by relevance; `sort:` replaces that order. A page
+ * whose own order matters more than relevance gives its own rule (`word`).
  *
  * Kept free of Vue, like the parser.
  */
@@ -76,8 +77,9 @@ export interface QueryField<T> {
   get: (row: T) => unknown;
   /**
    * A matcher for `:` and `=` that knows more than the value does (an agent
-   * capability is a rule over several flags). Undefined falls back to the
-   * value.
+   * capability is a rule over several flags; a port can lie inside a range).
+   * Undefined falls back to the value. Read for string, list, version and
+   * number fields; a number arrives as typed, already checked.
    */
   match?: (row: T, value: string, exact: boolean) => boolean | undefined;
   /** Values worth suggesting after `field:`, from the rows on the page. */
@@ -96,6 +98,12 @@ export interface QuerySchema<T> {
   text: (row: T) => readonly (string | null | undefined)[];
   /** One more way a bare word may match a row (an agent capability word), scored like an alias. */
   bare?: (row: T, word: string) => boolean;
+  /**
+   * The page's own rule for a bare word (lowercase), in place of the scored
+   * text search and `bare`. A word then only filters: the rows keep the
+   * page's order. A wildcard still reads `text`.
+   */
+  word?: (row: T, word: string, quoted: boolean) => boolean;
   /** Value aliases for text and string fields; defaults to the shared ones. */
   aliases?: Readonly<Record<string, string>>;
 }
@@ -251,10 +259,11 @@ class Compiler<T> {
   private text(node: TextNode, negated: boolean): Test<T> {
     const word = node.value.toLowerCase();
     if (!word) return () => true;
-    const bare = this.schema.bare;
+    const { bare, word: own } = this.schema;
+    const glob = !node.quoted && word.includes("*") ? globPattern(word) : undefined;
+    if (own) return glob ? (row) => this.texts(row).some((text) => glob.test(text)) : (row) => own(row, word, node.quoted);
     let score: (row: T) => number;
-    if (!node.quoted && word.includes("*")) {
-      const glob = globPattern(word);
+    if (glob) {
       score = (row) => (this.texts(row).some((text) => glob.test(text)) ? 50 : 0);
     } else {
       const alias = node.quoted ? undefined : this.aliases[word];
@@ -321,9 +330,12 @@ class Compiler<T> {
           return parsed;
         });
         const op = ordered ? term.op : "=";
+        const custom = ordered ? undefined : field.match;
         return (row) => {
+          const known = custom && term.values.map((value) => custom(row, value.text, exact));
+          if (known?.includes(true)) return true;
           const have = numbers(field.get(row));
-          return have.some((n) => wanted.some((w) => compare(n, op, w)));
+          return have.some((n) => wanted.some((w, i) => known?.[i] === undefined && compare(n, op, w)));
         };
       }
       case "duration": {
