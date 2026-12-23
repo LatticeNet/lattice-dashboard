@@ -558,6 +558,23 @@ test("a number field may match a value its numbers do not list, and comparisons 
   assert.equal(compileQuery("port:web", schema).ok, false);
 });
 
+test("text sorts and suggestions keep the order localeCompare gave, over case, digits and Chinese names", () => {
+  const names = ["edge-10", "Edge-2", "edge-2", "EDGE-02", "香港-2", "香港-10", "上海", "北京-1", "Zürich", "zurich", "zebra", "a_b", "a-b", "[cd]-hkg", "10", "9", "010", "éclair", "Eclair", "日本", ""];
+  const rows = names.map((name) => ({ name }));
+  const schema: QuerySchema<{ name: string }> = { fields: [{ key: "name", type: "string", get: (row) => row.name, suggest: (all) => all.map((row) => row.name) }], text: (row) => [row.name] };
+  const sorted = (query: string) => {
+    const compiled = compileQuery(query, schema);
+    assert.ok(compiled.ok);
+    return applyQuery(rows, compiled.query, NOW).map((row) => row.name);
+  };
+  const before = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  const named = names.filter(Boolean);
+  // Equal names (Edge-2, edge-2) keep the order they came in, both ways, and a row without a name is last.
+  assert.deepEqual(sorted("sort:name"), [...[...named].sort(before), ""]);
+  assert.deepEqual(sorted("sort:-name"), [...[...named].sort((a, b) => -before(a, b)), ""]);
+  assert.deepEqual(describeFields(schema, rows)[0]!.values, [...named].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })));
+});
+
 test("SSH Guard: board fields and node fields reached through the row", () => {
   const byId = new Map(FLEET.map((n) => [n.id, n]));
   const states = ["n-hk", "n-fsn", "ghost"].map((nodeId) => ({ nodeId, name: byId.get(nodeId)?.name ?? nodeId }) as NodeGuardState);

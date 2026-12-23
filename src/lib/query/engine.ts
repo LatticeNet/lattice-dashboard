@@ -497,13 +497,18 @@ function sortKeyOf<T>(field: QueryField<T>, row: T): number | string | undefined
   }
 }
 
+/** Built once: localeCompare with options builds one for every pair, which is most of the time a sort takes. */
+const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+/** For the suggestions, where two spellings are two values and their order has to be fixed. */
+const bySpelling = new Intl.Collator(undefined, { numeric: true });
+
 function compareKeys(a: number | string | undefined, b: number | string | undefined, version: boolean): number {
   if (a === undefined && b === undefined) return 0;
   if (a === undefined) return 1;
   if (b === undefined) return -1;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (version) return compareVersions(String(a), String(b));
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+  return byText.compare(String(a), String(b));
 }
 
 /** A comparator for the query's sorts; missing values go last whichever the direction. */
@@ -575,7 +580,7 @@ export function describeFields<T>(schema: QuerySchema<T>, rows: readonly T[]): Q
     if (!field.values && field.suggest) {
       const seen = new Set<string>();
       for (const value of field.suggest(rows)) if (value) seen.add(value);
-      values = [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).slice(0, MAX_SUGGESTED_VALUES);
+      values = [...seen].sort(bySpelling.compare).slice(0, MAX_SUGGESTED_VALUES);
     }
     return {
       key: field.key,
