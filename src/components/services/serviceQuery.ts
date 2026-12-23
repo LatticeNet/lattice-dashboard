@@ -22,7 +22,7 @@ import { nodeQueryFields } from "@/lib/query/nodeFields";
 import { parseQuery, type QueryNode, type TermNode } from "@/lib/query/syntax";
 import { parseBool } from "@/lib/query/values";
 
-import { HEALTH_ORDER, healthOf, isGone, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
+import { HEALTH_ORDER, hasState, healthOf, isGone, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
 
 /** The categories of the server's catalogue; the list has a word for each. */
 export const SERVICE_CATEGORIES = [
@@ -217,8 +217,8 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
       values: HEALTH_ORDER,
       // The chip says "Restarting"; the server's word is flapping.
       valueAliases: { restarting: "flapping" },
-      // A service that is gone has no live state, whatever the server fills in.
-      get: (row) => (isGone(row) ? undefined : healthOf(row.health)),
+      // One that is gone, or that its machine withholds, has no live state, whatever the server fills in.
+      get: (row) => (hasState(row) ? healthOf(row.health) : undefined),
     },
     ...(signing ? signatureFields : []),
     {
@@ -268,7 +268,7 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
   ];
 
   const flag = (key: string, get: Field["get"], aliases?: readonly string[]): Field => ({ key, aliases, type: "bool", flag: true, hint: hint(key), get, sort: false });
-  const known = (row: FleetService) => healthOf(row.health) !== "unknown" && !isGone(row);
+  const known = (row: FleetService) => hasState(row) && healthOf(row.health) !== "unknown";
   const flags: Field[] = [
     flag("failed", (row) => (known(row) ? healthOf(row.health) === "failed" : undefined)),
     flag("public", (row) => (row.exposure === "unknown" ? undefined : row.exposure === "public")),
@@ -284,7 +284,7 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
         ]
       : [{ ...flag("declared", (row) => row.ownership === "declared", ["registered"]), hint: hint("registered") }]),
     ...(incident ? [flag("incident", incident)] : []),
-    flag("stale", (row) => !known(row) && !isGone(row)),
+    flag("stale", (row) => hasState(row) && !known(row)),
   ];
 
   return {

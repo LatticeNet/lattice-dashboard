@@ -142,6 +142,12 @@ test("a port matches inside its range, and compares by the ends of the range", (
   assert.deepEqual(find("port>0 sort:port"), ["nginx", "postgres", "croc", "pool"]);
 });
 
+test("a withheld service has no state to find: neither without a recent report nor in any other", () => {
+  const rows = [svc("withheld", { health: "unknown", balance: "unknown", balance_reason: "withheld", ownership: "declared" }), svc("quiet", { health: "unknown", balance: "unknown", balance_reason: "node_silent", ownership: "declared" })];
+  for (const query of ["state:unknown", "is:stale"]) assert.deepEqual(find(query, FLEET, rows), ["quiet"], query);
+  assert.deepEqual(find("balance:unknown", FLEET, rows), ["withheld", "quiet"]);
+});
+
 test("balance and drift take the server's words and the ones on screen, in both languages", () => {
   const rows = [
     svc("ok", { balance: "ok", ownership: "declared" }),

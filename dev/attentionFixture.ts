@@ -25,7 +25,7 @@ import { ApiError } from "@/lib/api/client";
 import type { CleanupItem, CleanupReport, Incident, IncidentAffected, IncidentListQuery, IncidentListResponse } from "@/lib/api/index";
 import { eventSeverity } from "@/lib/incidentSeverity";
 
-import { MACHINES } from "./servicesFixture";
+import { MACHINES, OLD_SERVER } from "./servicesFixture";
 
 const PARAMS = new URLSearchParams(window.location.search);
 export const ATTENTION = PARAMS.get("attention") ?? "kinds";
@@ -185,7 +185,9 @@ function build(): Incident[] {
   }
 }
 
-let incidents = build();
+/** Kinds that only a server with signatures opens. */
+const SIGNING_KINDS = new Set(["ledger.drift", "exposure.unexpected"]);
+let incidents = build().filter((incident) => !OLD_SERVER || !SIGNING_KINDS.has(incident.kind));
 const FAIL = PARAMS.get("fail");
 /** Reads by question: Home asks twice, for its panel and for its counts. */
 const incidentReads = new Map<string, number>();

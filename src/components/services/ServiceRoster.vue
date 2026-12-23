@@ -239,8 +239,9 @@ const incidentsNotice = computed(() => {
   return notice === "stale" ? t("fleet.services.incident.stale", { age: formatAge(Date.now() - (observedAt ?? 0), locale.value) }) : "";
 });
 
-/** The ports nobody signed that an open incident names on the row. */
+/** The ports nobody signed that an open incident names on the row. A server without signatures says nothing of the kind. */
 function unexpectedOn(row: FleetService): string | undefined {
+  if (!signing.value) return undefined;
   return marks.value.get(row.id)?.find((mark) => mark.unexpected !== undefined)?.unexpected;
 }
 
@@ -528,8 +529,8 @@ function returnFocus(): HTMLElement | null {
   return row?.querySelector<HTMLElement>("[data-testid=row-menu]") ?? row?.querySelector<HTMLElement>("a, button:not([disabled])") ?? root.value?.querySelector<HTMLElement>(SEARCH_FIELD) ?? null;
 }
 /** The read after an action can take the focused control away with its row, once the dialog is long closed. */
-async function readAgain(): Promise<void> {
-  await report.refresh();
+async function readAgain(fresh = false): Promise<void> {
+  await (fresh ? source.readFresh() : report.refresh());
   if (canReadIncidents) void incidents.refresh();
   await nextTick();
   if (document.activeElement === document.body) returnFocus()?.focus({ preventScroll: true });
@@ -547,7 +548,7 @@ function review(row: FleetService, action: LedgerAction = mainAction(row, maySig
 /** Somebody changed the signature while the dialog was open: a new decision on the row as it is now, with nothing carried over. */
 function reviewAgain(row: FleetService): void {
   reviewed.value = { row, action: mainAction(row, maySign.value) };
-  void report.refresh();
+  void source.readFresh();
 }
 
 const undeclared = shallowRef<FleetService | null>(null);
@@ -594,17 +595,17 @@ async function confirmDismiss(): Promise<void> {
   const { record, name } = dismissed.value;
   dismissing.value = true;
   try {
-    // A 404 says that somebody decided on it first: it is off the list, and the read below shows that.
+    // Somebody decided on it first: it is off the list, and the read below shows that. A refused request leaves the short answer cache as it is, so the read goes past it.
     const first = await api.services.dismissRecord(record.record_id).then(
       () => true,
       (error: unknown) => {
-        if (error instanceof ApiError && error.status === 404) return false;
+        if (error instanceof ApiError && error.status === 404 && error.code === "not_found") return false;
         throw error;
       },
     );
     dismissOpen.value = false;
     if (first) toast.success(t("fleet.services.signing.done.recordRemoved", { name }));
-    void readAgain();
+    void readAgain(!first);
   } catch (error) {
     toast.error(words.failed(error));
   } finally {
@@ -652,7 +653,7 @@ function openBulk(): void {
 }
 function openBulkAgain(rows: FleetService[]): void {
   bulkRows.value = rows;
-  void report.refresh();
+  void source.readFresh();
 }
 /** The services of the old records that can be signed, in the same dialog as a selection. */
 function openOldRecords(records: FleetService[]): void {
@@ -1109,9 +1110,9 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </template>
     </DataTable>
 
-    <ServiceReviewDialog v-model:open="reviewOpen" :row="reviewed?.row ?? null" :action="reviewed?.action ?? 'view'" :return-focus="returnFocus" @done="readAgain" @reopen="reviewAgain" />
+    <ServiceReviewDialog v-model:open="reviewOpen" :row="reviewed?.row ?? null" :action="reviewed?.action ?? 'view'" :return-focus="returnFocus" @done="readAgain()" @reopen="reviewAgain" />
     <ServiceBulkSignDialog v-model:open="bulkOpen" :rows="bulkRows" :return-focus="returnFocus" @signed="onBulkSigned" @reopen="openBulkAgain" />
-    <ServiceBaselineDialog v-model:open="baselineOpen" :node-id="baselineNode" :machines="signatures?.baselines ?? []" :return-focus="returnFocus" @done="readAgain" />
+    <ServiceBaselineDialog v-model:open="baselineOpen" :node-id="baselineNode" :machines="signatures?.baselines ?? []" :return-focus="returnFocus" @done="readAgain()" />
     <ConfirmDialog
       v-model:open="undeclareOpen"
       variant="default"
