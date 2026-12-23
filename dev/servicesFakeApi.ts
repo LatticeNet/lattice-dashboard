@@ -36,7 +36,7 @@
  *   ?records=taken          someone else decides on a record just before it is removed from the list: 404
  *   ?sign=conflict          the service changes just before it is signed: 409, new values in the dialog
  *   ?sign=settling          on a changed service: the change goes back and a port opens in one report: 409, and the button is off
- *   ?sign=moved             someone else retires it just before: 409, and signing takes that back
+ *   ?sign=moved             someone else signs or retires it just before: 409, and the dialog offers only to open it again
  *   ?sign=partial           select several and sign: some are refused, each by name
  *   ?sign=refused | fail    every one refused; or 502
  *   ?baseline=none|conflict|fail
