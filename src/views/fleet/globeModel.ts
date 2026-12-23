@@ -1,0 +1,168 @@
+/**
+ * Pure model for the globe: the map's data seen from far above one point
+ * (orthographic projection). Everything is turned into unit vectors once and
+ * only turned and scaled per frame.
+ *
+ * Screen axes: x to the right, y down, in px from the middle of the globe;
+ * depth is 1 at the point facing the viewer, 0 on the edge, negative behind.
+ */
+import { MAP_HEIGHT, MAP_WIDTH, MAX_PX_PER_DEGREE, type Frame, type Inset } from "@/views/fleet/fleetMapModel";
+
+const RAD = Math.PI / 180;
+
+export interface Turn {
+  /** The point facing the viewer, in degrees. */
+  lon: number;
+  lat: number;
+}
+
+export type Vector = readonly [x: number, y: number, z: number];
+
+export function vectorOf(lon: number, lat: number): Vector {
+  const cos = Math.cos(lat * RAD);
+  return [cos * Math.cos(lon * RAD), cos * Math.sin(lon * RAD), Math.sin(lat * RAD)];
+}
+
+/** From map units (fleetMapModel.project) back to degrees; x may lie in any copy of the world. */
+export function degreesAt(x: number, y: number): { lon: number; lat: number } {
+  const lon = (x / MAP_WIDTH) * 360 - 180;
+  return { lon: lon - Math.floor((lon + 180) / 360) * 360, lat: 90 - (y / MAP_HEIGHT) * 180 };
+}
+
+export interface Seen {
+  x: number;
+  y: number;
+  depth: number;
+}
+
+/** The projection for one turn of a globe of radius `radius`. */
+export function viewFrom(turn: Turn, radius: number): (vector: Vector) => Seen {
+  const sinLon = Math.sin(turn.lon * RAD);
+  const cosLon = Math.cos(turn.lon * RAD);
+  const sinLat = Math.sin(turn.lat * RAD);
+  const cosLat = Math.cos(turn.lat * RAD);
+  return ([x, y, z]) => ({
+    x: radius * (y * cosLon - x * sinLon),
+    y: -radius * (z * cosLat - sinLat * (x * cosLon + y * sinLon)),
+    depth: cosLat * (x * cosLon + y * sinLon) + sinLat * z,
+  });
+}
+
+/** The point of the earth at x, y px from the middle, or undefined beside the globe. */
+export function degreesUnder(turn: Turn, radius: number, x: number, y: number): { lon: number; lat: number } | undefined {
+  const east = x / radius;
+  const north = -y / radius;
+  const flat = east * east + north * north;
+  if (flat > 1) return undefined;
+  const depth = Math.sqrt(1 - flat);
+  const sinLat = Math.sin(turn.lat * RAD);
+  const cosLat = Math.cos(turn.lat * RAD);
+  const lat = Math.asin(Math.max(-1, Math.min(1, north * cosLat + depth * sinLat))) / RAD;
+  const lon = turn.lon + Math.atan2(east, depth * cosLat - north * sinLat) / RAD;
+  return { lon: wrapLon(lon), lat };
+}
+
+export function wrapLon(lon: number): number {
+  return lon - Math.floor((lon + 180) / 360) * 360;
+}
+
+const MAX_TILT = 80;
+
+export function clampTurn(turn: Turn): Turn {
+  return { lon: wrapLon(turn.lon), lat: Math.max(-MAX_TILT, Math.min(MAX_TILT, turn.lat)) };
+}
+
+/** Turn by a drag of dx, dy px: the point in the middle moves with the pointer, one to one. */
+export function dragTurn(from: Turn, dx: number, dy: number, radius: number): Turn {
+  return clampTurn({ lon: from.lon - dx / radius / RAD / Math.max(0.3, Math.cos(from.lat * RAD)), lat: from.lat + dy / radius / RAD });
+}
+
+/** Between two turns, the short way round. */
+export function turnBetween(from: Turn, to: Turn, t: number): Turn {
+  const lon = wrapLon(to.lon - from.lon);
+  return clampTurn({ lon: from.lon + lon * t, lat: from.lat + (to.lat - from.lat) * t });
+}
+
+/** The radius that shows the whole globe in the clear part of the frame, at zoom 1. */
+export function wholeGlobeRadius(frame: Frame, inset: Inset): number {
+  const width = frame.width - inset.left - inset.right;
+  const height = frame.height - inset.top - inset.bottom;
+  return Math.max(60, Math.min(width, height) * 0.47);
+}
+
+/** How far the globe zooms in: the same ground detail as the flat map's deepest zoom. */
+export function maxGlobeZoom(radius: number): number {
+  return Math.max(2, MAX_PX_PER_DEGREE / (radius * RAD));
+}
+
+/** The flat map's scale with the same px per degree, so marks cluster by the same rule on both. */
+export function flatScaleOf(radius: number): number {
+  return (radius * RAD * 360) / MAP_WIDTH;
+}
+
+/** The turn that faces the most of the points: toward their mean, or toward the first when they cancel out. */
+export function turnToward(vectors: readonly Vector[]): Turn {
+  let [x, y, z] = [0, 0, 0];
+  for (const vector of vectors) {
+    x += vector[0];
+    y += vector[1];
+    z += vector[2];
+  }
+  const length = Math.hypot(x, y, z);
+  const [ux, uy, uz] = length > 1e-6 ? [x / length, y / length, z / length] : (vectors[0] ?? vectorOf(0, 20));
+  return clampTurn({ lon: Math.atan2(uy, ux) / RAD, lat: Math.asin(Math.max(-1, Math.min(1, uz))) / RAD });
+}
+
+/**
+ * A line between two places as it lies over the globe: the great circle,
+ * lifted a little in its middle, and only where the globe does not hide it.
+ * "" when all of it is behind.
+ */
+export function overGlobe(from: Vector, to: Vector, see: (vector: Vector) => Seen, radius: number, steps = 32): string {
+  const angle = Math.acos(Math.max(-1, Math.min(1, from[0] * to[0] + from[1] * to[1] + from[2] * to[2])));
+  const sin = Math.sin(angle);
+  if (sin < 1e-6) return "";
+  let d = "";
+  let down = false;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const a = Math.sin((1 - t) * angle) / sin;
+    const b = Math.sin(t * angle) / sin;
+    const lift = 1 + Math.sin(t * Math.PI) * 0.12 * (angle / Math.PI);
+    const at = see([(a * from[0] + b * to[0]) * lift, (a * from[1] + b * to[1]) * lift, (a * from[2] + b * to[2]) * lift]);
+    if (at.depth < 0 && Math.hypot(at.x, at.y) < radius) {
+      down = false;
+      continue;
+    }
+    d += `${down ? "L" : "M"}${at.x.toFixed(1)} ${at.y.toFixed(1)} `;
+    down = true;
+  }
+  return /L/.test(d) ? d.trim() : "";
+}
+
+/**
+ * A line of map units as unit vectors, flat, with points added so no step is
+ * longer than `step` degrees: a cable drawn straight on the flat map has to
+ * follow the same places on the globe instead of cutting through it.
+ */
+export function vectorsOf(points: readonly number[], step = 2): Float32Array {
+  const out: number[] = [];
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    const at = degreesAt0(points[i]!, points[i + 1]!);
+    if (i > 0) {
+      const before = degreesAt0(points[i - 2]!, points[i - 1]!);
+      const parts = Math.ceil(Math.max(Math.abs(at.lon - before.lon), Math.abs(at.lat - before.lat)) / step);
+      for (let part = 1; part < parts; part += 1) {
+        const t = part / parts;
+        out.push(...vectorOf(before.lon + (at.lon - before.lon) * t, before.lat + (at.lat - before.lat) * t));
+      }
+    }
+    out.push(...vectorOf(at.lon, at.lat));
+  }
+  return Float32Array.from(out);
+}
+
+/** degreesAt without the wrap, so a line that ends on the 180th meridian does not jump to the other side of it. */
+function degreesAt0(x: number, y: number): { lon: number; lat: number } {
+  return { lon: (x / MAP_WIDTH) * 360 - 180, lat: 90 - (y / MAP_HEIGHT) * 180 };
+}

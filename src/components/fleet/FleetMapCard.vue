@@ -1,9 +1,13 @@
 <script setup lang="ts">
 /**
- * What the map says about the mark under the pointer or the keyboard focus
- * (FleetMap): one node, a pile, or the probe arc into a place. A preview
- * only, so it never takes the pointer; the click opens the node's sheet,
- * which holds everything that can be done with it.
+ * What the map says about the mark or the line under the pointer or the
+ * keyboard focus (FleetMap, FleetGlobe): one node, a pile, the probe arc into
+ * a place, or the VPN lines between two marks. A node's card names its main
+ * services, each a link to its row on the node's page, so the pointer may go
+ * onto it and Tab goes into it; the other cards let the pointer through. The
+ * click on the mark opens the node's sheet, which holds everything that can
+ * be done with it. On a touch screen the tap shows this card, and Open on it
+ * opens the sheet.
  *
  *   ● [cd]-DMIT-pro-malibu
  *     Degraded for 35m
@@ -12,6 +16,11 @@
  *   Agent      0.3.9
  *   Incidents  1 open
  *   cd-hs-sh   168 ms p50 · 2% loss, last hour
+ *   VPN lines  12, with 5 machines
+ *   Services   Web servers 1 (1 failed) · Proxies 2 · DNS 1
+ *     nginx                                    Failed
+ *     sing-box
+ *     All 8 services
  *   Click to open
  *
  * A location from a GeoIP lookup is a city's point at best, so it is
@@ -19,27 +28,41 @@
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { formatAge } from "@/lib/format";
 import { describeNodeStatus, nodeStatus, nodeStatusSince } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
+import { serviceRowTarget } from "@/views/fleet/attentionModel";
+import { healthOf } from "@/components/services/serviceRosterModel";
+import type { MarkLink } from "@/views/fleet/mapLinksModel";
+import { isBroken } from "@/views/fleet/mapServicesModel";
 import { BAND_STYLE, formatLoss, formatMs } from "@/views/fleet/latencyModel";
 import type { FleetMapFacts, FleetMapNode, LatencyFact } from "./fleetMapTypes";
 
 import StatusDot from "@/components/common/StatusDot.vue";
+import { Button } from "@/components/ui/button";
 
 const props = defineProps<{
-  /** node: one machine; pile: a cluster's members; arc: the members a probe arc ends at. */
-  mode: "node" | "pile" | "arc";
+  /** node: one machine; pile: a cluster's members; arc: the members a probe arc ends at; link: the VPN lines between two marks. */
+  mode: "node" | "pile" | "arc" | "link";
   /** Worst first. */
   nodes: readonly FleetMapNode[];
   place: string;
   facts?: FleetMapFacts;
   /** What a click does, said at the foot. */
   hint: string;
+  /** VPN lines that end in this machine, and how many machines they lead to. */
+  lines?: { count: number; machines: number };
+  /** For mode link: the lines, the names of its two places, and the machines' names. */
+  link?: { lines: MarkLink; from: string; to: string; nameOf: (id: string) => string };
+  /** Shown by a tap: Open is a button on the card. */
+  openable?: boolean;
 }>();
 
-const { t, locale } = useI18n();
+const emit = defineEmits<{ open: [] }>();
+
+const { t, te, locale } = useI18n();
 
 const MAX_LISTED = 6;
 const STATUS_TEXT: Record<string, string> = {
@@ -118,6 +141,56 @@ function latencyText(fact: LatencyFact | undefined): { text: string; tone: strin
 
 const latency = computed(() => (first.value ? latencyText(props.facts?.latency?.readings.get(first.value.id)) : undefined));
 
+/* -------------------------------- services -------------------------------- */
+
+const services = computed(() => (first.value ? props.facts?.services?.get(first.value.id) : undefined));
+
+/** Why there are no services to name, or undefined when there are. Nothing at all while the layer is switched off. */
+const servicesNote = computed<string | undefined>(() => {
+  switch (props.facts?.servicesState) {
+    case "loading":
+      return t("fleet.map.card.reading");
+    case "failed":
+      return t("fleet.map.card.servicesFailed");
+    case "missing":
+      return t("fleet.map.card.servicesMissing");
+    case "ready":
+      if (!services.value || services.value.state === "silent") return t("fleet.map.card.servicesSilent");
+      return services.value.total === 0 ? t("fleet.map.card.servicesNone") : undefined;
+    default:
+      return undefined;
+  }
+});
+
+function categoryLabel(category: string): string {
+  const key = `fleet.services.category.names.${category}`;
+  return te(key) ? t(key) : category;
+}
+
+const categories = computed(() =>
+  (services.value?.categories ?? []).map(({ category, count, failed }) => ({
+    category,
+    failed: failed > 0,
+    text: failed > 0 ? t("fleet.map.card.categoryFailed", { name: categoryLabel(category), n: count, failed }) : t("fleet.map.card.category", { name: categoryLabel(category), n: count }),
+  })),
+);
+
+/** Services of a pile together: how many, and how many of them failed. */
+const pileServices = computed(() => {
+  if (props.facts?.servicesState !== "ready") return undefined;
+  let total = 0;
+  let failed = 0;
+  for (const node of props.nodes) {
+    const held = props.facts.services?.get(node.id);
+    total += held?.total ?? 0;
+    failed += held?.failed ?? 0;
+  }
+  return total > 0 ? { total, failed } : undefined;
+});
+
+const LINK_SHOWN = 5;
+const linkRows = computed(() => (props.link ? props.link.lines.pairs.slice(0, LINK_SHOWN) : []));
+
 /** The listed members, each with its latency on an arc's card. */
 const rows = computed(() =>
   listed.value.map((node) => ({ node, latency: props.mode === "arc" ? latencyText(props.facts?.latency?.readings.get(node.id)) : undefined })),
@@ -126,12 +199,31 @@ const rows = computed(() =>
 
 <template>
   <div
-    class="pointer-events-none w-64 rounded-md border border-border bg-popover text-xs text-popover-foreground shadow-lg"
-    role="tooltip"
+    :class="cn('w-72 overflow-y-auto rounded-md border border-border bg-popover text-xs text-popover-foreground shadow-lg', mode !== 'node' && !openable && 'pointer-events-none')"
+    :role="mode === 'node' ? 'group' : 'tooltip'"
+    :aria-label="mode === 'node' ? first?.name || first?.id : undefined"
     data-testid="fleet-map-card"
+    :data-mode="mode"
   >
+    <!-- The lines between two marks. -->
+    <template v-if="mode === 'link' && link">
+      <div class="border-b border-border px-3 py-2">
+        <p class="text-[13px] font-medium break-words">{{ $t('fleet.map.links.between', { from: link.from, to: link.to }) }}</p>
+        <p class="mt-0.5 text-muted-foreground">
+          {{ $t('fleet.map.links.count', { n: link.lines.forward + link.lines.back }, link.lines.forward + link.lines.back) }}<template v-if="link.lines.forward && link.lines.back">, {{ $t('fleet.map.links.directions', { forward: link.lines.forward, back: link.lines.back }) }}</template>
+        </p>
+      </div>
+      <ul class="space-y-1 px-3 py-2">
+        <li v-for="pair in linkRows" :key="`${pair.fromNodeId}-${pair.toNodeId}`" class="flex min-w-0 items-baseline gap-2">
+          <span class="min-w-0 flex-1 font-mono break-words">{{ link.nameOf(pair.fromNodeId) }} → {{ link.nameOf(pair.toNodeId) }}</span>
+          <span class="shrink-0 font-mono tabular text-muted-foreground">{{ pair.lineCount }}</span>
+        </li>
+        <li v-if="link.lines.pairs.length > linkRows.length" class="text-muted-foreground">{{ $t('fleet.map.card.more', { n: link.lines.pairs.length - linkRows.length }) }}</li>
+      </ul>
+    </template>
+
     <!-- One node. -->
-    <template v-if="mode === 'node' && first">
+    <template v-else-if="mode === 'node' && first">
       <div class="flex items-start gap-2 border-b border-border px-3 py-2">
         <StatusDot class="mt-1.5" :status="describeNodeStatus(first).health" :pulse="false" />
         <div class="min-w-0">
@@ -162,7 +254,38 @@ const rows = computed(() =>
             <span>{{ latency.text }}</span>
           </dd>
         </template>
+        <template v-if="lines && lines.count > 0">
+          <dt class="text-muted-foreground">{{ $t('fleet.map.card.lines') }}</dt>
+          <dd class="min-w-0">{{ $t('fleet.map.card.linesTo', { n: lines.count, machines: lines.machines }, lines.machines) }}</dd>
+        </template>
       </dl>
+      <section v-if="servicesNote || services" class="border-t border-border px-3 py-2" :aria-label="$t('fleet.map.card.services')" data-testid="map-card-services">
+        <p v-if="servicesNote" class="text-muted-foreground"><span class="text-popover-foreground">{{ $t('fleet.map.card.services') }}</span> · {{ servicesNote }}</p>
+        <template v-else-if="services">
+          <p v-if="services.state === 'stale'" class="mb-1 text-warning-text">{{ $t('fleet.map.card.servicesStale') }}</p>
+          <p class="leading-5 text-muted-foreground">
+            <template v-for="(entry, index) in categories" :key="entry.category"><span v-if="index" aria-hidden="true"> · </span><span :class="entry.failed ? 'text-destructive' : undefined">{{ entry.text }}</span></template>
+          </p>
+          <ul class="mt-1">
+            <li v-for="service in services.main" :key="service.id">
+              <RouterLink
+                :to="serviceRowTarget(service.node_id, service.id)"
+                class="flex min-w-0 items-baseline gap-2 rounded-sm py-0.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center"
+              >
+                <span class="min-w-0 flex-1 truncate" :title="service.title || service.name">{{ service.title || service.name }}</span>
+                <span v-if="healthOf(service.health) !== 'running'" :class="cn('shrink-0', isBroken(service) ? 'text-destructive' : 'text-muted-foreground')">{{ $t(`fleet.services.health.${healthOf(service.health)}`) }}</span>
+              </RouterLink>
+            </li>
+          </ul>
+          <RouterLink
+            v-if="services.more > 0"
+            :to="{ name: 'node-detail', params: { id: first.id }, query: { view: 'services' } }"
+            class="mt-0.5 inline-flex items-center rounded-sm text-muted-foreground underline decoration-dotted underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          >
+            {{ $t('fleet.map.card.allServices', { n: services.total }) }}
+          </RouterLink>
+        </template>
+      </section>
     </template>
 
     <!-- A pile, or the members an arc ends at. -->
@@ -175,6 +298,9 @@ const rows = computed(() =>
         </p>
         <p class="mt-0.5 text-muted-foreground">
           {{ operatorSet ? $t('fleet.map.card.operatorSet') : $t('fleet.map.card.approximate') }}<template v-if="down"> · <span class="text-destructive">{{ $t('fleet.map.cluster.down', { n: down }) }}</span></template>
+        </p>
+        <p v-if="mode === 'pile' && pileServices" class="mt-0.5 text-muted-foreground">
+          {{ $t('fleet.map.card.pileServices', { n: pileServices.total }, pileServices.total) }}<template v-if="pileServices.failed"> · <span class="text-destructive">{{ $t('fleet.map.card.failed', { n: pileServices.failed }) }}</span></template>
         </p>
       </div>
       <ul class="space-y-1 px-3 py-2">
@@ -191,6 +317,9 @@ const rows = computed(() =>
       </ul>
     </template>
 
-    <p class="border-t border-border px-3 py-1.5 text-muted-foreground">{{ hint }}</p>
+    <div v-if="openable" class="border-t border-border p-2">
+      <Button variant="outline" size="sm" type="button" class="w-full pointer-coarse:h-11" @click="emit('open')">{{ hint }}</Button>
+    </div>
+    <p v-else class="border-t border-border px-3 py-1.5 text-muted-foreground">{{ hint }}</p>
   </div>
 </template>

@@ -4,6 +4,7 @@
  */
 import type { NodeStatusInput } from "@/lib/nodeStatus";
 import type { ArcReading } from "@/views/fleet/fleetMapModel";
+import type { MachineServices, ServiceLayerState } from "@/views/fleet/mapServicesModel";
 
 export interface FleetMapNode extends NodeStatusInput {
   id: string;
@@ -46,4 +47,7 @@ export interface FleetMapFacts {
   latency?: { sourceId: string; sourceName: string; readings: ReadonlyMap<string, LatencyFact>; lossAttention: number };
   /** nosource: the probes have no source configured. */
   latencyState: FactState | "nosource";
+  /** What each machine provides (GET /api/services), by node id. */
+  services?: ReadonlyMap<string, MachineServices>;
+  servicesState: ServiceLayerState;
 }

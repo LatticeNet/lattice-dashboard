@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { MAX_PX_PER_DEGREE, project, pxPerDegree } from "../fleetMapModel.ts";
+import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
+
+const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+
+test("the facing point is in the middle, north is up, east is right, and the far side is behind", () => {
+  const see = viewFrom({ lon: 100, lat: 20 }, 300);
+  const middle = see(vectorOf(100, 20));
+  near(middle.x, 0);
+  near(middle.y, 0);
+  near(middle.depth, 1);
+  assert.ok(see(vectorOf(100, 40)).y < 0);
+  assert.ok(see(vectorOf(120, 20)).x > 0);
+  near(see(vectorOf(-80, -20)).depth, -1);
+});
+
+test("the point under the pointer is the one drawn there", () => {
+  const turn = { lon: -150, lat: 35 };
+  const see = viewFrom(turn, 420);
+  for (const [lon, lat] of [[-118.24, 34.05], [170, 10], [-150, 80]] as const) {
+    const at = see(vectorOf(lon, lat));
+    const under = degreesUnder(turn, 420, at.x, at.y)!;
+    near(under.lon, lon, 1e-4);
+    near(under.lat, lat, 1e-4);
+  }
+  assert.equal(degreesUnder(turn, 420, 421, 0), undefined, "beside the globe there is no place");
+});
+
+test("a drag keeps the middle under the pointer, and the poles stay up", () => {
+  const from = { lon: 170, lat: 10 };
+  const to = dragTurn(from, -40, 25, 500);
+  const at = viewFrom(to, 500)(vectorOf(170, 10));
+  near(at.x, -40, 1);
+  near(at.y, 25, 1);
+  assert.equal(clampTurn({ lon: 540, lat: 95 }).lat, 80);
+  near(clampTurn({ lon: 190, lat: 0 }).lon, -170);
+});
+
+test("a turn from Tokyo to Los Angeles goes over the Pacific", () => {
+  const half = turnBetween({ lon: 140, lat: 35 }, { lon: -118, lat: 34 }, 0.5);
+  near(half.lon, -169, 1e-6);
+});
+
+test("the globe opens on the side the machines are on", () => {
+  const turn = turnToward([vectorOf(170, 10), vectorOf(-170, 10)]);
+  near(Math.abs(turn.lon), 180, 1e-6);
+  assert.ok(Number.isFinite(turnToward([]).lon));
+  assert.ok(Number.isFinite(turnToward([vectorOf(0, 0), vectorOf(180, 0)]).lon));
+});
+
+test("the whole globe fits beside the panel, and it zooms as deep as the flat map", () => {
+  const radius = wholeGlobeRadius({ width: 1080, height: 844 }, { left: 0, top: 90, right: 330, bottom: 0 });
+  assert.ok(radius * 2 <= 750 && radius * 2 > 600);
+  near((radius * maxGlobeZoom(radius) * Math.PI) / 180, MAX_PX_PER_DEGREE);
+  near(pxPerDegree(flatScaleOf(500)), (500 * Math.PI) / 180);
+});
+
+test("a line over the globe is hidden where the globe hides it", () => {
+  const see = viewFrom({ lon: 0, lat: 0 }, 300);
+  const front = overGlobe(vectorOf(-30, 10), vectorOf(30, 10), see, 300);
+  assert.equal(front.match(/M/g)?.length, 1);
+  assert.ok((front.match(/L/g)?.length ?? 0) > 20);
+  assert.equal(overGlobe(vectorOf(170, 10), vectorOf(-160, 10), see, 300), "");
+  const halfway = overGlobe(vectorOf(20, 0), vectorOf(150, 0), see, 300);
+  assert.ok((halfway.match(/L/g)?.length ?? 0) < (front.match(/L/g)?.length ?? 0));
+});
+
+test("a long cable step gets points between, so it follows the globe, and one on the 180th meridian does not turn round", () => {
+  const start = project(-30, 0);
+  const end = project(10, 0);
+  assert.equal(vectorsOf([start.x, start.y, end.x, end.y]).length / 3, 21);
+  const edge = project(180, 0);
+  const before = project(179, 0);
+  assert.equal(vectorsOf([before.x, before.y, edge.x, edge.y]).length / 3, 2);
+  const back = degreesAt(project(-118, 34).x + 1000, project(-118, 34).y);
+  near(back.lon, -118);
+});

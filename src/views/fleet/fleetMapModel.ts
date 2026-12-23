@@ -308,119 +308,203 @@ export function clusterPlace(geos: readonly ({ city?: string; country?: string }
 
 /* -------------------------------- the view -------------------------------- */
 
-/**
- * How finely the bundled land may be drawn, in screen px per degree of
- * longitude. The rings are Natural Earth 110m simplified to 0.35 degrees, so
- * at 32 px per degree a coastline is at most about 11 px off: still a
- * picture of the coast, and already finer than a GeoIP location (a city
- * centroid, often tens of kilometres from the machine). Deeper zoom would
- * show the simplification without showing anything true about the nodes.
- */
-export const MAX_PX_PER_DEGREE = 32;
-/** The floor for the deepest zoom, whatever the width: the old fixed limit. */
-export const MIN_MAX_ZOOM = 5;
-
-/**
- * The deepest zoom for a map this many px wide: the same ground detail on a
- * phone as on a desktop. A fixed x5 gave a 343 px phone map under 5 px per
- * degree, so Tokyo and Osaka never parted there; at 1392 px it is about x8.3
- * and on that phone about x33.6.
- */
-export function maxZoomFor(frameWidthPx: number): number {
-  if (!(frameWidthPx > 0)) return MIN_MAX_ZOOM;
-  const zoom = (MAX_PX_PER_DEGREE * 360) / frameWidthPx;
-  return Math.max(MIN_MAX_ZOOM, Math.round(zoom * 100) / 100);
+/** The drawing area, in px. */
+export interface Frame {
+  width: number;
+  height: number;
 }
 
-/** Where the map is drawn: map units are scaled by `scale`, then moved by x and y (in map units of the frame). */
+/** What lies over the edges of the drawing area (the controls, the panel), in px. */
+export interface Inset {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export const NO_INSET: Inset = { left: 0, top: 0, right: 0, bottom: 0 };
+/** A frame that shows the whole world at one px per map unit. */
+export const WORLD_FRAME: Frame = { width: MAP_WIDTH, height: MAP_HEIGHT };
+
+/**
+ * The deepest zoom, in screen px per degree of longitude, the same on a phone
+ * as on a desktop. The finer coastline (lib/map/data/coastline-50m.json) is
+ * simplified to 0.02 degrees, under 3 px here, and two cities a quarter of a
+ * degree apart are 32 px apart. A GeoIP location is a city's point, so going
+ * deeper would show nothing true about the machines.
+ */
+export const MAX_PX_PER_DEGREE = 128;
+/** From here on the bundled outline (simplified to 0.35 degrees) looks cut with scissors, and the finer one is drawn. */
+export const FINE_PX_PER_DEGREE = 10;
+
+export function pxPerDegree(scale: number): number {
+  return (scale * MAP_WIDTH) / 360;
+}
+
+/** Where the map is drawn: px = map units * `scale` + x or y. */
 export interface Viewport {
   scale: number;
   x: number;
   y: number;
 }
 
-/** Map units of slack past each edge, so a mark at the edge can still be panned off the corner controls. */
-export const PAN_SLACK = 28;
+/**
+ * The smallest zoom: the world, never stretched, just covers the frame, so no
+ * band is left empty beside or under it. On a frame narrower than 2:1 that
+ * shows a part of the world, and the rest is a drag away.
+ */
+export function minScaleFor(frame: Frame): number {
+  const scale = Math.max(frame.width / MAP_WIDTH, frame.height / MAP_HEIGHT);
+  return scale > 0 ? scale : 1;
+}
 
-export function wrapWorldX(x: number, scale: number): number {
-  const w = MAP_WIDTH * scale;
-  if (!(w > 0)) return 0;
-  let norm = ((x % w) + w) % w;
-  if (norm > w / 2) norm -= w;
-  return norm;
+/** The deepest zoom of a frame, always past its smallest one. */
+export function maxScaleFor(frame: Frame): number {
+  return Math.max((MAX_PX_PER_DEGREE * 360) / MAP_WIDTH, minScaleFor(frame) * 2);
 }
 
 function clampTo(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** A viewport the map may show: zoom between 1 and `maxZoom`, the map covering the frame. At x1 the whole world, unpanned. */
-export function clampViewport(next: Viewport, maxZoom: number): Viewport {
-  const scale = clampTo(next.scale, 1, maxZoom);
-  if (scale <= 1) return { scale: 1, x: 0, y: 0 };
-  return {
-    scale,
-    x: clampTo(next.x, MAP_WIDTH * (1 - scale) - PAN_SLACK, PAN_SLACK),
-    y: clampTo(next.y, MAP_HEIGHT * (1 - scale) - PAN_SLACK, PAN_SLACK),
-  };
-}
-
-/** Zoom to `scale` keeping the map point under `anchor` (frame map units) where it is: the pointer, a pinch's middle. */
-export function zoomAround(current: Viewport, scale: number, anchor: { x: number; y: number }, maxZoom: number): Viewport {
-  const worldX = (anchor.x - current.x) / current.scale;
-  const worldY = (anchor.y - current.y) / current.scale;
-  const next = clampTo(scale, 1, maxZoom);
-  return clampViewport({ scale: next, x: anchor.x - worldX * next, y: anchor.y - worldY * next }, maxZoom);
-}
-
-/** Centre a map point at `scale`. */
-export function centreOn(x: number, y: number, scale: number, maxZoom: number): Viewport {
-  const next = clampTo(scale, 1, maxZoom);
-  return clampViewport({ scale: next, x: MAP_WIDTH / 2 - x * next, y: MAP_HEIGHT / 2 - y * next }, maxZoom);
+/**
+ * The one wrapping rule: the world repeats sideways, so x only says where a
+ * copy starts. It is kept in (-world, 0], which puts one copy's left edge at
+ * or left of the frame's and lets that copy and the next fill the frame.
+ */
+export function wrapX(x: number, scale: number): number {
+  const world = MAP_WIDTH * scale;
+  if (!(world > 0)) return 0;
+  const rest = x % world;
+  return rest > 0 ? rest - world : rest || 0;
 }
 
 /**
- * The view that holds every point with a margin: the fleet's bounding box,
- * centred. A fleet spread over three continents is the whole world, at x1;
- * one in a single region fills the frame with that region. One point alone,
- * or points on one spot, get x4: close enough to see the coast around them.
+ * A viewport the map may show: the zoom inside its limits, x wrapped, and y
+ * held so the map covers the frame. Pan, zoom and glide all end here; zoom
+ * and glide used to clamp x to one world and jumped back after a wrap.
  */
-export function fitViewport(points: readonly { x: number; y: number }[], maxZoom: number, margin = 40): Viewport {
-  if (points.length === 0) return { scale: 1, x: 0, y: 0 };
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const point of points) {
-    minX = Math.min(minX, point.x);
-    maxX = Math.max(maxX, point.x);
-    minY = Math.min(minY, point.y);
-    maxY = Math.max(maxY, point.y);
+export function clampViewport(next: Viewport, maxScale: number, frame: Frame = WORLD_FRAME): Viewport {
+  const scale = clampTo(next.scale, minScaleFor(frame), maxScale);
+  return { scale, x: wrapX(next.x, scale), y: clampTo(next.y, frame.height - MAP_HEIGHT * scale, 0) || 0 };
+}
+
+/** Zoom to `scale` keeping the map point under `anchor` (px in the frame) where it is: the pointer, a pinch's middle. */
+export function zoomAround(current: Viewport, scale: number, anchor: { x: number; y: number }, maxScale: number, frame: Frame = WORLD_FRAME): Viewport {
+  const worldX = (anchor.x - current.x) / current.scale;
+  const worldY = (anchor.y - current.y) / current.scale;
+  const next = clampTo(scale, minScaleFor(frame), maxScale);
+  return clampViewport({ scale: next, x: anchor.x - worldX * next, y: anchor.y - worldY * next }, maxScale, frame);
+}
+
+/** Put a map point in the middle of the part of the frame nothing lies over, at `scale`. */
+export function centreOn(x: number, y: number, scale: number, maxScale: number, frame: Frame = WORLD_FRAME, inset: Inset = NO_INSET): Viewport {
+  const next = clampTo(scale, minScaleFor(frame), maxScale);
+  const midX = (inset.left + frame.width - inset.right) / 2;
+  const midY = (inset.top + frame.height - inset.bottom) / 2;
+  return clampViewport({ scale: next, x: midX - x * next, y: midY - y * next }, maxScale, frame);
+}
+
+/**
+ * Points moved by whole worlds so that the widest empty stretch between them
+ * is where the row starts and ends: Tokyo and Los Angeles are 100 degrees
+ * apart across the Pacific, not 258 across Eurasia, and Fiji (178) and Samoa
+ * (-172) are neighbours. Every distance between them is then the short one.
+ */
+export function unrollPoints<T extends { x: number }>(points: readonly T[]): T[] {
+  if (points.length < 2) return [...points];
+  const sorted = points.map((point) => point.x).sort((a, b) => a - b);
+  let start = sorted[0]!;
+  let widest = start + MAP_WIDTH - sorted[sorted.length - 1]!;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const gap = sorted[i]! - sorted[i - 1]!;
+    if (gap > widest) {
+      widest = gap;
+      start = sorted[i]!;
+    }
   }
-  const width = maxX - minX;
-  const height = maxY - minY;
-  const scale = width < 1 && height < 1 ? 4 : Math.min(MAP_WIDTH / (width + margin * 2), MAP_HEIGHT / (height + margin * 2));
-  // Under x1.25 the crop hides a sliver of world and shows nothing new: the whole world, which also lets a finger scroll the page.
-  if (scale < 1.25) return { scale: 1, x: 0, y: 0 };
-  return centreOn((minX + maxX) / 2, (minY + maxY) / 2, scale, maxZoom);
+  return points.map((point) => (point.x < start ? { ...point, x: point.x + MAP_WIDTH } : point));
+}
+
+/** The start of the stretch of `width` that holds the most of the sorted values, and the middle of what it holds. */
+function busiestMiddle(sorted: readonly number[], width: number): number {
+  let best = 0;
+  let middle = sorted[0] ?? 0;
+  for (let from = 0, to = 0; from < sorted.length; from += 1) {
+    while (to < sorted.length && sorted[to]! - sorted[from]! <= width) to += 1;
+    if (to - from > best) {
+      best = to - from;
+      middle = (sorted[from]! + sorted[to - 1]!) / 2;
+    }
+  }
+  return middle;
+}
+
+/**
+ * The view that holds every point with a margin (map units), clear of what
+ * lies over the frame. A fleet too wide for the frame gets the smallest zoom
+ * over the stretch that holds the most of it. One point alone, or points on
+ * one spot, get four times the smallest zoom: close enough to see the coast.
+ */
+export function fitViewport(points: readonly { x: number; y: number }[], maxScale: number, frame: Frame = WORLD_FRAME, inset: Inset = NO_INSET, margin = 40): Viewport {
+  const min = minScaleFor(frame);
+  if (points.length === 0) return centreOn(MAP_WIDTH / 2, MAP_HEIGHT / 2, min, maxScale, frame);
+  const row = unrollPoints(points);
+  const xs = row.map((point) => point.x).sort((a, b) => a - b);
+  const ys = row.map((point) => point.y);
+  const minX = xs[0]!;
+  const maxX = xs[xs.length - 1]!;
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const clearWidth = Math.max(1, frame.width - inset.left - inset.right);
+  const clearHeight = Math.max(1, frame.height - inset.top - inset.bottom);
+  const oneSpot = maxX - minX < 1 && maxY - minY < 1;
+  const scale = oneSpot ? min * 4 : Math.min(clearWidth / (maxX - minX + margin * 2), clearHeight / (maxY - minY + margin * 2));
+  // A crop this slight hides a sliver of world and shows nothing new.
+  const used = scale < min * 1.25 ? min : scale;
+  const room = clearWidth / used;
+  const middle = maxX - minX <= room ? (minX + maxX) / 2 : busiestMiddle(xs, Math.max(0, room - 20));
+  return centreOn(middle, (minY + maxY) / 2, used, maxScale, frame, inset);
 }
 
 /**
  * A step between two viewports, `t` from 0 to 1: the zoom moves by equal
  * ratios and the map point at the frame's centre moves in a straight line,
- * so a zoom into a far cluster neither swings wide nor rushes at the end.
+ * the short way round the world, so a glide from Tokyo to Los Angeles crosses
+ * the Pacific. The x it returns is not wrapped; clampViewport does that.
  */
-export function viewportBetween(from: Viewport, to: Viewport, t: number): Viewport {
+export function viewportBetween(from: Viewport, to: Viewport, t: number, frame: Frame = WORLD_FRAME): Viewport {
   if (t >= 1) return to;
   if (t <= 0) return from;
+  const midX = frame.width / 2;
+  const midY = frame.height / 2;
   const scale = from.scale * Math.pow(to.scale / from.scale, t);
-  const fromX = (MAP_WIDTH / 2 - from.x) / from.scale;
-  const fromY = (MAP_HEIGHT / 2 - from.y) / from.scale;
-  const toX = (MAP_WIDTH / 2 - to.x) / to.scale;
-  const toY = (MAP_HEIGHT / 2 - to.y) / to.scale;
+  const fromX = (midX - from.x) / from.scale;
+  const fromY = (midY - from.y) / from.scale;
+  const farX = (midX - to.x) / to.scale;
+  const toX = farX - Math.round((farX - fromX) / MAP_WIDTH) * MAP_WIDTH;
+  const toY = (midY - to.y) / to.scale;
   const centreX = fromX + (toX - fromX) * t;
   const centreY = fromY + (toY - fromY) * t;
-  return { scale, x: MAP_WIDTH / 2 - centreX * scale, y: MAP_HEIGHT / 2 - centreY * scale };
+  return { scale, x: midX - centreX * scale, y: midY - centreY * scale };
+}
+
+/**
+ * Which copy of the world a mark is drawn in, counted from the copy that
+ * starts at the viewport's x, for a mark `x` px into the world: the one that
+ * puts it in the frame, or just left of it by up to `edge` px. A mark is
+ * drawn once, where it is seen, so every mark the operator sees is the one
+ * that answers the pointer and the keyboard.
+ */
+export function copyOf(x: number, viewX: number, world: number, edge: number): number {
+  return -Math.floor((x + viewX + edge) / world) || 0;
+}
+
+/** The copies in which something from `min` to `max` px into the world shows in the frame. */
+export function copiesInView(min: number, max: number, viewX: number, world: number, frameWidth: number): number[] {
+  const out: number[] = [];
+  for (let copy = Math.ceil((-max - viewX) / world); copy <= Math.floor((frameWidth - min - viewX) / world); copy += 1) out.push(copy || 0);
+  return out;
 }
 
 /** The first zoom past `current` where the members fall into more than one mark, or undefined. */
@@ -436,7 +520,7 @@ function firstSplitZoom(members: readonly MapPoint[], clusteringAt: ClusteringAt
 /**
  * Where a click on a cluster takes the map: as deep as splits it as far as
  * any zoom will (zoomToSplit), but no deeper than keeps every member in the
- * frame with `marginUnits` (frame map units) to spare, and never shallower
+ * clear part of the frame with `margin` px to spare, and never shallower
  * than its first split, so each click makes progress. When even the first
  * split cannot hold them all, the view centres on the biggest mark there.
  * Undefined when no zoom splits them: the map spreads them instead.
@@ -445,7 +529,15 @@ function firstSplitZoom(members: readonly MapPoint[], clusteringAt: ClusteringAt
  * of Los Angeles, its region and Honolulu showed neither: the middle of the
  * Pacific at x33.
  */
-export function splitView(members: readonly MapPoint[], clusteringAt: ClusteringAt, current: number, max: number, marginUnits: number): Viewport | undefined {
+export function splitView(
+  members: readonly MapPoint[],
+  clusteringAt: ClusteringAt,
+  current: number,
+  max: number,
+  margin: number,
+  frame: Frame = WORLD_FRAME,
+  inset: Inset = NO_INSET,
+): Viewport | undefined {
   const deepest = zoomToSplit(members, clusteringAt, current, max);
   if (deepest === undefined) return undefined;
   const first = firstSplitZoom(members, clusteringAt, current, max) ?? deepest;
@@ -459,13 +551,13 @@ export function splitView(members: readonly MapPoint[], clusteringAt: Clustering
     minY = Math.min(minY, member.y);
     maxY = Math.max(maxY, member.y);
   }
-  const room = (span: number, frame: number) => (span > 1e-9 ? Math.max(0, frame - marginUnits * 2) / span : Infinity);
-  const fits = Math.min(room(maxX - minX, MAP_WIDTH), room(maxY - minY, MAP_HEIGHT));
+  const room = (span: number, side: number) => (span > 1e-9 ? Math.max(0, side - margin * 2) / span : Infinity);
+  const fits = Math.min(room(maxX - minX, frame.width - inset.left - inset.right), room(maxY - minY, frame.height - inset.top - inset.bottom));
   const scale = Math.max(first, Math.min(deepest, fits));
-  if (scale <= fits) return centreOn((minX + maxX) / 2, (minY + maxY) / 2, scale, max);
+  if (scale <= fits) return centreOn((minX + maxX) / 2, (minY + maxY) / 2, scale, max, frame, inset);
   const { radius, reach } = clusteringAt(scale);
   const biggest = clusterPoints(members, radius, reach).sort((a, b) => b.ids.length - a.ids.length)[0]!;
-  return centreOn(biggest.x, biggest.y, scale, max);
+  return centreOn(biggest.x, biggest.y, scale, max, frame, inset);
 }
 
 /** What a click on a cluster does. */
@@ -488,11 +580,13 @@ export function clusterAction(
   clusteringAt: ClusteringAt,
   current: number,
   max: number,
-  marginUnits: number,
+  margin: number,
   spreadFits: (count: number) => boolean,
+  frame: Frame = WORLD_FRAME,
+  inset: Inset = NO_INSET,
 ): ClusterAction {
   if (members.length < 2) return { action: "open" };
-  const view = splitView(members, clusteringAt, current, max, marginUnits);
+  const view = splitView(members, clusteringAt, current, max, margin, frame, inset);
   if (view) return { action: "zoom", view };
   return spreadFits(members.length) ? { action: "spread" } : { action: "list" };
 }
@@ -775,40 +869,37 @@ export function nearestInDirection(
 
 /* ---------------------------------- arcs ---------------------------------- */
 
-function curve(x1: number, y1: number, x2: number, y2: number, bend: number): string {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const length = Math.hypot(dx, dy);
-  if (length < 1e-6) return "";
-  // The normal that points up the screen (north): (dy, -dx) or (-dy, dx).
-  let nx = dy / length;
-  let ny = -dx / length;
-  if (ny > 0) {
-    nx = -nx;
-    ny = -ny;
-  }
-  const cx = (x1 + x2) / 2 + nx * length * bend;
-  const cy = (y1 + y2) / 2 + ny * length * bend;
-  const f = (value: number) => value.toFixed(1);
-  return `M${f(x1)} ${f(y1)} Q${f(cx)} ${f(cy)} ${f(x2)} ${f(y2)}`;
+/** A line between two marks: its path, and how far it reaches sideways, for the copies it shows in. */
+export interface LinkCurve {
+  d: string;
+  min: number;
+  max: number;
 }
 
 /**
- * The path of a probe arc between two points on the drawn map (screen or map
- * units, with `worldWidth` the width of the whole world in the same units),
- * bowed north by a fifth of its length. A pair more than half the world
- * apart goes the short way round, across the map's edge, in two pieces:
+ * The path of a line between two points on the drawn map (px into the world,
+ * with `world` its width), bowed north by `bend` of its length. A pair more
+ * than half the world apart goes the short way round, past the map's edge:
  * Shanghai to Los Angeles crosses the Pacific, not Eurasia and the Atlantic.
+ * The caller draws it in every copy it shows in (copiesInView). Undefined
+ * between a point and itself.
  */
-export function arcPaths(from: { x: number; y: number }, to: { x: number; y: number }, worldWidth = MAP_WIDTH, bend = 0.2): string[] {
-  const dx = to.x - from.x;
-  let toX = to.x;
-  if (dx > worldWidth / 2) toX -= worldWidth;
-  else if (dx < -worldWidth / 2) toX += worldWidth;
-  const main = curve(from.x, from.y, toX, to.y, bend);
-  if (!main) return [];
-  if (toX === to.x) return [main];
-  return [main, curve(from.x + (to.x - toX), from.y, to.x, to.y, bend)];
+export function linkCurve(from: { x: number; y: number }, to: { x: number; y: number }, world = MAP_WIDTH, bend = 0.2): LinkCurve | undefined {
+  const toX = to.x - Math.round((to.x - from.x) / world) * world;
+  const dx = toX - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-6) return undefined;
+  // The normal that points up the screen (north): (dy, -dx) or (-dy, dx).
+  const side = -dx > 0 ? -1 : 1;
+  const cx = (from.x + toX) / 2 + (side * dy * bend);
+  const cy = (from.y + to.y) / 2 - (side * dx * bend);
+  const f = (value: number) => value.toFixed(1);
+  return {
+    d: `M${f(from.x)} ${f(from.y)} Q${f(cx)} ${f(cy)} ${f(toX)} ${f(to.y)}`,
+    min: Math.min(from.x, cx, toX),
+    max: Math.max(from.x, cx, toX),
+  };
 }
 
 /** What one target's latency reads from the source: the matrix cell's kind, its band and its loss. */

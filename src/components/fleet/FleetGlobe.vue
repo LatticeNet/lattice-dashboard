@@ -1,530 +1,730 @@
 <script setup lang="ts">
 /**
- * FleetGlobe: Zero-dependency, CSP-safe interactive 3D Orthographic Globe
- * pairing with FleetMap on `/map`.
+ * The fleet on a globe, beside the flat map on `/map` (`?mode=3d`): the same
+ * marks, lines, cables, card and buttons, seen from above one point
+ * (globeModel). It fills whatever area it is given.
  *
- * Renders Natural Earth WORLD_RINGS on an orthographic sphere with lat/lon
- * graticules, atmospheric rim glow, multi-layer great-circle arcs (VPN relay
- * hops, monitoring latency probes, WireGuard peers), group halo rings, and
- * hosted cloud workload badges.
+ *   - a drag turns the globe under the pointer, the wheel, a pinch and the
+ *     buttons zoom, as deep as the flat map goes;
+ *   - a click on one machine opens it (a tap shows its card first); a click on
+ *     a mark a zoom can split zooms there; a pile on one spot is listed by the
+ *     page, since a globe has no room beside a spot to spread it out;
+ *   - Spin turns it slowly until it is touched; it is not offered to someone
+ *     who asked for reduced motion;
+ *   - the marks on the near side are one tab stop with arrow keys, as on the
+ *     flat map; a mark near the edge that takes focus is turned to the front.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Minus, Plus, RotateCcw } from "lucide-vue-next";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { useElementSize, useMediaQuery } from "@vueuse/core";
+import { Orbit } from "lucide-vue-next";
 
-import { WORLD_RINGS } from "@/lib/map/worldGeo";
-import type { Node } from "@/lib/api";
-import { nodeStatus } from "@/lib/nodeStatus";
-import { formatBytesPerSec } from "@/lib/format";
+import { cableAt, cablesOfHit, sameHit, type CableHit, type CableLayer } from "@/lib/map/mapData";
+import { countryName } from "@/lib/fleet";
+import { compareByAttention, nodeStatus } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
+import {
+  clusterArcTone,
+  clusterPlace,
+  clusterPoints,
+  clusterRadius,
+  nearestInDirection,
+  project,
+  unrollPoints,
+  zoomToSplit,
+  type ArcTone,
+  type Frame,
+  type Inset,
+  type MapCluster,
+  type MapDirection,
+} from "@/views/fleet/fleetMapModel";
+import { clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
+import { linkEmphasis, linkWidth, linksBetweenMarks, type LinkFocus, type MachineLink } from "@/views/fleet/mapLinksModel";
+import { serviceBadge, type ServiceBadge } from "@/views/fleet/mapServicesModel";
+import type { FleetMapFacts, FleetMapNode } from "./fleetMapTypes";
 
-export interface GlobeArc {
-  id: string;
-  fromLat: number;
-  fromLon: number;
-  toLat: number;
-  toLon: number;
-  kind: "vpn" | "latency" | "mesh";
-  color: string;
-  dashed?: boolean;
-  label?: string;
-}
+import FleetMapCard from "./FleetMapCard.vue";
+import FleetMapMark from "./FleetMapMark.vue";
+import MapBackdrop from "./MapBackdrop.vue";
+import MapCableCard from "./MapCableCard.vue";
+import MapZoomControls from "./MapZoomControls.vue";
 
 const props = withDefaults(
   defineProps<{
-    nodes: readonly Node[];
-    arcs?: readonly GlobeArc[];
-    workloadCounts?: ReadonlyMap<string, number>;
+    nodes: readonly FleetMapNode[];
+    facts?: FleetMapFacts;
+    arcs?: boolean;
+    links?: readonly MachineLink[];
     groupColorsByNode?: ReadonlyMap<string, string>;
     activeIds?: readonly string[];
     showGroups?: boolean;
-    showWorkloads?: boolean;
+    showServices?: boolean;
+    cables?: CableLayer | null;
+    listedCable?: number | null;
+    inset?: Inset;
   }>(),
   {
-    arcs: () => [],
-    workloadCounts: () => new Map(),
-    groupColorsByNode: () => new Map(),
+    facts: undefined,
+    arcs: false,
+    links: () => [],
+    groupColorsByNode: undefined,
     activeIds: () => [],
-    showGroups: true,
-    showWorkloads: true,
+    showGroups: false,
+    showServices: false,
+    cables: null,
+    listedCable: null,
+    inset: () => ({ left: 0, top: 0, right: 0, bottom: 0 }),
   },
 );
 
 const emit = defineEmits<{
-  (e: "select", ids: string[], opener: Element): void;
+  select: [ids: string[], opener: Element];
+  undrawn: [counts: { inside: number; offMap: number }];
 }>();
 
-const DEG2RAD = Math.PI / 180;
-const VIEW_W = 960;
-const VIEW_H = 540;
-const CX = VIEW_W / 2;
-const CY = VIEW_H / 2;
+const { t, locale } = useI18n();
+const coarse = useMediaQuery("(pointer: coarse)");
+const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-// Default centered over Pacific/East-Asia -> North America corridor where most nodes sit
-const rotLon = ref(-145);
-const rotLat = ref(24);
-const zoom = ref(1.0);
-const autoSpin = ref(false);
-const hoveredClusterId = ref<string | null>(null);
+const svg = ref<SVGSVGElement | null>(null);
+const { width, height } = useElementSize(svg);
+const frame = computed<Frame>(() => ({ width: width.value, height: height.value }));
+const measured = computed(() => width.value > 0 && height.value > 0);
 
-const radius = computed(() => Math.min(VIEW_W, VIEW_H) * 0.43 * zoom.value);
+/* ---------------------------------- view ---------------------------------- */
 
-let dragging = false;
-let dragMoved = false;
-let lastX = 0;
-let lastY = 0;
-let spinRaf = 0;
+const view = shallowRef<{ turn: Turn; zoom: number }>({ turn: { lon: 0, lat: 20 }, zoom: 1 });
+const wholeRadius = computed(() => wholeGlobeRadius(frame.value, props.inset));
+const maxZoom = computed(() => maxGlobeZoom(wholeRadius.value));
+const MIN_ZOOM = 0.8;
+const radius = computed(() => wholeRadius.value * view.value.zoom);
+const centre = computed(() => ({ x: (props.inset.left + width.value - props.inset.right) / 2, y: (props.inset.top + height.value - props.inset.bottom) / 2 }));
+const globe = computed(() => ({ turn: view.value.turn, radius: radius.value, centre: centre.value }));
+const see = computed(() => viewFrom(view.value.turn, radius.value));
 
-function onPointerDown(e: PointerEvent) {
-  if (e.button !== 0) return;
-  dragging = true;
-  dragMoved = false;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  autoSpin.value = false;
-  (e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId);
+let animation = 0;
+let steered = false;
+const spinning = ref(false);
+
+/** Whatever moves the globe stops where it is: a glide, the slow spin. */
+function stopAnimation(): void {
+  if (animation) cancelAnimationFrame(animation);
+  animation = 0;
+  spinning.value = false;
 }
 
-function onPointerMove(e: PointerEvent) {
-  if (!dragging) return;
-  const dx = e.clientX - lastX;
-  const dy = e.clientY - lastY;
-  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragMoved = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  const sens = 0.28 / Math.max(0.7, zoom.value);
-  rotLon.value = ((rotLon.value - dx * sens + 540) % 360) - 180;
-  rotLat.value = Math.max(-75, Math.min(75, rotLat.value + dy * sens));
-}
-
-function onPointerUp() {
-  dragging = false;
-}
-
-function onWheel(e: WheelEvent) {
-  const next = Math.max(0.75, Math.min(3.2, zoom.value * (e.deltaY < 0 ? 1.12 : 0.89)));
-  if (next !== zoom.value) {
-    e.preventDefault();
-    zoom.value = next;
+/** About six degrees a second, whatever the screen's frame rate. */
+function toggleSpin(): void {
+  if (spinning.value) {
+    stopAnimation();
+    return;
   }
-}
-
-function resetView() {
-  rotLon.value = -145;
-  rotLat.value = 24;
-  zoom.value = 1.0;
-}
-
-function stepSpin() {
-  if (autoSpin.value && !dragging) {
-    rotLon.value = ((rotLon.value + 0.12 + 540) % 360) - 180;
-  }
-  spinRaf = requestAnimationFrame(stepSpin);
-}
-
-onMounted(() => {
-  spinRaf = requestAnimationFrame(stepSpin);
-});
-onBeforeUnmount(() => {
-  cancelAnimationFrame(spinRaf);
-});
-
-/** Orthographic projection: returns { x, y, z } where z >= 0 is visible hemisphere. */
-function project3D(lonDeg: number, latDeg: number): { x: number; y: number; z: number } {
-  const lam = lonDeg * DEG2RAD;
-  const phi = latDeg * DEG2RAD;
-  const lam0 = rotLon.value * DEG2RAD;
-  const phi0 = rotLat.value * DEG2RAD;
-
-  const cosPhi = Math.cos(phi);
-  const sinPhi = Math.sin(phi);
-  const cosPhi0 = Math.cos(phi0);
-  const sinPhi0 = Math.sin(phi0);
-  const dLam = lam - lam0;
-  const cosDLam = Math.cos(dLam);
-
-  const z = sinPhi0 * sinPhi + cosPhi0 * cosPhi * cosDLam;
-  const r = radius.value;
-  const x = CX + r * cosPhi * Math.sin(dLam);
-  const y = CY - r * (cosPhi0 * sinPhi - sinPhi0 * cosPhi * cosDLam);
-  return { x, y, z };
-}
-
-/** Graticule lines every 30 degrees */
-const graticulePath = computed(() => {
-  const cmds: string[] = [];
-  for (let lon = -180; lon < 180; lon += 30) {
-    let penDown = false;
-    for (let lat = -80; lat <= 80; lat += 6) {
-      const p = project3D(lon, lat);
-      if (p.z >= 0) {
-        cmds.push(`${penDown ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`);
-        penDown = true;
-      } else {
-        penDown = false;
-      }
-    }
-  }
-  for (let lat = -60; lat <= 60; lat += 30) {
-    let penDown = false;
-    for (let lon = -180; lon <= 180; lon += 6) {
-      const p = project3D(lon, lat);
-      if (p.z >= 0) {
-        cmds.push(`${penDown ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`);
-        penDown = true;
-      } else {
-        penDown = false;
-      }
-    }
-  }
-  return cmds.join(" ");
-});
-
-/** Landmass paths clipped to front hemisphere */
-const landPath = computed(() => {
-  const cmds: string[] = [];
-  for (const ring of WORLD_RINGS) {
-    let penDown = false;
-    for (let i = 0; i + 1 < ring.length; i += 2) {
-      const p = project3D(ring[i]!, ring[i + 1]!);
-      if (p.z >= -0.03) {
-        cmds.push(`${penDown ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`);
-        penDown = true;
-      } else {
-        penDown = false;
-      }
-    }
-  }
-  return cmds.join(" ");
-});
-
-/** Great-circle spherical interpolation for 3D arcs */
-function slerpGreatCircle(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number,
-  steps = 28,
-): string {
-  const toVec = (lat: number, lon: number): [number, number, number] => {
-    const p = lat * DEG2RAD;
-    const l = lon * DEG2RAD;
-    return [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
+  stopAnimation();
+  steered = true;
+  hideCard();
+  spinning.value = true;
+  let last = performance.now();
+  const step = (now: number) => {
+    const { turn, zoom } = view.value;
+    view.value = { turn: clampTurn({ lon: turn.lon + Math.min(100, Math.max(0, now - last)) * 0.006, lat: turn.lat }), zoom };
+    last = now;
+    animation = requestAnimationFrame(step);
   };
-  const a = toVec(lat1, lon1);
-  const b = toVec(lat2, lon2);
-  const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
-  const omega = Math.acos(dot);
-  const sinOmega = Math.sin(omega);
-
-  const cmds: string[] = [];
-  let penDown = false;
-  for (let s = 0; s <= steps; s++) {
-    const t = s / steps;
-    let vx: number, vy: number, vz: number;
-    if (sinOmega < 1e-5) {
-      vx = a[0];
-      vy = a[1];
-      vz = a[2];
-    } else {
-      const k1 = Math.sin((1 - t) * omega) / sinOmega;
-      const k2 = Math.sin(t * omega) / sinOmega;
-      vx = k1 * a[0] + k2 * b[0];
-      vy = k1 * a[1] + k2 * b[1];
-      vz = k1 * a[2] + k2 * b[2];
-    }
-    const lat = Math.asin(Math.max(-1, Math.min(1, vz))) / DEG2RAD;
-    const lon = Math.atan2(vy, vx) / DEG2RAD;
-    const altitudeLift = 1 + Math.sin(t * Math.PI) * 0.045;
-    const proj = project3D(lon, lat);
-    if (proj.z >= -0.02) {
-      const lx = CX + (proj.x - CX) * altitudeLift;
-      const ly = CY + (proj.y - CY) * altitudeLift;
-      cmds.push(`${penDown ? "L" : "M"}${lx.toFixed(1)},${ly.toFixed(1)}`);
-      penDown = true;
-    } else {
-      penDown = false;
-    }
-  }
-  return cmds.join(" ");
+  animation = requestAnimationFrame(step);
 }
 
-const projectedArcs = computed(() =>
-  props.arcs
-    .map((arc) => ({
-      ...arc,
-      d: slerpGreatCircle(arc.fromLat, arc.fromLon, arc.toLat, arc.toLon),
-    }))
-    .filter((a) => a.d.length > 0),
+function clampZoom(zoom: number): number {
+  return Math.max(MIN_ZOOM, Math.min(maxZoom.value, zoom));
+}
+
+function setView(turn: Turn, zoom = view.value.zoom): void {
+  stopAnimation();
+  steered = true;
+  view.value = { turn: clampTurn(turn), zoom: clampZoom(zoom) };
+}
+
+function animateTo(turn: Turn, zoom: number, done?: () => void): void {
+  stopAnimation();
+  const from = view.value;
+  const to = { turn: clampTurn(turn), zoom: clampZoom(zoom) };
+  if (reducedMotion.value) {
+    view.value = to;
+    done?.();
+    return;
+  }
+  const started = performance.now();
+  const step = (now: number) => {
+    const linear = Math.max(0, Math.min(1, (now - started) / 320));
+    const t = 1 - Math.pow(1 - linear, 3);
+    view.value = linear < 1 ? { turn: turnBetween(from.turn, to.turn, t), zoom: from.zoom * Math.pow(to.zoom / from.zoom, t) } : to;
+    if (linear < 1) animation = requestAnimationFrame(step);
+    else {
+      animation = 0;
+      done?.();
+    }
+  };
+  animation = requestAnimationFrame(step);
+}
+
+function zoomBy(factor: number): void {
+  steered = true;
+  animateTo(view.value.turn, view.value.zoom * factor);
+}
+
+const points = computed(() =>
+  unrollPoints(
+    props.nodes
+      .filter((node) => typeof node.geo?.lat === "number" && typeof node.geo?.lon === "number")
+      .map((node) => ({ id: node.id, status: nodeStatus(node), ...project(node.geo!.lon!, node.geo!.lat!) })),
+  ),
+);
+const vectorAt = (x: number, y: number) => {
+  const { lon, lat } = degreesAt(x, y);
+  return vectorOf(lon, lat);
+};
+const homeTurn = computed(() => (points.value.length ? turnToward(points.value.map((point) => vectorAt(point.x, point.y))) : { lon: 0, lat: 20 }));
+
+function fitFleet(): void {
+  animateTo(homeTurn.value, 1);
+  steered = false;
+}
+
+function showPoints(target: readonly { x: number; y: number }[]): void {
+  if (!target.length) return;
+  steered = true;
+  hideCard();
+  const vectors = target.map((point) => vectorAt(point.x, point.y));
+  const turn = turnToward(vectors);
+  const front = viewFrom(turn, 1);
+  // The farthest of them from the middle sets how close the view may come.
+  const reach = Math.max(0.06, ...vectors.map((vector) => { const at = front(vector); return at.depth > 0 ? Math.hypot(at.x, at.y) : 1; }));
+  animateTo(turn, Math.min(8, 0.85 / reach));
+}
+
+// Until the operator turns it, the globe faces the fleet.
+watch(() => `${homeTurn.value.lon.toFixed(2)},${homeTurn.value.lat.toFixed(2)}`, () => {
+  if (!steered) view.value = { turn: homeTurn.value, zoom: view.value.zoom };
+}, { immediate: true });
+
+onBeforeUnmount(stopAnimation);
+
+/* ---------------------------------- marks ---------------------------------- */
+
+const CLUSTER_PX = 18;
+function hitRadius(count: number): number {
+  return coarse.value ? 22 : clusterRadius(count) + 4;
+}
+
+/** Marks merge by the flat map's rule at the same ground detail, so turning the globe never splits or joins one. */
+function clusteringAt(scale: number) {
+  return { radius: CLUSTER_PX / scale, reach: (count: number) => [{ dx: 0, dy: 0, r: hitRadius(count) / scale }] };
+}
+const flatScale = computed(() => flatScaleOf(radius.value));
+const clusters = computed<MapCluster[]>(() => {
+  if (!measured.value) return [];
+  const { radius: near, reach } = clusteringAt(flatScale.value);
+  return clusterPoints(points.value, near, reach).sort((a, b) => a.ids.length - b.ids.length || a.key.localeCompare(b.key));
+});
+const placed = computed(() => clusters.value.map((cluster) => ({ cluster, vector: vectorAt(cluster.x, cluster.y) })));
+/** The marks on the near side, in px from the middle of the globe. */
+const marks = computed(() => placed.value.map(({ cluster, vector }) => ({ cluster, ...see.value(vector) })).filter((mark) => mark.depth > 0.02));
+const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])));
+
+function placeOf(ids: readonly string[]): string {
+  const where = clusterPlace(ids.map((id) => byId.value.get(id)?.geo));
+  if (where.kind === "city") return [where.city, where.country].filter(Boolean).join(", ");
+  if (where.kind === "country") return countryName(where.country, locale.value);
+  return where.kind === "places" ? t("fleet.map.cluster.places", { n: where.count }) : t("fleet.map.cluster.somewhere");
+}
+function nameOf(id: string): string {
+  return byId.value.get(id)?.name || id;
+}
+function membersInOrder(ids: readonly string[]): FleetMapNode[] {
+  return ids
+    .map((id) => byId.value.get(id))
+    .filter((node): node is FleetMapNode => !!node)
+    .sort((a, b) => compareByAttention(a, b) || (a.name || a.id).localeCompare(b.name || b.id));
+}
+function badgeOf(ids: readonly string[]): ServiceBadge | undefined {
+  return props.showServices && props.facts?.services ? serviceBadge(ids, props.facts.services) : undefined;
+}
+function groupColor(ids: readonly string[]): string | undefined {
+  return props.showGroups ? ids.map((id) => props.groupColorsByNode?.get(id)).find(Boolean) : undefined;
+}
+
+/** The zoom that splits each pile, where one does. */
+const splits = computed(() => {
+  const byPoint = new Map(points.value.map((point) => [point.id, point]));
+  return new Map(
+    clusters.value.map((cluster) => [
+      cluster.key,
+      cluster.ids.length > 1 ? zoomToSplit(cluster.ids.map((id) => byPoint.get(id)!), clusteringAt, flatScale.value, flatScaleOf(wholeRadius.value * maxZoom.value)) : undefined,
+    ]),
+  );
+});
+function hintOf(cluster: MapCluster): string {
+  if (cluster.ids.length === 1) return t("fleet.map.card.hintOpen");
+  return t(splits.value.get(cluster.key) ? "fleet.map.card.hintZoom" : "fleet.map.card.hintList");
+}
+
+const labels = computed(
+  () =>
+    new Map(
+      clusters.value.map((cluster) => {
+        const { ids, down } = cluster;
+        const place = placeOf(ids);
+        const parts = [ids.length === 1 ? t("fleet.map.cluster.one", { name: nameOf(ids[0]!), place }) : t("fleet.map.cluster.many", { n: ids.length, place })];
+        if (down > 0 && ids.length > 1) parts.push(t("fleet.map.cluster.down", { n: down }));
+        const badge = badgeOf(ids);
+        if (badge) parts.push(t("fleet.map.card.pileServices", { n: badge.total }, badge.total));
+        if (badge?.failed) parts.push(t("fleet.map.card.failed", { n: badge.failed }));
+        if (ids.length > 1) parts.push(hintOf(cluster));
+        return [cluster.key, parts.join(", ")];
+      }),
+    ),
 );
 
-interface GlobeCluster {
-  id: string;
-  x: number;
-  y: number;
-  z: number;
-  place: string;
-  nodes: Node[];
-  downCount: number;
-  workloadCount: number;
-  netBps: number;
-  groupHex?: string;
-  tone: "ok" | "warn" | "down";
+/* --------------------------------- pointer --------------------------------- */
+
+const pointers = new Map<number, { x: number; y: number }>();
+/** Where the one finger or the mouse went down and what the globe showed then; or the two fingers of a pinch. */
+let press: { x: number; y: number; turn: Turn; moved: boolean } | null = null;
+let pinch: { distance: number; zoom: number } | null = null;
+const turning = ref(false);
+let suppressClickUntil = 0;
+
+function spanOf(): number {
+  const [a, b] = [...pointers.values()];
+  return a && b ? Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) : 1;
 }
 
-const clusters = computed<GlobeCluster[]>(() => {
-  const buckets = new Map<string, Node[]>();
-  for (const n of props.nodes) {
-    if (typeof n.geo?.lat !== "number" || typeof n.geo?.lon !== "number") continue;
-    // Bucket by ~1.5 deg cell at zoom 1, finer as zoom grows
-    const cell = 2.2 / Math.max(1, zoom.value);
-    const ky = Math.round(n.geo.lat / cell);
-    const kx = Math.round(n.geo.lon / cell);
-    const key = `${ky}:${kx}`;
-    const list = buckets.get(key) ?? [];
-    list.push(n);
-    buckets.set(key, list);
-  }
+function onPointerDown(event: PointerEvent): void {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  stopAnimation();
+  if (event.isPrimary) pointers.clear();
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pointers.size === 2) {
+    pinch = { distance: spanOf(), zoom: view.value.zoom };
+    press = null;
+    hideCard();
+    for (const id of pointers.keys()) svg.value?.setPointerCapture?.(id);
+  } else if (pointers.size === 1) press = { x: event.clientX, y: event.clientY, turn: view.value.turn, moved: false };
+}
 
-  const out: GlobeCluster[] = [];
-  for (const [key, list] of buckets) {
-    const avgLat = list.reduce((s, n) => s + (n.geo?.lat ?? 0), 0) / list.length;
-    const avgLon = list.reduce((s, n) => s + (n.geo?.lon ?? 0), 0) / list.length;
-    const p = project3D(avgLon, avgLat);
-    if (p.z < 0) continue; // hidden on far side of Earth
-    let downCount = 0;
-    let degraded = 0;
-    let wlCount = 0;
-    let netBps = 0;
-    let groupHex: string | undefined;
-    for (const n of list) {
-      const st = nodeStatus(n);
-      if (st === "offline" || st === "never_reported") downCount++;
-      else if (st === "degraded") degraded++;
-      wlCount += props.workloadCounts.get(n.id) ?? 0;
-      netBps += (n.metrics?.net_rx_speed ?? 0) + (n.metrics?.net_tx_speed ?? 0);
-      if (!groupHex) groupHex = props.groupColorsByNode.get(n.id);
-    }
-    const sample = list[0]!;
-    const place = [sample.geo?.city, sample.geo?.country].filter(Boolean).join(", ") || sample.name;
-    out.push({
-      id: key,
-      x: p.x,
-      y: p.y,
-      z: p.z,
-      place,
-      nodes: list,
-      downCount,
-      workloadCount: wlCount,
-      netBps,
-      groupHex,
-      tone: downCount > 0 ? "down" : degraded > 0 ? "warn" : "ok",
-    });
+function onPointerMove(event: PointerEvent): void {
+  if (!pointers.has(event.pointerId)) {
+    pointAtCable(event);
+    return;
   }
-  return out.sort((a, b) => a.z - b.z);
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch) {
+    setView(view.value.turn, pinch.zoom * (spanOf() / pinch.distance));
+    return;
+  }
+  if (!press) return;
+  const dx = event.clientX - press.x;
+  const dy = event.clientY - press.y;
+  if (!press.moved) {
+    if (Math.abs(dx) + Math.abs(dy) <= 4) return;
+    press.moved = true;
+    turning.value = true;
+    svg.value?.setPointerCapture?.(event.pointerId);
+    hideCard();
+  }
+  setView(dragTurn(press.turn, dx, dy, radius.value));
+}
+
+function onPointerUp(event: PointerEvent): void {
+  if (!pointers.delete(event.pointerId)) return;
+  if (svg.value?.hasPointerCapture?.(event.pointerId)) svg.value.releasePointerCapture(event.pointerId);
+  const ended = press;
+  if (pinch || ended?.moved) suppressClickUntil = Date.now() + 200;
+  if (pinch) {
+    pinch = null;
+    const [rest] = [...pointers.values()];
+    press = rest ? { ...rest, turn: view.value.turn, moved: true } : null;
+    return;
+  }
+  press = null;
+  turning.value = false;
+  if (ended && !ended.moved && event.type !== "pointercancel" && !(event.target as Element | null)?.closest?.("[data-marker]")) {
+    hideCard();
+    pointAtCable(event);
+  }
+}
+
+function onWheel(event: WheelEvent): void {
+  event.preventDefault();
+  hideCard();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+  setView(view.value.turn, view.value.zoom * Math.exp(-event.deltaY * unit * (event.ctrlKey || event.metaKey ? 0.01 : 0.0025)));
+}
+
+/* --------------------------------- cables --------------------------------- */
+
+const cableHit = shallowRef<CableHit | null>(null);
+const cablePointer = ref({ x: 0, y: 0 });
+
+function pointAtCable(event: PointerEvent): void {
+  let hit: CableHit | null = null;
+  const rect = svg.value?.getBoundingClientRect();
+  if (props.cables && rect && !(event.target as Element | null)?.closest?.("[data-marker], [data-link], [data-arc]")) {
+    const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const under = degreesUnder(view.value.turn, radius.value, at.x - centre.value.x, at.y - centre.value.y);
+    if (under) {
+      const spot = project(under.lon, under.lat);
+      hit = cableAt(props.cables, spot.x, spot.y, (event.pointerType === "touch" ? 16 : 6) / flatScale.value);
+      if (hit && !sameHit(hit, cableHit.value)) cablePointer.value = at;
+    }
+  }
+  if (!sameHit(hit, cableHit.value)) cableHit.value = hit;
+}
+function onLeave(event: PointerEvent): void {
+  if (event.pointerType !== "touch") cableHit.value = null;
+}
+watch(() => props.cables, () => (cableHit.value = null));
+const litCables = computed<ReadonlySet<number>>(() => {
+  if (!props.cables) return new Set();
+  const lit = new Set(cablesOfHit(props.cables, cableHit.value));
+  if (props.listedCable != null) lit.add(props.listedCable);
+  return lit;
 });
 
-const hoveredCluster = computed(
-  () => clusters.value.find((c) => c.id === hoveredClusterId.value) ?? null,
-);
+/* ----------------------------------- card ----------------------------------- */
 
-function onClusterClick(c: GlobeCluster, e: MouseEvent) {
-  if (dragMoved) return;
-  emit(
-    "select",
-    c.nodes.map((n) => n.id),
-    e.currentTarget as Element,
-  );
+type Hot = { kind: "mark" | "arc" | "link"; key: string };
+const hovered = ref<Hot | null>(null);
+const focused = ref<Hot | null>(null);
+const tapped = ref<Hot | null>(null);
+const keyFocus = ref<string | null>(null);
+const linePointer = ref({ x: 0, y: 0 });
+const cardBox = ref<HTMLElement | null>(null);
+let hideTimer: ReturnType<typeof setTimeout> | undefined;
+const hot = computed(() => hovered.value ?? focused.value ?? tapped.value);
+
+function onEnter(event: PointerEvent, target: Hot): void {
+  if (event.pointerType === "touch" || turning.value) return;
+  clearTimeout(hideTimer);
+  const rect = svg.value!.getBoundingClientRect();
+  linePointer.value = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  hovered.value = target;
 }
+/** A short grace, so the pointer can cross from a mark onto its card. */
+function onLeaveHot(): void {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => (hovered.value = null), 140);
+}
+function keepCard(): void {
+  clearTimeout(hideTimer);
+}
+function hideCard(): void {
+  clearTimeout(hideTimer);
+  hovered.value = null;
+  focused.value = null;
+  tapped.value = null;
+  cableHit.value = null;
+}
+onBeforeUnmount(() => clearTimeout(hideTimer));
+
+const CARD_W = 288;
+const docked = computed(() => width.value - props.inset.left - props.inset.right < CARD_W * 2);
+function besideSpot(at: { x: number; y: number }, reach: number): Record<string, string> {
+  if (docked.value) return { left: `${props.inset.left + 8}px`, width: `${width.value - props.inset.left - props.inset.right - 16}px`, bottom: `${props.inset.bottom + (props.cables ? 38 : 8)}px`, maxHeight: "60%" };
+  const right = width.value - props.inset.right;
+  const left = at.x + reach + 10 + CARD_W <= right ? at.x + reach + 10 : at.x - reach - 10 - CARD_W;
+  const style: Record<string, string> = { left: `${Math.max(4, left)}px` };
+  if (at.y > height.value / 2) return { ...style, bottom: `${Math.max(4, height.value - at.y - 16)}px`, maxHeight: `${Math.max(120, at.y + 12)}px` };
+  return { ...style, top: `${Math.max(4, at.y - 16)}px`, maxHeight: `${Math.max(120, height.value - at.y + 12)}px` };
+}
+
+function linesOf(id: string): { count: number; machines: number } {
+  const own = props.links.filter((link) => link.fromNodeId === id || link.toNodeId === id);
+  return { count: own.reduce((sum, link) => sum + link.lineCount, 0), machines: new Set(own.map((link) => (link.fromNodeId === id ? link.toNodeId : link.fromNodeId))).size };
+}
+
+const card = computed(() => {
+  const target = hot.value;
+  if (!target || turning.value) return null;
+  if (target.kind === "link") {
+    const lines = linkSummary.value.links.find((entry) => entry.key === target.key);
+    if (!lines) return null;
+    const place = (key: string) => {
+      const ids = clusters.value.find((cluster) => cluster.key === key)?.ids ?? [];
+      return ids.length === 1 ? nameOf(ids[0]!) : placeOf(ids);
+    };
+    return { mode: "link" as const, nodes: [], place: "", hint: t("fleet.map.links.straight"), style: besideSpot(linePointer.value, 4), link: { lines, from: place(lines.a), to: place(lines.b), nameOf } };
+  }
+  const mark = marks.value.find((entry) => entry.cluster.key === target.key);
+  if (!mark) return null;
+  const nodes = membersInOrder(mark.cluster.ids);
+  const at = target.kind === "arc" ? linePointer.value : { x: centre.value.x + mark.x, y: centre.value.y + mark.y };
+  const shown = { nodes, place: placeOf(mark.cluster.ids), style: besideSpot(at, hitRadius(nodes.length)) };
+  if (target.kind === "arc") return { ...shown, mode: "arc" as const, hint: t("fleet.map.card.hintArc") };
+  if (nodes.length === 1) return { ...shown, mode: "node" as const, hint: t(tapped.value ? "fleet.map.card.openNode" : "fleet.map.card.hintOpen"), lines: linesOf(nodes[0]!.id) };
+  return { ...shown, mode: "pile" as const, hint: hintOf(mark.cluster) };
+});
+
+/* ---------------------------------- lines ---------------------------------- */
+
+const markOf = computed(() => new Map(clusters.value.flatMap((cluster) => cluster.ids.map((id) => [id, cluster.key] as const))));
+const vectorOfMark = computed(() => new Map(placed.value.map(({ cluster, vector }) => [cluster.key, vector])));
+const linkSummary = computed(() => linksBetweenMarks(props.links, markOf.value));
+watch(() => `${linkSummary.value.inside},${linkSummary.value.offMap}`, () => emit("undrawn", { inside: linkSummary.value.inside, offMap: linkSummary.value.offMap }), { immediate: true });
+
+function pathBetween(a: string, b: string): string {
+  const from = vectorOfMark.value.get(a);
+  const to = vectorOfMark.value.get(b);
+  return from && to ? overGlobe(from, to, see.value, radius.value) : "";
+}
+const drawnLinks = computed(() => linkSummary.value.links.map((link) => ({ ...link, width: linkWidth(link.forward + link.back), d: pathBetween(link.a, link.b) })).filter((link) => link.d));
+
+const ARC_CLASS: Record<ArcTone["tone"], string> = {
+  success: "stroke-success",
+  "chart-2": "stroke-chart-2",
+  warning: "stroke-warning",
+  destructive: "stroke-destructive",
+  failing: "stroke-destructive",
+  unknown: "stroke-white/45",
+};
+const drawnArcs = computed(() => {
+  const latency = props.facts?.latency;
+  const source = latency && props.arcs && props.facts?.latencyState === "ready" ? markOf.value.get(latency.sourceId) : undefined;
+  if (!latency || !source) return [];
+  return clusters.value.flatMap((cluster) => {
+    if (cluster.key === source) return [];
+    const tone = clusterArcTone(cluster.ids.map((id) => latency.readings.get(id)), latency.lossAttention);
+    const d = tone ? pathBetween(source, cluster.key) : "";
+    return tone && d ? [{ key: cluster.key, a: source, b: cluster.key, tone, d }] : [];
+  });
+});
+function dashOf(tone: ArcTone): string | undefined {
+  if (tone.tone === "failing" || tone.tone === "unknown") return "1.5 3.5";
+  return tone.lossy ? "7 4" : undefined;
+}
+
+const OPACITY = { plain: 0.62, dim: 0.12, lit: 1 } as const;
+const lineFocus = computed<LinkFocus>(() => {
+  const target = hot.value;
+  if (!target || turning.value) return null;
+  return target.kind === "mark" ? { mark: target.key } : { link: target.kind === "arc" ? `arc ${target.key}` : target.key };
+});
+
+/* ----------------------------------- keys ----------------------------------- */
+
+const focusKey = ref<string | null>(null);
+const tabKey = computed(() => {
+  if (focusKey.value && marks.value.some((mark) => mark.cluster.key === focusKey.value)) return focusKey.value;
+  return [...marks.value].sort((a, b) => a.x - b.x || a.y - b.y)[0]?.cluster.key;
+});
+
+function noteFocus(element: Element, key: string): void {
+  focusKey.value = key;
+  if (!element.matches(":focus-visible")) return;
+  keyFocus.value = key;
+  focused.value = { kind: "mark", key };
+  const mark = marks.value.find((entry) => entry.cluster.key === key);
+  const at = mark && { x: centre.value.x + mark.x, y: centre.value.y + mark.y };
+  const inView = at && at.x > props.inset.left + 24 && at.x < width.value - props.inset.right - 24 && at.y > props.inset.top + 24 && at.y < height.value - props.inset.bottom - 24;
+  // Near the globe's edge a mark is seen from the side: turn it to the front.
+  if (mark && (mark.depth < 0.35 || !inView)) {
+    steered = true;
+    animateTo(degreesAt(mark.cluster.x, mark.cluster.y), view.value.zoom);
+  }
+}
+function focusMark(key: string): void {
+  focusKey.value = key;
+  void nextTick(() => {
+    const element = svg.value?.querySelector<SVGElement>(`[data-marker="${CSS.escape(`c:${key}`)}"]`);
+    element?.focus({ preventScroll: true });
+    if (element && element === document.activeElement) noteFocus(element, key);
+  });
+}
+function onBlur(event: FocusEvent): void {
+  keyFocus.value = null;
+  if (!cardBox.value?.contains(event.relatedTarget as Element | null)) focused.value = null;
+}
+function onCardFocusOut(event: FocusEvent): void {
+  if (!cardBox.value?.contains(event.relatedTarget as Element | null)) focused.value = null;
+}
+function onCardEscape(): void {
+  if (focused.value) focusMark(focused.value.key);
+  else hideCard();
+}
+
+const ARROWS: Record<string, MapDirection> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+
+function onMarkKeydown(event: KeyboardEvent, cluster: MapCluster): void {
+  const direction = ARROWS[event.key];
+  if (direction) {
+    const from = marks.value.find((mark) => mark.cluster.key === cluster.key);
+    const next = from && nearestInDirection(from, marks.value.filter((mark) => mark !== from).map((mark) => ({ key: mark.cluster.key, x: mark.x, y: mark.y })), direction);
+    if (next) focusMark(next);
+  } else if (event.key === "Enter" || event.key === " ") activate(cluster, event.currentTarget as Element, true);
+  else if (event.key === "Escape" && card.value) hideCard();
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function onMapKeydown(event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === "+" || event.key === "=") zoomBy(1.6);
+  else if (event.key === "-" || event.key === "_") zoomBy(1 / 1.6);
+  else if (event.key === "0") fitFleet();
+  else return;
+  event.preventDefault();
+}
+
+function activate(cluster: MapCluster, opener: Element, fromKeyboard = false): void {
+  if (Date.now() < suppressClickUntil) return;
+  const split = splits.value.get(cluster.key);
+  if (split) {
+    hideCard();
+    steered = true;
+    animateTo(degreesAt(cluster.x, cluster.y), view.value.zoom * (split / flatScale.value), () => {
+      if (fromKeyboard && !svg.value?.querySelector(`[data-marker="${CSS.escape(`c:${cluster.key}`)}"]`)) svg.value?.focus({ preventScroll: true });
+    });
+    return;
+  }
+  // A finger has no hover: the first tap on a machine shows its card.
+  if (cluster.ids.length === 1 && coarse.value && !fromKeyboard && tapped.value?.key !== cluster.key) {
+    hideCard();
+    tapped.value = { kind: "mark", key: cluster.key };
+    return;
+  }
+  hideCard();
+  emit("select", membersInOrder(cluster.ids).map((node) => node.id), opener);
+}
+
+function openFromCard(): void {
+  const id = card.value?.nodes[0]?.id;
+  const key = tapped.value?.key;
+  if (!id || !key) return;
+  const opener = svg.value?.querySelector(`[data-marker="${CSS.escape(`c:${key}`)}"]`) ?? svg.value!;
+  hideCard();
+  emit("select", [id], opener);
+}
+
+function ringFor(cluster: MapCluster): { cls: string; width: number } | undefined {
+  if (keyFocus.value === cluster.key) return { cls: "stroke-white", width: 2.5 };
+  if (cluster.ids.some((id) => props.activeIds.includes(id))) return { cls: "stroke-white", width: 1.5 };
+  return hot.value?.kind === "mark" && hot.value.key === cluster.key ? { cls: "stroke-white/60", width: 1.5 } : undefined;
+}
+
+/** The page folds the flat map's spread through this; the globe has none. */
+defineExpose({ collapse: () => undefined, showPoints });
 </script>
 
 <template>
-  <div
-    class="relative overflow-hidden rounded-lg border border-border bg-[#070d16] text-white select-none"
-    style="min-height: 460px"
-  >
-    <!-- Top-left slot for shared map layer controls -->
-    <div class="absolute left-3 top-3 z-10 flex max-w-[calc(100%-7rem)] flex-wrap items-center gap-1.5">
-      <slot name="controls" />
-    </div>
-
-    <!-- Top-right Globe Controls -->
-    <div class="absolute right-3 top-3 z-10 flex items-center gap-1">
-      <button
-        type="button"
-        :class="
-          cn(
-            'inline-flex h-8 items-center rounded-md border px-2 text-xs font-medium transition-colors',
-            autoSpin
-              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-              : 'border-white/15 bg-black/55 text-white/80 hover:bg-black/75',
-          )
-        "
-        :aria-pressed="autoSpin"
-        @click="autoSpin = !autoSpin"
+  <div class="absolute inset-0">
+    <div class="relative size-full overflow-hidden bg-[oklch(0.14_0.02_265)]">
+      <MapBackdrop v-if="measured" :frame="frame" :globe="globe" :cables="cables" :lit="litCables" />
+      <svg
+        ref="svg"
+        :class="cn('relative block size-full touch-none select-none outline-none', turning ? 'cursor-grabbing' : 'cursor-grab')"
+        role="group"
+        :aria-label="$t('fleet.map.globe.aria', { located: points.length, total: nodes.length })"
+        aria-describedby="fleet-map-keys"
+        tabindex="-1"
+        data-testid="fleet-globe"
+        :data-zoom="view.zoom"
+        @wheel="onWheel"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerUp"
+        @pointerleave="onLeave"
+        @keydown="onMapKeydown"
       >
-        Spin
-      </button>
-      <button
-        type="button"
-        class="inline-flex size-8 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white/85 hover:bg-black/75"
-        aria-label="Zoom in"
-        @click="zoom = Math.min(3.2, zoom * 1.2)"
-      >
-        <Plus class="size-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="inline-flex size-8 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white/85 hover:bg-black/75"
-        aria-label="Zoom out"
-        @click="zoom = Math.max(0.75, zoom / 1.2)"
-      >
-        <Minus class="size-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="inline-flex size-8 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white/85 hover:bg-black/75"
-        aria-label="Reset globe orientation"
-        @click="resetView"
-      >
-        <RotateCcw class="size-3.5" aria-hidden="true" />
-      </button>
-    </div>
-
-    <svg
-      :viewBox="`0 0 ${VIEW_W} ${VIEW_H}`"
-      class="block h-[480px] w-full cursor-grab active:cursor-grabbing"
-      role="img"
-      aria-label="3D Sovereign Fleet Globe"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
-      @wheel="onWheel"
-    >
-      <defs>
-        <radialGradient id="globe-ocean" cx="38%" cy="34%" r="68%">
-          <stop offset="0%" stop-color="#13253e" />
-          <stop offset="65%" stop-color="#091322" />
-          <stop offset="100%" stop-color="#050a13" />
-        </radialGradient>
-        <radialGradient id="globe-atmo" cx="50%" cy="50%" r="50%">
-          <stop offset="86%" stop-color="#22d3ee" stop-opacity="0" />
-          <stop offset="96%" stop-color="#22d3ee" stop-opacity="0.16" />
-          <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
-        </radialGradient>
-      </defs>
-
-      <!-- Atmospheric outer halo & ocean sphere -->
-      <circle :cx="CX" :cy="CY" :r="radius * 1.07" fill="url(#globe-atmo)" />
-      <circle
-        :cx="CX"
-        :cy="CY"
-        :r="radius"
-        fill="url(#globe-ocean)"
-        stroke="rgba(56, 189, 248, 0.28)"
-        stroke-width="1.2"
-      />
-
-      <!-- Lat/Lon Graticule -->
-      <path :d="graticulePath" fill="none" stroke="rgba(148, 163, 184, 0.11)" stroke-width="0.75" />
-
-      <!-- Natural Earth Landmasses -->
-      <path
-        :d="landPath"
-        fill="rgba(30, 58, 95, 0.35)"
-        stroke="rgba(125, 211, 252, 0.36)"
-        stroke-width="0.9"
-        stroke-linejoin="round"
-      />
-
-      <!-- Great-Circle Multi-Layer Arcs (VPN Hops / Latency Probes) -->
-      <g>
-        <path
-          v-for="arc in projectedArcs"
-          :key="arc.id"
-          :d="arc.d"
-          fill="none"
-          :stroke="arc.color"
-          :stroke-width="arc.kind === 'vpn' ? 1.85 : 1.35"
-          :stroke-dasharray="arc.dashed ? '4 4' : undefined"
-          stroke-linecap="round"
-          opacity="0.82"
-        />
-      </g>
-
-      <!-- Node & Cluster Pins -->
-      <g>
-        <g
-          v-for="c in clusters"
-          :key="c.id"
-          :transform="`translate(${c.x.toFixed(1)}, ${c.y.toFixed(1)})`"
-          class="cursor-pointer"
-          tabindex="0"
-          role="button"
-          :aria-label="`${c.place}: ${c.nodes.length} nodes`"
-          @click="onClusterClick(c, $event)"
-          @pointerenter="hoveredClusterId = c.id"
-          @pointerleave="hoveredClusterId === c.id && (hoveredClusterId = null)"
-        >
-          <!-- Group Membership Halo -->
-          <circle
-            v-if="showGroups && c.groupHex"
-            :r="c.nodes.length > 1 ? 15 : 11"
-            fill="none"
-            :stroke="c.groupHex"
-            stroke-width="1.75"
-            opacity="0.75"
-          />
-
-          <!-- Main Cluster Marker -->
-          <circle
-            :r="c.nodes.length > 1 ? 10.5 : 6.5"
-            :fill="c.tone === 'down' ? '#ef4444' : c.tone === 'warn' ? '#f59e0b' : '#10b981'"
-            stroke="#06101b"
-            stroke-width="1.8"
-          />
-
-          <text
-            v-if="c.nodes.length > 1"
-            y="3.5"
-            text-anchor="middle"
-            class="fill-slate-950 font-mono text-[10px] font-bold"
+        <g :transform="`translate(${centre.x} ${centre.y})`">
+          <g v-if="drawnLinks.length" fill="none" stroke-linecap="round" data-testid="fleet-map-links">
+            <g
+              v-for="link in drawnLinks"
+              :key="link.key"
+              :data-link="link.key"
+              :data-state="linkEmphasis(link, lineFocus)"
+              :opacity="OPACITY[linkEmphasis(link, lineFocus)]"
+              @pointerenter="onEnter($event, { kind: 'link', key: link.key })"
+              @pointerleave="onLeaveHot"
+            >
+              <path :d="link.d" :stroke="linkEmphasis(link, lineFocus) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="link.width" pointer-events="none" />
+              <path :d="link.d" stroke="transparent" :stroke-width="Math.max(10, link.width + 6)" pointer-events="stroke" />
+            </g>
+          </g>
+          <g v-if="drawnArcs.length" fill="none" stroke-linecap="round" data-testid="fleet-map-arcs">
+            <g
+              v-for="arc in drawnArcs"
+              :key="arc.key"
+              :data-arc="arc.key"
+              :data-tone="arc.tone.tone"
+              :opacity="OPACITY[linkEmphasis({ ...arc, key: `arc ${arc.key}` }, lineFocus)]"
+              @pointerenter="onEnter($event, { kind: 'arc', key: arc.key })"
+              @pointerleave="onLeaveHot"
+            >
+              <path :d="arc.d" :class="ARC_CLASS[arc.tone.tone]" stroke-width="1.75" :stroke-dasharray="dashOf(arc.tone)" pointer-events="none" />
+              <path :d="arc.d" stroke="transparent" stroke-width="10" pointer-events="stroke" />
+            </g>
+          </g>
+          <g
+            v-for="{ cluster, x, y } in marks"
+            :key="cluster.key"
+            :transform="`translate(${x.toFixed(2)} ${y.toFixed(2)})`"
+            role="button"
+            :tabindex="tabKey === cluster.key ? 0 : -1"
+            :aria-label="labels.get(cluster.key)"
+            class="cursor-pointer outline-none"
+            :data-marker="`c:${cluster.key}`"
+            :data-count="cluster.ids.length"
+            :data-hot="(hot?.kind === 'mark' && hot.key === cluster.key) || undefined"
+            @click.stop="activate(cluster, $event.currentTarget as Element)"
+            @keydown="onMarkKeydown($event, cluster)"
+            @pointerenter="onEnter($event, { kind: 'mark', key: cluster.key })"
+            @pointerleave="onLeaveHot"
+            @focus="noteFocus($event.target as Element, cluster.key)"
+            @blur="onBlur"
           >
-            {{ c.nodes.length }}
-          </text>
-
-          <!-- Hosted Cloud Workload / Service Badge -->
-          <g v-if="showWorkloads && c.workloadCount > 0" transform="translate(9, -9)">
-            <rect x="-7" y="-6" width="14" height="12" rx="3" fill="#0ea5e9" stroke="#06101b" stroke-width="1" />
-            <text y="3" text-anchor="middle" class="fill-slate-950 font-mono text-[8px] font-bold">
-              {{ c.workloadCount }}
-            </text>
+            <circle :r="hitRadius(cluster.ids.length)" fill="transparent" />
+            <FleetMapMark :count="cluster.ids.length" :down="cluster.down" :tone="cluster.tone" :ring="ringFor(cluster)" :group-color="groupColor(cluster.ids)" :services="badgeOf(cluster.ids)" />
           </g>
         </g>
-      </g>
-    </svg>
-
-    <!-- Floating Hover Inspection Card -->
-    <div
-      v-if="hoveredCluster"
-      class="pointer-events-none absolute bottom-3 left-3 z-20 max-w-xs rounded-lg border border-white/15 bg-slate-950/90 px-3 py-2 text-xs shadow-xl"
-    >
-      <div class="flex items-center justify-between gap-3">
-        <span class="font-semibold text-white">{{ hoveredCluster.place }}</span>
-        <span class="font-mono text-[11px] text-emerald-300">{{ hoveredCluster.nodes.length }} node(s)</span>
-      </div>
-      <div class="mt-1 space-y-0.5 font-mono text-[11px] text-slate-300">
-        <div v-for="n in hoveredCluster.nodes.slice(0, 4)" :key="n.id" class="truncate">
-          • {{ n.name || n.id }}
-        </div>
-        <div v-if="hoveredCluster.nodes.length > 4" class="text-slate-400">
-          +{{ hoveredCluster.nodes.length - 4 }} more
-        </div>
-      </div>
-      <div v-if="hoveredCluster.netBps > 0 || hoveredCluster.workloadCount > 0" class="mt-1.5 flex items-center gap-3 border-t border-white/10 pt-1 font-mono text-[10px] text-sky-300">
-        <span v-if="hoveredCluster.netBps > 0">{{ formatBytesPerSec(hoveredCluster.netBps) }}</span>
-        <span v-if="hoveredCluster.workloadCount > 0">{{ hoveredCluster.workloadCount }} workload(s)</span>
-      </div>
+      </svg>
     </div>
+
+    <!-- Right after the globe, so Tab goes from a mark into its card. -->
+    <div ref="cardBox" @pointerenter="keepCard" @pointerleave="onLeaveHot" @focusout="onCardFocusOut" @keydown.esc.stop.prevent="onCardEscape">
+      <FleetMapCard
+        v-if="card"
+        class="absolute z-30"
+        :style="card.style"
+        :mode="card.mode"
+        :nodes="card.nodes"
+        :place="card.place"
+        :facts="facts"
+        :hint="card.hint"
+        :lines="'lines' in card ? card.lines : undefined"
+        :link="'link' in card ? card.link : undefined"
+        :openable="!!tapped"
+        @open="openFromCard"
+      />
+    </div>
+    <MapCableCard v-if="cables && cableHit && !card && !turning" class="absolute z-30" :style="besideSpot(cablePointer, 6)" :layer="cables" :hit="cableHit" />
+
+    <MapZoomControls
+      class="absolute z-10"
+      :style="{ right: `${inset.right + 12}px`, bottom: `${inset.bottom + 12}px` }"
+      :can-zoom-in="view.zoom < maxZoom * 0.999"
+      :can-zoom-out="view.zoom > MIN_ZOOM * 1.001"
+      :can-fit="points.length > 0"
+      @zoom-in="zoomBy(1.6)"
+      @zoom-out="zoomBy(1 / 1.6)"
+      @fit="fitFleet"
+    >
+      <template #default="slot">
+        <button v-if="!reducedMotion" type="button" :class="[slot.buttonClass, spinning && 'bg-accent']" :aria-pressed="spinning" :aria-label="$t('fleet.map.globe.spin')" :title="$t('fleet.map.globe.spin')" @click="toggleSpin">
+          <Orbit class="size-4" aria-hidden="true" />
+        </button>
+        <slot name="buttons" v-bind="slot" />
+      </template>
+    </MapZoomControls>
   </div>
 </template>
