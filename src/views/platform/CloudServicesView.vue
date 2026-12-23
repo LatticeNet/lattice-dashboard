@@ -341,7 +341,7 @@ async function submitRoute() {
     <LayerTabs v-model="layer" :tabs="tabs" :label="$t('platform.cloud.tabsLabel')" />
 
     <template v-if="layer === 'services'">
-      <ServiceRoster :source="services" @registered="onServiceRegistered" />
+      <ServiceRoster :source="services" :nodes="nodes" @registered="onServiceRegistered" />
       <ServiceCleanup />
     </template>
 

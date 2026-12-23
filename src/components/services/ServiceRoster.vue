@@ -11,8 +11,12 @@
  *
  * The read belongs to whoever needs its totals: a page that prints them
  * passes its own `source` (useServiceReport); otherwise the list reads for
- * itself. Search, state, category and grouping are filtered here and kept in
- * the address under the state key; system parts are asked from the server.
+ * itself. The query, state, category and grouping are worked out here and kept
+ * in the address under the state key; system parts are asked from the server.
+ *
+ * The query field speaks the list query (serviceQuery.ts names the fields).
+ * The state chips, the category and the grouping are shortcuts beside it: they
+ * apply to what the query keeps, and the counts on the chips count that.
  *
  * A row that an open incident is about says so in words beside its name and
  * leads to the incident. A link can name one row (`<state key>.row`): the
@@ -24,15 +28,17 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
-import { BookmarkPlus, CircleHelp, CircleX, Globe, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
+import { BookmarkPlus, CircleHelp, CircleX, Globe, LoaderCircle, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
 
-import { api, type FleetService, type Incident, type ServiceHealth } from "@/lib/api";
-import { useAsyncData } from "@/composables/useAsyncData";
+import { api, type FleetService, type GroupView, type Incident, type Node, type ServiceHealth } from "@/lib/api";
+import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
+import { useListQuery, useQueryText } from "@/composables/useListQuery";
 import { rowSelector } from "@/composables/routeOpenModel";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { useProof } from "@/composables/useProof";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { formatAge, formatCount } from "@/lib/format";
+import { withoutSorts } from "@/lib/query/syntax";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
@@ -41,14 +47,15 @@ import { activeIncidentsQuery, marksNotice, serviceMarks, type ServiceMark } fro
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import ListQueryBar from "@/components/common/ListQueryBar.vue";
 import RowMenu from "@/components/common/RowMenu.vue";
 import type { RowGroup } from "@/components/common/tableGroupModel";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 
 import ServiceCoverageLine from "./ServiceCoverageLine.vue";
+import { SERVICE_QUERY_EXAMPLES, SERVICE_QUERY_SAMPLES, plainTextQuery, queryNeeds, queryPending, serviceQuerySchema } from "./serviceQuery";
 import {
   HEALTH_ORDER,
   OTHER_GROUP,
@@ -79,6 +86,7 @@ import {
   sortServices,
   summarizeCoverage,
   summarizePorts,
+  systemParts,
   type HealthFilter,
   type PortReach,
   type PortSummary,
@@ -92,6 +100,8 @@ const props = defineProps<{
   nodeId?: string;
   /** The page's own read, when the page prints its totals. Left out, the list reads for itself. */
   source?: ServiceReportSource;
+  /** The fleet's nodes, so a service can be found by its machine's tag, group, region or provider. Left out, those fields are too. */
+  nodes?: Pick<AsyncData<Node[]>, "data" | "error">;
 }>();
 
 const emit = defineEmits<{
@@ -130,10 +140,9 @@ const PAGE_SIZE = 100;
 const totals = computed(() => report.data.value?.totals);
 /** Turning system parts off hides them at once; the next read stops asking for them. */
 const all = computed(() => (report.data.value?.services ?? []).filter((row) => showSystem.value || !row.system));
-const filter = computed(() => ({ text: search.value, health: health.value, category: category.value }));
-const narrowed = computed(() => narrowServices(all.value, filter.value));
-const rows = computed(() => sortServices(filterServices(all.value, filter.value)));
-const filtering = computed(() => isFiltering(filter.value));
+/** Ordered once per read, so a keystroke filters rows and sorts nothing. */
+const ordered = computed(() => sortServices(all.value));
+const filter = computed(() => ({ health: health.value, category: category.value }));
 const counts = computed(() => healthCounts(narrowed.value));
 /** Processes that belong to no unit and no container, among the rows the counts are over. Counted, never an error. */
 const unmanaged = computed(() => narrowed.value.filter(isUnmanaged).length);
@@ -150,6 +159,7 @@ function toggleHealth(state: HealthFilter): void {
 
 function clearFilters(): void {
   // One write: three bound keys written in one tick build on each other (useOwnedRoute).
+  queryText.value = "";
   search.value = "";
   health.value = "all";
   category.value = "";
@@ -182,9 +192,92 @@ function markLabel(mark: ServiceMark): string {
   return mark.acknowledged ? t("fleet.services.incident.acknowledged") : t("fleet.services.incident.open");
 }
 
+/* ---------------------------------- query --------------------------------- */
+
+const canReadGroups = fleet.value && !!props.nodes && auth.can("group:read");
+const groups = useAsyncData<GroupView[]>((signal) => api.groups.list({ signal }).then((answer) => answer.groups ?? []), { immediate: canReadGroups });
+const groupNames = computed(() => new Map((groups.data.value ?? []).map((group) => [group.id, group.name] as const)));
+const nodesById = computed(() => new Map((props.nodes?.data.value ?? []).map((node) => [node.id, node] as const)));
+
+// The machines, the group names and the marks are read when the query runs, so it follows lists that load later.
+const querySchema = serviceQuerySchema({
+  fleet: fleet.value
+    ? {
+        nodeOf: props.nodes && ((row) => nodesById.value.get(row.node_id)),
+        groupName: canReadGroups ? (id) => groupNames.value.get(id) : undefined,
+      }
+    : undefined,
+  incident: canReadIncidents ? (row) => (incidents.data.value ? marks.value.has(row.id) : undefined) : undefined,
+});
+const queryText = useQueryText(search);
+const query = useListQuery(ordered, querySchema, queryText);
+/** What the query and the category keep: what the state counts are over. */
+const narrowed = computed(() => narrowServices(query.rows.value, filter.value));
+/** The rows on the page: broken first unless the query sorts. */
+const rows = computed(() => filterServices(query.rows.value, filter.value));
+const shortcuts = computed(() => isFiltering(filter.value));
+const filtering = computed(() => query.filtering.value || shortcuts.value);
+/** The rows answer an earlier query: dimmed, and nothing in them can be pressed. An empty list keeps its buttons. */
+const staleRows = computed(() => query.invalid.value && rows.value.length > 0);
+
+// The first address may hold plain text that is a mistake as a query, such as an image and its tag.
+let checkedPlainText = false;
+watch(
+  () => report.data.value,
+  (data) => {
+    if (!data || checkedPlainText) return;
+    checkedPlainText = true;
+    const plain = plainTextQuery(queryText.value, data.services, querySchema);
+    if (plain) queryText.value = plain;
+  },
+  { immediate: true },
+);
+
+const examples = computed(() =>
+  SERVICE_QUERY_EXAMPLES.filter((example) => fleet.value || !example.fleet).map((example) => ({ query: example.query, note: t(`fleet.services.query.examples.${example.key}`) })),
+);
+const help = computed(() => ({
+  samples: SERVICE_QUERY_SAMPLES,
+  word: t("fleet.services.query.help.word"),
+  precedence: t("fleet.services.query.help.precedence"),
+  missing: t("fleet.services.query.help.missing", { negated: "-up<1d", plain: "up>=1d" }),
+}));
+
+const SORT_COLUMN: Readonly<Record<string, string>> = { name: "service", node: "machine", state: "state" };
+const sortMark = computed(() => {
+  const first = query.active.value.sorts[0];
+  const column = first && SORT_COLUMN[first.field.key];
+  return column ? { key: column, dir: first.desc ? ("desc" as const) : ("asc" as const) } : null;
+});
+
+const needs = computed(() => queryNeeds(query.active.value.source));
+const system = computed(() => systemParts(report.data.value, showSystem.value, report.loading.value || report.refreshing.value));
+/** The query or the category asks for system parts and they are not in the list: said in words, never as an empty list. */
+const systemNote = computed(() => {
+  if (system.value === "none" || system.value === "here" || !(needs.value.system || category.value === "system")) return "";
+  return t(`fleet.services.query.system.${system.value}`, { n: formatCount(totals.value?.system ?? 0) });
+});
+/** A query over the machines finds nothing until the list of machines was read. */
+const machinesNote = computed(() => {
+  if (!props.nodes || !needs.value.machine) return "";
+  if (!props.nodes.data.value) {
+    const failure = props.nodes.error.value;
+    return failure ? t("fleet.services.query.machinesNotRead", { reason: failure.message }) : t("fleet.services.query.machinesReading");
+  }
+  return needs.value.group && groups.error.value && !groups.data.value ? t("fleet.services.query.groupsNotRead", { reason: groups.error.value.message }) : "";
+});
+
+/**
+ * The notices stand above the table when the table's own empty state does not:
+ * over rows, and over a failed read, which keeps the old table and its banner
+ * even when no row matches.
+ */
+const noticesAbove = computed(() => rows.value.length > 0 || !!report.error.value);
+
 /* --------------------------- a row opened by link --------------------------- */
 
 const MARKED_MS = 6_000;
+const SEARCH_FIELD = "[data-testid=service-query-field]";
 const linkedRow = bindQueryParam(owned, params.row, serviceRowCodec);
 const table = shallowRef<{ revealRow: (key: string) => boolean } | null>(null);
 const markedRow = ref<string | null>(null);
@@ -198,10 +291,15 @@ function endLink(): void {
   linkedRow.value = "";
 }
 
+/** For an action that goes away with its notice: the focus would fall to the page. */
+function focusSearch(): void {
+  root.value?.querySelector<HTMLElement>(SEARCH_FIELD)?.focus();
+}
+
 function closeLinkNote(): void {
   linkNote.value = null;
   endLink();
-  root.value?.querySelector<HTMLElement>("[data-testid=service-search]")?.focus();
+  focusSearch();
 }
 
 async function showLinkedRow(id: string): Promise<void> {
@@ -218,7 +316,10 @@ async function showLinkedRow(id: string): Promise<void> {
   unmark = setTimeout(endLink, MARKED_MS);
 }
 
-const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, filter, clearFilters, show: (id) => void showLinkedRow(id) });
+const pending = computed(() =>
+  queryPending(needs.value, { nodes: props.nodes, groups: canReadGroups ? groups : undefined, incidents: canReadIncidents ? incidents : undefined }),
+);
+const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, rows, unread: query.stale, pending, clearFilters, show: (id) => void showLinkedRow(id) });
 
 /* ---------------------------------- cells --------------------------------- */
 
@@ -308,7 +409,7 @@ function stateLines(row: FleetService): { primary: string; secondary: string; in
   return { primary, secondary, ink: TONE_INK[state.tone], short: state.health === "running" && state.tone === "warning" };
 }
 
-/** What each row's cells print, worked out once per read and not once per render. */
+/** What a row's cells print, worked out when the row is first drawn and kept until the next read, so typing costs only the rows on the page. */
 interface RowView {
   health: ServiceHealth;
   name: string;
@@ -320,26 +421,30 @@ interface RowView {
   state: ReturnType<typeof stateLines>;
   canRegister: boolean;
 }
+function viewOf(row: FleetService): RowView {
+  const ports = summarizePorts(row.ports);
+  return {
+    health: healthOf(row.health),
+    name: row.title || row.name,
+    realName: realName(row),
+    runs: supervisorLabel(row),
+    runsDetail: runsDetail(row),
+    ports,
+    portDetail: hasPortDetail(row, ports),
+    state: stateLines(row),
+    canRegister: !!registerRequest(row),
+  };
+}
+/** Empty again after each read (new rows, a new "now") and in another language. */
 const views = computed(() => {
-  const map = new Map<string, RowView>();
-  for (const row of rows.value) {
-    const ports = summarizePorts(row.ports);
-    map.set(row.id, {
-      health: healthOf(row.health),
-      name: row.title || row.name,
-      realName: realName(row),
-      runs: supervisorLabel(row),
-      runsDetail: runsDetail(row),
-      ports,
-      portDetail: hasPortDetail(row, ports),
-      state: stateLines(row),
-      canRegister: !!registerRequest(row),
-    });
-  }
-  return map;
+  void [now.value, locale.value];
+  return new WeakMap<FleetService, RowView>();
 });
 function view(row: FleetService): RowView {
-  return views.value.get(row.id)!;
+  const cache = views.value;
+  let known = cache.get(row);
+  if (!known) cache.set(row, (known = viewOf(row)));
+  return known;
 }
 
 /** Counts for each group row, by group key. */
@@ -431,7 +536,7 @@ const root = ref<HTMLElement | null>(null);
 function registerReturnFocus(): HTMLElement | null {
   const id = registerTarget.value?.id;
   const row = id ? root.value?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(id)}"]`) : null;
-  return row?.querySelector<HTMLElement>("[data-testid=row-menu]") ?? row?.querySelector<HTMLElement>("a, button") ?? root.value?.querySelector<HTMLElement>("[data-testid=service-search]") ?? null;
+  return row?.querySelector<HTMLElement>("[data-testid=row-menu]") ?? row?.querySelector<HTMLElement>("a, button") ?? root.value?.querySelector<HTMLElement>(SEARCH_FIELD) ?? null;
 }
 
 function askRegister(row: FleetService): void {
@@ -461,9 +566,29 @@ async function confirmRegister(): Promise<void> {
 
 /** No machine in view has ever sent a list: an empty table then means "not told", not "nothing runs". */
 const neverReported = computed(() => coverage.value.machines > 0 && coverage.value.silent.length === coverage.value.machines);
-const hiddenSystem = computed(() => (showSystem.value ? 0 : (totals.value?.system ?? 0)));
+const hiddenSystem = computed(() => (system.value === "hidden" ? (totals.value?.system ?? 0) : 0));
 const hasData = computed(() => report.data.value !== undefined);
-const showHead = computed(() => hasData.value && (all.value.length > 0 || filtering.value || (totals.value?.system ?? 0) > 0));
+const noMatchText = computed(() => {
+  if (machinesNote.value) return machinesNote.value;
+  const text = query.filtering.value && shortcuts.value ? t("fleet.services.query.conflict") : t("fleet.services.empty.noMatch");
+  return hiddenSystem.value ? t("fleet.services.empty.systemHidden", { text, n: formatCount(hiddenSystem.value) }) : text;
+});
+
+/** Ask for the system parts, or ask again when they did not come. */
+function readSystem(): void {
+  if (showSystem.value) void report.refresh();
+  else showSystem.value = true;
+  focusSearch();
+}
+
+function clearFromNotice(): void {
+  clearFilters();
+  focusSearch();
+}
+
+const NOTE_ACTION =
+  "inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+const showHead = computed(() => hasData.value && (all.value.length > 0 || filtering.value || !!queryText.value || (totals.value?.system ?? 0) > 0));
 </script>
 
 <template>
@@ -473,6 +598,8 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
     :aria-label="t('fleet.services.label')"
     data-testid="service-roster"
   >
+    <!-- What the search cannot see, said for a screen reader. Always here, because a region that arrives with its text is not read out; the visible notice is above the table or in its empty state. -->
+    <p class="sr-only" role="status" aria-live="polite" data-testid="service-notice-live">{{ [systemNote, machinesNote].filter(Boolean).join(" ") }}</p>
     <template v-if="hasData">
       <!-- What is broken, and whether the list is whole. The counts are the state filter. -->
       <div class="space-y-2">
@@ -524,27 +651,19 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </div>
 
       <!-- What the list shows. Every control is in the address. -->
-      <div v-if="showHead" class="flex flex-wrap items-center gap-2">
-        <div class="relative min-w-0 flex-[1_1_16rem] max-sm:basis-full">
-          <Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            v-model="search"
-            class="pl-8 pr-8"
-            type="search"
-            :aria-label="t('fleet.services.search.label')"
-            :placeholder="t('fleet.services.search.placeholder')"
-            data-testid="service-search"
-          />
-          <button
-            v-if="search"
-            type="button"
-            class="touch-target absolute right-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            :aria-label="t('common.table.clearSearch')"
-            @click="search = ''"
-          >
-            <X class="size-4" aria-hidden="true" />
-          </button>
-        </div>
+      <div v-if="showHead" class="flex flex-wrap items-start gap-2">
+        <ListQueryBar
+          v-model="queryText"
+          class="flex-[1_1_16rem] max-lg:basis-full"
+          :storage-key="fleet ? 'services' : 'services-node'"
+          testid="service-query"
+          :query="query"
+          :count="filtering ? { shown: rows.length, total: all.length } : undefined"
+          :label="t('fleet.services.query.label')"
+          :placeholder="fleet ? t('fleet.services.query.placeholder') : t('fleet.services.query.placeholderNode')"
+          :examples="examples"
+          :help="help"
+        />
         <Select v-model="categoryChoice">
           <SelectTrigger class="w-[calc(50%-0.25rem)] sm:w-44" :aria-label="t('fleet.services.category.label')">
             <SelectValue />
@@ -573,15 +692,14 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         </label>
       </div>
 
-      <p v-if="filtering && rows.length > 0" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span class="tabular">{{ t("fleet.services.shown", { shown: formatCount(rows.length), total: formatCount(all.length) }) }}</span>
-        <button
-          type="button"
-          class="inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-          @click="clearFilters"
-        >
-          {{ t("fleet.services.clearFilters") }}
+      <!-- What the search cannot see, and the way out of the shortcuts. The empty list below has both itself. -->
+      <p v-if="noticesAbove && machinesNote" class="break-words text-xs text-muted-foreground" data-testid="service-machines-note">{{ machinesNote }}</p>
+      <p v-if="noticesAbove && (systemNote || shortcuts)" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span v-if="systemNote" data-testid="service-system-note">{{ systemNote }}</span>
+        <button v-if="systemNote && system !== 'reading'" type="button" :class="NOTE_ACTION" @click="readSystem">
+          {{ system === "hidden" ? t("fleet.services.system.show") : t("common.actions.retry") }}
         </button>
+        <button v-if="shortcuts" type="button" :class="NOTE_ACTION" @click="clearFromNotice">{{ t("fleet.services.clearFilters") }}</button>
       </p>
     </template>
 
@@ -614,16 +732,38 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       :show-summary="false"
       :group-key="groupKeyFn"
       :row-expanded="(row) => expandedPorts.has(row.id)"
+      :external-sort="query.sorted.value"
+      :external-sort-mark="sortMark"
+      :class="staleRows && 'opacity-50'"
+      :inert="staleRows || undefined"
       @retry="report.refresh"
+      @sort="queryText = withoutSorts(queryText)"
     >
       <template #empty>
-        <EmptyState v-if="filtering" :icon="Search" :title="t('fleet.services.empty.noMatchTitle')" :description="hiddenSystem ? t('fleet.services.empty.noMatchSystem', { n: formatCount(hiddenSystem) }) : t('fleet.services.empty.noMatch')">
-          <div class="flex flex-wrap justify-center gap-2">
-            <Button variant="outline" size="sm" type="button" @click="clearFilters">
+        <EmptyState
+          v-if="systemNote"
+          :icon="system === 'reading' ? LoaderCircle : Search"
+          :title="t(`fleet.services.query.systemTitle.${system}`)"
+          :description="systemNote"
+          data-testid="service-system-empty"
+        >
+          <div v-if="system !== 'reading'" class="flex flex-wrap justify-center gap-2">
+            <Button variant="outline" size="sm" type="button" @click="readSystem">
+              {{ system === "hidden" ? t("fleet.services.system.show") : t("common.actions.retry") }}
+            </Button>
+            <Button variant="ghost" size="sm" type="button" @click="clearFromNotice">
               <X aria-hidden="true" />
               {{ t("fleet.services.clearFilters") }}
             </Button>
-            <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="showSystem = true">
+          </div>
+        </EmptyState>
+        <EmptyState v-else-if="filtering && all.length > 0" :icon="Search" :title="t('fleet.services.empty.noMatchTitle')" :description="noMatchText">
+          <div class="flex flex-wrap justify-center gap-2">
+            <Button variant="outline" size="sm" type="button" @click="clearFromNotice">
+              <X aria-hidden="true" />
+              {{ t("fleet.services.clearFilters") }}
+            </Button>
+            <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="readSystem">
               {{ t("fleet.services.system.show") }}
             </Button>
           </div>
@@ -635,7 +775,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           :description="t('fleet.services.empty.never', { version: SERVICE_AGENT_FLOOR })"
         />
         <EmptyState v-else :icon="Server" :title="t('fleet.services.empty.noneTitle')" :description="hiddenSystem ? t('fleet.services.empty.noneSystem', { n: formatCount(hiddenSystem) }) : t('fleet.services.empty.none')">
-          <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="showSystem = true">
+          <Button v-if="hiddenSystem" variant="outline" size="sm" type="button" @click="readSystem">
             {{ t("fleet.services.system.show") }}
           </Button>
         </EmptyState>

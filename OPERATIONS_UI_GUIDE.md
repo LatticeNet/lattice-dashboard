@@ -283,9 +283,32 @@ known" is not "nothing depends on it": only the server says the second. An
 account that may not read the node's services sees that something is wrong, and
 where, without the name.
 
+The search of the service list, under All services and in a node's Services
+tab, is the query language of the other lists. The help beside the field names
+the fields. `name:nginx -node:edge sort:node` answers which machines run nginx,
+leaving out the edge machines. Notes on what a query finds:
+
+- A plain word is a part of a name, unit, program or image, and a number is also
+  a port. `:7001` is only a port. Broken services keep the lead unless the query
+  sorts.
+- `port:` looks inside ranges. Each comparison asks whether any port of the
+  service meets it, so `port>=20000 port<21000` can be met by two ports.
+- What the machine did not report matches no comparison, and a negation keeps
+  it. A restart count of zero is not reported.
+- `tag`, `group`, `region` and `provider` come from the node record and `node` is
+  the machine; a node's own tab has none of them.
+- There is no field for a hostname or a certificate. The server does not send
+  them with a service.
+- The server leaves system parts out until they are asked for. A query such as
+  `is:system` says that they are hidden and offers to show them.
+
+The state chips, the category and the grouping apply to what the query keeps, and
+the counts on the chips count that.
+
 `services.row=<id>` in the address names the row to show. The list turns on
-system parts, clears its filters, opens the group and turns the page when one of
-them hides the row, then drops the key.
+system parts, clears the query and the filters, opens the group and turns the
+page when one of them hides the row, then drops the key. A query that does not
+read hides every row.
 
 `Possible leftovers` under All services lists certificates that expired, exited
 containers and processes outside any service. It is a hint. Lattice cannot see
