@@ -14,7 +14,8 @@
  * again every half minute, and values that move under a decision are values
  * nobody decided on. It sends the hash of what it shows. When the server says
  * that something else would be signed by now, nothing was signed; the dialog
- * stays open, shows the new values, and the next press signs those. A second
+ * stays open, shows the new values, and the next press signs those, unless they
+ * would not be offered on a freshly opened row either. A second
  * factor that the server asks for in between is confirmed in its own dialog
  * above this one (lib/api/orders), and changes nothing here.
  */
@@ -29,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-import { MAX_NOTE, differencesOf, isSigned, resultsInError, signatureChanges, signBlock, signatureMoved, snapshotOf, type LedgerAction } from "./serviceBalanceModel";
+import { MAX_NOTE, differencesOf, isSigned, resultsInError, signatureChanges, signBlock, signatureMoved, snapshotOf, withProposal, type LedgerAction } from "./serviceBalanceModel";
 import { healthOf, isGone } from "./serviceRosterModel";
 import ServiceDifferences from "./ServiceDifferences.vue";
 import ServiceSnapshotList from "./ServiceSnapshotList.vue";
@@ -49,6 +50,7 @@ const words = useSigningWords();
 
 const note = ref("");
 const noteId = useId();
+const notYetId = useId();
 const pending = ref(false);
 const failure = ref("");
 /** What the server answered it would sign now, when it refused the hash. */
@@ -79,7 +81,16 @@ const shown = computed((): ServiceProposal | undefined => {
 
 const notice = ref<HTMLElement | null>(null);
 // The button that was pressed can be a screen below the notice.
-watch(newer, (values) => values && notice.value?.scrollIntoView({ block: "nearest" }), { flush: "post" });
+watch(
+  newer,
+  (values) => {
+    if (!values) return;
+    notice.value?.scrollIntoView({ block: "nearest" });
+    // The button that had the focus can be off now.
+    if (notYet.value) footer.value?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  },
+  { flush: "post" },
+);
 
 /** Against what was signed: what this signature changes, or, without one, what the server found. */
 const signedDiff = computed(() => {
@@ -124,17 +135,23 @@ const about = computed(() => {
 
 const unknown = computed(() => (props.row && words.notKnown(props.row)) ?? "");
 
-/** Only looked at, with a difference: why there is nothing to accept yet. */
+/** Why there is nothing to sign: of a row that is only looked at, or of the new values after a refusal. */
 const notYet = computed(() => {
-  const block = props.action === "view" && props.row && !unknown.value ? signBlock(props.row) : undefined;
-  return block && block !== "signed" && block !== "gone" ? words.blocked(block) : "";
+  const { row, action } = props;
+  if (!row) return "";
+  if (action === "view") {
+    const block = unknown.value ? undefined : signBlock(row);
+    return block && block !== "signed" && block !== "gone" ? words.blocked(block) : "";
+  }
+  const block = signs.value && newer.value ? signBlock(withProposal(row, newer.value.values, newer.value.hash)) : undefined;
+  return block ? words.blocked(block) : "";
 });
 
 const tooLong = computed(() => note.value.trim().length > MAX_NOTE);
 
 async function confirm(): Promise<void> {
   const row = props.row;
-  if (!row || pending.value || tooLong.value) return;
+  if (!row || pending.value || tooLong.value || notYet.value) return;
   pending.value = true;
   failure.value = "";
   const text = note.value.trim();
@@ -237,7 +254,7 @@ function onCloseAutoFocus(event: Event): void {
         <p v-if="row.declaration && !moved">{{ words.signature(row.declaration) }}</p>
         <p v-if="row.declaration?.note && !moved" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: row.declaration.note }) }}</p>
         <p v-if="unknown">{{ unknown }}</p>
-        <p v-if="notYet" data-testid="service-review-not-yet">{{ notYet }}</p>
+        <p v-if="notYet" :id="notYetId" :class="signs && 'font-medium text-foreground'" data-testid="service-review-not-yet">{{ notYet }}</p>
       </div>
 
       <div v-if="action !== 'view'" class="space-y-1.5">
@@ -251,7 +268,7 @@ function onCloseAutoFocus(event: Event): void {
       <div ref="footer" class="contents">
         <DialogFooter class="sm:flex-wrap">
           <Button type="button" variant="outline" :disabled="pending" @click="setOpen(false)">{{ t(action === "view" ? "common.actions.close" : "common.actions.cancel") }}</Button>
-          <Button v-if="action !== 'view'" type="button" :disabled="pending || tooLong" data-testid="service-review-confirm" @click="confirm">
+          <Button v-if="action !== 'view'" type="button" :disabled="pending || tooLong || !!notYet" :aria-describedby="notYet ? notYetId : undefined" data-testid="service-review-confirm" @click="confirm">
             <RefreshCw v-if="pending" class="size-4 animate-spin" aria-hidden="true" />
             {{ t(`fleet.services.signing.dialog.confirm.${action}`) }}
           </Button>

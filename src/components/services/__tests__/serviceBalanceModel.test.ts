@@ -33,6 +33,7 @@ import {
   snapshotOf,
   sortResults,
   unexpectedPorts,
+  withProposal,
 } from "../serviceBalanceModel.ts";
 
 const declared: ServiceDeclaration = { name: "web", state: "declared", version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z" };
@@ -250,6 +251,20 @@ test("the results are found in the error when every item was refused", () => {
   const results = [{ id: "a", status: 409, error: "changed" }];
   assert.deepEqual(resultsInError({ status: 409, body: { results, error: { code: "changed" } } }), results);
   for (const error of [new Error("offline"), { body: undefined }, { body: { results: [] } }, undefined]) assert.equal(resultsInError(error), undefined);
+});
+
+test("the new values of a 409 are judged as a freshly opened row is", () => {
+  const snapshot: ServiceSnapshot = { supervisor: "systemd", listen: ["tcp/0.0.0.0:80"] };
+  const row = svc({ balance: "drifted", declaration: { ...declared, snapshot }, proposed: { ...snapshot, listen: ["tcp/0.0.0.0:81"], replaces } });
+  const judged = (over: Partial<ServiceProposal>, from: FleetService = row) => signBlock(withProposal(from, { ...snapshot, replaces, ...over }, "h2"));
+  assert.equal(judged({ seen_once: ["tcp/0.0.0.0:4000"] }), "starting", "only a port in one report is left");
+  assert.equal(judged({}), "signed", "it runs as signed again");
+  assert.equal(judged({ exe: "web", seen_once: ["tcp/0.0.0.0:4000"] }), undefined, "the rest can be accepted");
+  // Nothing was signed, or it was retired: a signature stores something in any case.
+  assert.equal(judged({ replaces: undefined, seen_once: ["tcp/0.0.0.0:4000"] }, svc()), undefined);
+  assert.equal(judged({ replaces: { ...replaces, state: "retired" } }, svc({ balance: "returned", declaration: { ...retired, snapshot }, proposed: { ...snapshot, replaces: { ...replaces, state: "retired" } } })), undefined);
+  const { failed } = sortResults([row], [{ id: row.id, status: 409, error: "changed", observed_hash: "h2", proposed: { ...snapshot, replaces, seen_once: ["tcp/0.0.0.0:4000"] } }]);
+  assert.deepEqual([failed[0]!.retry, failed[0]!.block], [undefined, "starting"]);
 });
 
 /* -------------------------- several in a table ----------------------- */

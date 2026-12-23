@@ -21,6 +21,8 @@
  *              409 with the new values; the second one goes through
  *   moved      someone else retires the service (or signs it) just before the
  *              first signature: 409, and what is signed takes that back
+ *   settling   what differs goes back just before the first signature, and a
+ *              port opens in one report only: 409, and nothing is left to accept
  *   partial    of several, every fifth changed, every fifth is a packaged job,
  *              every fifth is no longer listed
  *   refused    every one is refused (409, one status for all)
@@ -72,7 +74,7 @@ export type SourceReason = (nodeId: string, source: ServiceCoverage["source"]) =
 
 const up = (row: FleetService) => row.health === "running" && row.active !== "activating";
 /** Ports that only the latest report has: on app-1, app-4 and edge-03. */
-const SEEN_ONCE = new Set(["tcp/0.0.0.0:18090", "tcp/0.0.0.0:18091", "udp/0.0.0.0:47123"]);
+const SEEN_ONCE = new Set(["tcp/0.0.0.0:18090", "tcp/0.0.0.0:18091", "tcp/0.0.0.0:18092", "udp/0.0.0.0:47123"]);
 /** Which ports it has cannot be told yet: here, because it started a moment ago. */
 const isStarting = (row: FleetService) => row.name === "gitea-runner.service";
 const JOBS = new Set(["certbot-renew.service", "mirror-sync.service"]);
@@ -333,6 +335,11 @@ export function declare(items: readonly ServiceSignItem[], note?: string): { res
     if (SIGN === "partial" && several && index % 5 === 3) return refuse(409, "packaged_job");
     if (SIGN === "partial" && several && index % 5 === 4) return refuse(404, "not_found");
     if (SIGN === "conflict" || (SIGN === "partial" && several && index % 5 === 1)) bump(row);
+    if (SIGN === "settling" && !bumped.has(row.id)) {
+      bumped.add(row.id);
+      const { listen, ...values } = ledger.get(row.id)?.snapshot ?? observed(row);
+      Object.assign(row, values, { ports: [...(listen ?? []), "tcp/0.0.0.0:18092"] });
+    }
     if (SIGN === "moved" && !bumped.has(row.id)) {
       bumped.add(row.id);
       const theirs = ledger.get(row.id);

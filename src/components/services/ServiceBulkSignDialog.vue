@@ -7,7 +7,8 @@
  * Each service is signed or refused on its own. What worked is never undone,
  * so the answer names every service that was not signed, with the reason, and
  * the dialog stays until that has been read. A service that changed meanwhile
- * is listed with its new values and can be signed with those from here.
+ * is listed with its new values and can be signed with those from here, if a
+ * freshly opened row could be.
  */
 import { computed, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -82,6 +83,9 @@ async function send(rows: readonly FleetService[], items: ServiceSignItem[]): Pr
   }
 }
 
+/** Why it was not signed, and, when its new values cannot be signed either, why that is. */
+const refusalOf = ({ result, block }: FailedSignature): string => (block ? `${words.refusal(result)} ${words.blocked(block)}` : words.refusal(result));
+
 function retry(): void {
   const again = (failed.value ?? []).filter((entry) => entry.retry);
   void send(again.map((entry) => entry.row), retries.value);
@@ -123,7 +127,7 @@ const LIST = "max-h-[min(24rem,50vh)] divide-y divide-border overflow-y-auto ove
           <span>{{ t("fleet.services.signing.bulk.result", { signed: formatCount(signedCount), failed: formatCount(failed.length) }) }}</span>
         </p>
         <ul :class="LIST" tabindex="0" :aria-label="t('fleet.services.signing.bulk.failedList')" data-testid="service-bulk-failed">
-          <ServiceSignEntry v-for="entry in failed" :key="entry.row.id" :row="entry.row" :newer="entry.result.proposed" :refusal="words.refusal(entry.result)" :bare="!entry.retry" />
+          <ServiceSignEntry v-for="entry in failed" :key="entry.row.id" :row="entry.row" :newer="entry.result.proposed" :refusal="refusalOf(entry)" :bare="!entry.retry" />
         </ul>
       </template>
       <template v-else>

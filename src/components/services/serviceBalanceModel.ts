@@ -330,6 +330,19 @@ export function signBlock(service: FleetService): SignBlock | undefined {
   return service.balance === "ok" && service.declaration?.state === "declared" ? "signed" : undefined;
 }
 
+/**
+ * The row with what the server answered it would sign now, so a 409 is judged
+ * as a freshly opened row is (signBlock). Only for an answer that replaces the
+ * same signature. When the values went back to the signed ones, nothing is left
+ * to accept; when only a port in one report differs, accepting it would store
+ * nothing.
+ */
+export function withProposal(service: FleetService, proposed: ServiceProposal, observed_hash: string): FleetService {
+  const after: FleetService = { ...service, signable: true, signable_reason: undefined, proposed, observed_hash };
+  if (service.declaration?.state !== "declared" || (service.balance !== "drifted" && service.balance !== "ok")) return after;
+  return { ...after, balance: proposed.seen_once?.length || signatureChanges(service, proposed).length ? "drifted" : "ok" };
+}
+
 /** The signature that fits the row: a first one, one over a change, or one that takes back a retirement. */
 export function signAction(service: FleetService): Extract<LedgerAction, "sign" | "accept" | "signAgain"> {
   if (!service.declaration) return "sign";
@@ -396,8 +409,10 @@ export function resultsInError(error: unknown): ServiceSignResult[] | undefined 
 export interface FailedSignature {
   row: FleetService;
   result: ServiceSignResult;
-  /** What to send when the operator signs the new values shown with the failure. Only for a service that changed. */
+  /** What to send when the operator signs the new values shown with the failure. Only for a service that changed and can be signed as it is now. */
   retry?: ServiceSignItem;
+  /** Why the new values cannot be signed either. */
+  block?: SignBlock;
 }
 
 /** Splits an answer. An item the server did not answer for counts as failed: it must never pass as signed. */
@@ -407,8 +422,17 @@ export function sortResults(rows: readonly FleetService[], results: readonly Ser
   const failed: FailedSignature[] = [];
   for (const row of rows) {
     const result = byId.get(row.id) ?? { id: row.id, status: 0 };
-    if (isSigned(result)) signed.push(row);
-    else failed.push({ row, result, retry: result.error === "changed" && result.observed_hash && result.proposed ? { id: row.id, observed_hash: result.observed_hash } : undefined });
+    if (isSigned(result)) {
+      signed.push(row);
+      continue;
+    }
+    const { proposed, observed_hash } = result;
+    if (result.error !== "changed" || !proposed || !observed_hash) {
+      failed.push({ row, result });
+      continue;
+    }
+    const block = signBlock(withProposal(row, proposed, observed_hash));
+    failed.push(block ? { row, result, block } : { row, result, retry: { id: row.id, observed_hash } });
   }
   return { signed, failed };
 }
