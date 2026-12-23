@@ -29,10 +29,12 @@ export function useLinkedRow(options: {
   rows: Readonly<Ref<readonly FleetService[]>>;
   /** The query's text does not read, so the rows are dimmed and none can take focus. */
   unread: Readonly<Ref<boolean>>;
+  /** The query depends on a read that has not answered (serviceQuery queryPending), so the rows on screen are not its answer yet. */
+  pending: Readonly<Ref<boolean>>;
   clearFilters: () => void;
   show: (id: string) => void;
 }) {
-  const { owned, id, report, showSystem, rows, unread } = options;
+  const { owned, id, report, showSystem, rows, unread, pending } = options;
   /** A new function whenever what is on screen changes. */
   const keeps = computed(() => {
     const onScreen = new Set(rows.value);
@@ -48,15 +50,15 @@ export function useLinkedRow(options: {
   let done = "";
 
   watch(
-    [id, report.data, showSystem, keeps, () => owned.settled()],
-    ([linked, , , , settled]) => {
+    [id, report.data, showSystem, keeps, () => owned.settled(), pending],
+    ([linked, , , , settled, waiting]) => {
       if (!linked) {
         done = "";
         clears = 0;
         systemParts = "untouched";
         return;
       }
-      if (linked === done || !settled) return;
+      if (linked === done || !settled || waiting) return;
       if (systemParts === "asked" && report.lastUpdated.value !== askedAt) systemParts = "read";
       const step = revealStep(linked, { report: report.data.value, current: systemParts !== "asked", showSystem: showSystem.value, keeps: keeps.value });
       if (step === "wait") return;

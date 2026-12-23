@@ -15,9 +15,10 @@ import { bindQueryParam } from "../../../composables/useQueryParam.ts";
 import { useListQuery, useQueryText } from "../../../composables/useListQuery.ts";
 import { ownRoute } from "../../../composables/useOwnedRoute.ts";
 import type { FleetService, ServiceReport } from "../../../lib/api/sovereignTypes.ts";
+import type { Node } from "../../../lib/api/types.ts";
 import { pageOfIndex } from "../../common/tableGroupModel.ts";
 import { categoryCodec, filterServices, healthFilterCodec, serviceRowCodec, serviceSearchCodec, systemCodec } from "../serviceRosterModel.ts";
-import { serviceQuerySchema } from "../serviceQuery.ts";
+import { queryNeeds, queryPending, serviceQuerySchema } from "../serviceQuery.ts";
 import { useLinkedRow } from "../useLinkedRow.ts";
 
 const PAGE_SIZE = 100;
@@ -25,6 +26,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const row = (n: number, over: Partial<FleetService> = {}) =>
   ({ id: `service:n1/systemd/s${n}.service`, node_id: "n1", name: `s${n}.service`, title: `s${n}.service`, category: "other", health: "running", system: false, ports: [], ...over }) as FleetService;
+
+/** A read beside the services that answers when the test says so. */
+function lateRead<T>() {
+  return { data: shallowRef<T | undefined>(), error: shallowRef<Error | undefined>() };
+}
 
 async function open(query: string, rows: FleetService[], options: { restoreFilter?: boolean; system?: number } = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/list", component: { render: () => null } }] });
@@ -38,13 +44,18 @@ async function open(query: string, rows: FleetService[], options: { restoreFilte
   const route = router.currentRoute;
   const owned = ownRoute(() => route.value, router);
   const report = { data: shallowRef<ServiceReport | undefined>(), lastUpdated: ref<number | undefined>() };
+  const nodes = lateRead<Map<string, Node>>();
+  const incidents = lateRead<Set<string>>();
   const shown: { id: string; page: number; visible: boolean }[] = [];
   const page = ref(Number(route.value.query.page ?? 1));
   const scope = effectScope();
   const link = scope.run(() => {
     const search = bindQueryParam(owned, "q", serviceSearchCodec);
     const text = useQueryText(search);
-    const query = useListQuery(computed(() => report.data.value?.services ?? []), serviceQuerySchema({ fleet: {} }), text);
+    const query = useListQuery(computed(() => report.data.value?.services ?? []), serviceQuerySchema({
+        fleet: { nodeOf: (service) => nodes.data.value?.get(service.node_id) },
+        incident: (service) => incidents.data.value?.has(service.id),
+      }), text);
     const health = bindQueryParam(owned, "health", healthFilterCodec);
     const category = bindQueryParam(owned, "category", categoryCodec);
     const showSystem = bindQueryParam(owned, "system", systemCodec);
@@ -65,6 +76,7 @@ async function open(query: string, rows: FleetService[], options: { restoreFilte
       showSystem,
       rows: visible,
       unread: query.stale,
+      pending: computed(() => queryPending(queryNeeds(query.active.value.source), { nodes, incidents })),
       clearFilters: () => {
         text.value = "";
         search.value = "";
@@ -83,7 +95,7 @@ async function open(query: string, rows: FleetService[], options: { restoreFilte
     await settle();
   }
   await read(rows, options.system);
-  return { route, shown, page, link, read, navigations: () => navigations, stop: () => scope.stop() };
+  return { route, shown, page, link, read, nodes, incidents, navigations: () => navigations, stop: () => scope.stop() };
 }
 
 const ROWS = Array.from({ length: 150 }, (_, i) => row(i));
@@ -120,6 +132,40 @@ test("a link reaches its row through any query: one that hides it, one that sort
     assert.equal(list.route.value.query.row, FAR, q);
     list.stop();
   }
+});
+
+test("a link waits for the read its query depends on, then keeps the query or clears it", async () => {
+  const edge = new Map([["n1", { id: "n1", name: "n1", tags: ["edge"] } as Node]]);
+  const lab = new Map([["n1", { id: "n1", name: "n1", tags: ["lab"] } as Node]]);
+  const cases: [q: string, late: "nodes" | "incidents", answer: unknown, stays: boolean][] = [
+    ["is:incident", "incidents", new Set([FAR]), true],
+    ["is:incident", "incidents", new Set(), false],
+    ["-is:incident", "incidents", new Set([FAR]), false],
+    ["-is:incident", "incidents", new Set(), true],
+    ["tag:edge", "nodes", edge, true],
+    ["tag:edge", "nodes", lab, false],
+    ["-tag:edge", "nodes", edge, false],
+    ["-tag:edge", "nodes", lab, true],
+    // A failed read leaves the value unknown: nothing has it, and a negation keeps the row.
+    ["is:incident", "incidents", new Error("502"), false],
+    ["-is:incident", "incidents", new Error("502"), true],
+    ["tag:edge", "nodes", new Error("502"), false],
+  ];
+  for (const [q, late, answer, stays] of cases) {
+    const name = `${q}, ${answer instanceof Error ? "failed" : stays ? "keeps it" : "hides it"}`;
+    const list = await open(`row=${FAR}&q=${encodeURIComponent(q)}`, ROWS);
+    assert.deepEqual([list.shown.length, list.route.value.query.q], [0, q], `${name}: nothing is decided before the answer`);
+    if (answer instanceof Error) list[late].error.value = answer;
+    else (list[late].data as { value: unknown }).value = answer;
+    await settle();
+    assert.deepEqual(list.shown.map((entry) => [entry.id, entry.visible]), [[FAR, true]], name);
+    assert.equal(list.route.value.query.q, stays ? q : undefined, name);
+    list.stop();
+  }
+  // A query that needs neither does not wait.
+  const plain = await open(`row=${FAR}&q=s120`, ROWS);
+  assert.equal(plain.shown.length, 1);
+  plain.stop();
 });
 
 test("an old page number in the address does not bring the filter back", async () => {

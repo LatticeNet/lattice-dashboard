@@ -251,13 +251,22 @@ export interface QueryNeeds {
   system: boolean;
   /** It reads a field of the node record (tag, group, region, provider). */
   machine: boolean;
+  /** It reads group names. */
+  group: boolean;
+  /** It asks whether an incident is open. */
+  incident: boolean;
 }
 
-const MACHINE_NAMES: ReadonlySet<string> = new Set(machineFields({ nodeOf: () => undefined, groupName: () => undefined }).flatMap((field) => [field.key, ...(field.aliases ?? [])]));
+const namesOf = (fields: readonly Field[]): ReadonlySet<string> => new Set(fields.flatMap((field) => [field.key, ...(field.aliases ?? [])]));
+const ALL_MACHINE_FIELDS = machineFields({ nodeOf: () => undefined, groupName: () => undefined });
+const MACHINE_NAMES = namesOf(ALL_MACHINE_FIELDS);
+const GROUP_NAMES = namesOf(ALL_MACHINE_FIELDS.filter((field) => field.key === "group"));
 const SYSTEM_CATEGORY: QuerySchema<FleetService> = { fields: [categoryField], text: () => [] };
 
+const namesFlag = (term: TermNode, flag: string) => term.field === "is" && term.values.some((value) => value.text.toLowerCase() === flag);
+
 function asksForSystem(term: TermNode, negated: boolean, source: string): boolean {
-  if (term.field === "is") return !negated && term.values.some((value) => value.text.toLowerCase() === "system");
+  if (term.field === "is") return !negated && namesFlag(term, "system");
   if (term.field === "system") return term.values.some((value) => parseBool(value.text) === !negated);
   if (term.field !== "category" || negated) return false;
   const compiled = compileQuery(source.slice(term.start, term.end), SYSTEM_CATEGORY);
@@ -265,20 +274,41 @@ function asksForSystem(term: TermNode, negated: boolean, source: string): boolea
 }
 
 export function queryNeeds(source: string): QueryNeeds {
-  const needs: QueryNeeds = { system: false, machine: false };
+  const needs: QueryNeeds = { system: false, machine: false, group: false, incident: false };
   const parsed = parseQuery(source);
   if (!parsed.ok) return needs;
+  const readsField = (name: string): void => {
+    needs.machine ||= MACHINE_NAMES.has(name);
+    needs.group ||= GROUP_NAMES.has(name);
+  };
   const walk = (node: QueryNode, negated: boolean): void => {
     if (node.kind === "and" || node.kind === "or") node.items.forEach((item) => walk(item, negated));
     else if (node.kind === "not") walk(node.item, !negated);
     else if (node.kind === "term") {
-      needs.machine ||= MACHINE_NAMES.has(node.field);
+      readsField(node.field);
+      needs.incident ||= node.field === "incident" || namesFlag(node, "incident");
       needs.system ||= asksForSystem(node, negated, source);
     }
   };
   if (parsed.tree) walk(parsed.tree, false);
-  needs.machine ||= parsed.sorts.some((sort) => MACHINE_NAMES.has(sort.field));
+  for (const sort of parsed.sorts) readsField(sort.field);
   return needs;
+}
+
+/** A read beside the services, as useAsyncData holds it. */
+interface SideRead {
+  data: { value: unknown };
+  error: { value: unknown };
+}
+
+/**
+ * Whether the rows a query keeps can still change because a read it depends on
+ * has not answered. A read that failed has answered: its values stay unknown.
+ * A read the session does not make is left out.
+ */
+export function queryPending(needs: QueryNeeds, reads: { nodes?: SideRead; groups?: SideRead; incidents?: SideRead }): boolean {
+  const out = (read: SideRead | undefined) => !!read && read.data.value === undefined && !read.error.value;
+  return (needs.machine && out(reads.nodes)) || (needs.group && out(reads.groups)) || (needs.incident && out(reads.incidents));
 }
 
 /* ------------------------------------------------------------------ */

@@ -55,7 +55,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 
 import ServiceCoverageLine from "./ServiceCoverageLine.vue";
-import { SERVICE_QUERY_EXAMPLES, SERVICE_QUERY_SAMPLES, plainTextQuery, queryNeeds, serviceQuerySchema } from "./serviceQuery";
+import { SERVICE_QUERY_EXAMPLES, SERVICE_QUERY_SAMPLES, plainTextQuery, queryNeeds, queryPending, serviceQuerySchema } from "./serviceQuery";
 import {
   HEALTH_ORDER,
   OTHER_GROUP,
@@ -304,7 +304,10 @@ async function showLinkedRow(id: string): Promise<void> {
   unmark = setTimeout(endLink, MARKED_MS);
 }
 
-const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, rows, unread: query.stale, clearFilters, show: (id) => void showLinkedRow(id) });
+const pending = computed(() =>
+  queryPending(needs.value, { nodes: props.nodes, groups: canReadGroups ? groups : undefined, incidents: canReadIncidents ? incidents : undefined }),
+);
+const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, rows, unread: query.stale, pending, clearFilters, show: (id) => void showLinkedRow(id) });
 
 /* ---------------------------------- cells --------------------------------- */
 
