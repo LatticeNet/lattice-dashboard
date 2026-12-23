@@ -260,9 +260,15 @@ no location on it is an identity, an authorization input or a firewall input.
 ### Space
 
 The map takes the whole main region at every size and the page does not scroll.
-The world is never stretched: the smallest zoom covers the area, and on an area
-narrower than 2:1 a part of the world is a drag away. It repeats sideways
-without end. Each mark is drawn once, in the copy that is on screen.
+The flat map is Web Mercator from 78 N to 58 S; an area taller than that shows
+ocean past it, never an empty band. The world repeats sideways without end. Each
+mark is drawn once, in the copy that is on screen and beside the panel.
+
+The opening view, and "Show the whole fleet", hold every machine that has a
+place in the part of the map the title and the panel leave free. The widest
+stretch of longitude without a machine becomes the edge, so what lies under the
+panel is ocean or a second copy of the world. A phone is too narrow for a fleet
+on every side of the world: it opens on the stretch that holds the most.
 
 The title, how fresh the node list is, the filters and the layers lie over the
 map. Regions, machines without a place, service totals, the legend and the list
@@ -276,6 +282,7 @@ console around the map; Escape leaves it.
 - a drag pans, the wheel or a pinch zooms at the pointer, a double click zooms in (with Shift, out)
 - `+`, `-` and `0` zoom and fit the fleet; the arrow keys go from mark to mark and bring the next one into view
 - a region or a cable in the panel brings itself into view
+- in a page nobody sees, and with reduced motion, a move is at its end at once
 - until someone moves the map it follows the fleet, the filters and the panel; fitting it hands it back
 
 A finer coastline is loaded past 10 px per degree. The deepest zoom is 128 px
@@ -283,22 +290,34 @@ per degree: a GeoIP location is a city's point, so more would show nothing true.
 
 ### Marks
 
-A mark has the colour of its worst machine. A red circle counts the machines
-that are not reporting. The square badge counts services, as `1/7` on red when
-one of seven failed or keeps restarting. A click opens one machine, zooms into
+A mark has the colour of its worst machine and, where there are several, their
+number inside. The red number says one thing: how many of its machines need a
+hand, because they are not reporting or because a service on them failed or
+keeps restarting. A machine with both counts once, and a lone machine that is
+not reporting has no number, since its mark is red already.
+
+From 8 px per degree on, a mark of one machine has its name and two or three
+main services beside it. A name that would run into a mark or another name is
+left out; machines that need a hand are placed first. The agent, SSH and
+exporters are never named there.
+
+A click opens one machine, zooms into
 a group, or spreads machines on one spot around it. On a touch screen the first
 tap on a machine shows its card, and Open on the card opens the machine.
 
-The card names a machine's main services, broken ones first, each a link to its
-row on the node's Services tab. The numbers come from `GET /api/services`. A
+The card names a machine's main services: broken ones first, then proxies
+(sing-box), databases and web servers, then the rest, with the agent, SSH and
+exporters last. Each is a link to its row on the node's Services tab. The numbers come from `GET /api/services`. A
 machine that never reported is said to have never reported, and a server without
 the route is said to be one; neither reads as zero.
 
 ### Lines
 
-VPN lines between two marks are one line, thicker the more there are, with the
-machines and both directions on its card. Pointing at a line, or pointing at or
-focusing a mark, lights its lines and dims the rest. The legend counts the lines
+VPN lines between two marks are one line, 1 to 2 px wide by how many there are,
+with the machines and both directions on its card. They rest at a fifth of full
+strength, so two hundred of them leave the map readable. Pointing at a line,
+pointing at or focusing a mark, or having a machine open, lights its lines and
+dims the rest. The legend counts the lines
 that are not drawn and says why. With Latency on, arcs from one source show the
 last hour's p50.
 
@@ -307,9 +326,11 @@ the traffic takes.
 
 ### Submarine cables
 
-A quiet layer for orientation, on from 768 px and off on a phone
-(`?cables=on|off` overrides both). The source is OpenStreetMap and incomplete;
-the panel says how much it holds. [docs/map-data.md](./docs/map-data.md) has the
+A layer for orientation in the magenta sea charts use, on from 768 px and off on
+a phone (`?cables=on|off` overrides both). A solid line is a route from
+OpenStreetMap, which is incomplete; the panel says how much it holds. A dashed
+line joins the landing points of a Pacific cable whose route is not known, and
+its card says so. [docs/map-data.md](./docs/map-data.md) has the
 license and the gaps. The credit in the corner is required while the layer is
 on. The console does not know which cables any traffic uses, and no text may
 suggest that it does.
