@@ -33,8 +33,8 @@ function mercator(lat: number): number {
 /**
  * The stretch of the world the map is about: from the north of Greenland's
  * coast to below Cape Horn. y is 0 at its north end and MAP_HEIGHT at its
- * south end; farther places have a y outside of that, and are drawn only when
- * a frame is too tall for the stretch alone.
+ * south end; farther places have a y outside of that, and show when a frame is
+ * too tall for the stretch alone or a machine is there (Reach).
  */
 export const NORTH_LIMIT = 78;
 export const SOUTH_LIMIT = -58;
@@ -56,6 +56,15 @@ export function project(lon: number, lat: number): { x: number; y: number } {
 /** Map units back to degrees; x in another copy of the world gives a longitude past 180. */
 export function unproject(x: number, y: number): { lon: number; lat: number } {
   return { lon: (x / MAP_WIDTH) * 360 - 180, lat: (2 * Math.atan(Math.exp((TOP - y) / PER_RADIAN)) - Math.PI / 2) / RAD };
+}
+
+/** Whether a place lies outside the map's stretch: Home's picture ends there and cannot be moved. */
+export function beyondStretch(y: number): boolean {
+  return y < 0 || y > MAP_HEIGHT;
+}
+/** Where Home's picture draws a place: its own spot, or for one past the edge the nearest one `margin` units inside it. */
+export function insideStretch(y: number, margin: number): number {
+  return Math.max(margin, Math.min(MAP_HEIGHT - margin, y));
 }
 
 /** The y the data ends at in the south; an edge along it is no coast. */
@@ -368,13 +377,19 @@ export type ClusteringAt = (scale: number) => { radius: number; reach?: ClusterR
  */
 export function zoomToSplit(members: readonly MapPoint[], clusteringAt: ClusteringAt, current: number, max = 5): number | undefined {
   if (members.length < 2) return undefined;
-  const deepest = clusteringAt(max);
-  const apart = clusterPoints(members, deepest.radius, deepest.reach).length;
+  return zoomWhereApart((scale) => {
+    const { radius, reach } = clusteringAt(scale);
+    return clusterPoints(members, radius, reach).length;
+  }, current, max);
+}
+
+/** zoomToSplit's search, for whatever says how many marks the members fall into at a zoom (the globe counts them as it draws them). */
+export function zoomWhereApart(marksAt: (scale: number) => number, current: number, max: number): number | undefined {
+  const apart = marksAt(max);
   if (apart < 2) return undefined;
   for (let scale = current * 1.25; ; scale *= 1.25) {
     const at = Math.min(scale, max);
-    const { radius, reach } = clusteringAt(at);
-    if (clusterPoints(members, radius, reach).length >= apart) {
+    if (marksAt(at) >= apart) {
       const want = Math.min(max, at * 1.2);
       return want > current + 0.01 ? want : undefined;
     }
@@ -409,6 +424,27 @@ export function clusterPlace(geos: readonly ({ city?: string; country?: string }
 export interface Frame {
   width: number;
   height: number;
+  /** What the view must be able to show in it, whatever the usual limits say. */
+  reach?: Reach;
+}
+
+/** The fleet's extent, and what lies over the frame: every machine in it can be brought clear of that. */
+export interface Reach {
+  /** The y of its northernmost and southernmost machine, and how wide its row is (unrollPoints), in map units. */
+  north: number;
+  south: number;
+  width: number;
+  inset: Inset;
+}
+/** How far inside the clear area the northernmost and the southernmost machine can always be brought, in px. */
+const REACH_MARGIN_PX = 40;
+
+export function reachFor(points: readonly { x: number; y: number }[], inset: Inset): Reach | undefined {
+  if (!points.length) return undefined;
+  const row = unrollPoints(points);
+  const xs = row.map((point) => point.x);
+  const ys = row.map((point) => point.y);
+  return { north: Math.min(...ys), south: Math.max(...ys), width: Math.max(...xs) - Math.min(...xs), inset };
 }
 
 /** What lies over the edges of the drawing area (the controls, the panel), in px. */
@@ -448,15 +484,29 @@ export interface Viewport {
 /** The smallest part of a frame's width one world may take; the next copy fills the rest. */
 const SMALLEST_WORLD = 0.7;
 
+/** The zoom at which a stretch of `width` by `height` map units fills the clear part of a frame, with `margin` px to spare. */
+function scaleToFit(width: number, height: number, frame: Frame, inset: Inset, margin: number): number {
+  const room = (side: number, span: number) => Math.max(1, side - margin * 2) / Math.max(1e-9, span);
+  return Math.min(room(frame.width - inset.left - inset.right, width), room(frame.height - inset.top - inset.bottom, height));
+}
+
 /**
  * The smallest zoom. Up and down the world covers the frame, so no band is
- * left empty: past the map's stretch there is ocean to show. Sideways the world repeats, so it may be narrower than the
- * frame: the whole of it then fits beside the page's panel, and the next copy
- * runs on under the panel.
+ * left empty: past the map's stretch there is ocean to show. Sideways the world
+ * repeats, so it may be narrower than the frame: the whole of it then fits
+ * beside the page's panel, and the next copy runs on under the panel.
+ *
+ * Beside a panel in a small window that is still too deep for a fleet on every
+ * side of the world (four machines were under the panel at 800 px), so there
+ * the fleet sets the limit, and more ocean shows above and below. A phone's
+ * panel lies below the map, and its limit stays.
  */
 export function minScaleFor(frame: Frame): number {
-  const scale = Math.max((frame.width * SMALLEST_WORLD) / MAP_WIDTH, frame.height / (FAR_SOUTH - FAR_NORTH));
-  return scale > 0 ? scale : 1;
+  const { width, height, reach } = frame;
+  const scale = Math.max((width * SMALLEST_WORLD) / MAP_WIDTH, height / (FAR_SOUTH - FAR_NORTH));
+  if (!(scale > 0)) return 1;
+  if (!reach || reach.inset.left + reach.inset.right <= 0) return scale;
+  return Math.min(scale, Math.max(scale / 3, scaleToFit(reach.width, reach.south - reach.north, frame, reach.inset, FIT_MARGIN_PX)));
 }
 
 /** The deepest zoom of a frame, always past its smallest one. */
@@ -483,11 +533,22 @@ export function wrapX(x: number, scale: number): number {
 /**
  * Where y may be at a zoom: the map's stretch (78 N to 58 S) covers the frame.
  * In a frame taller than the stretch, all of it is in the frame instead, and
- * what shows past it is still the world.
+ * what shows past it is still the world. Either way the view may go on until
+ * the outermost machines (frame.reach) are in the clear part of the frame: one
+ * at 80 N was above the map's edge, and one at 77 N under the title.
  */
 function yRange(scale: number, frame: Frame): { min: number; max: number } {
   const foot = frame.height - MAP_HEIGHT * scale;
-  return { min: Math.max(Math.min(foot, 0), frame.height - FAR_SOUTH * scale), max: Math.min(Math.max(foot, 0), -FAR_NORTH * scale) };
+  let min = Math.max(Math.min(foot, 0), frame.height - FAR_SOUTH * scale);
+  let max = Math.min(Math.max(foot, 0), -FAR_NORTH * scale);
+  // So small that the world is shorter than the frame: the stretch anywhere in it.
+  if (min > max) [min, max] = [0, foot];
+  const { reach } = frame;
+  if (!reach) return { min, max };
+  return {
+    min: Math.min(min, frame.height - reach.inset.bottom - REACH_MARGIN_PX - reach.south * scale),
+    max: Math.max(max, reach.inset.top + REACH_MARGIN_PX - reach.north * scale),
+  };
 }
 
 /**
@@ -564,8 +625,10 @@ export const FIT_MARGIN_PX = 28;
  * spot get a close view: near enough to see the coast.
  */
 export function fitViewport(points: readonly { x: number; y: number }[], maxScale: number, frame: Frame = WORLD_FRAME, inset: Inset = NO_INSET, margin = FIT_MARGIN_PX): Viewport {
-  const min = minScaleFor(frame);
-  if (points.length === 0) return centreOn(MAP_WIDTH / 2, MAP_HEIGHT / 2, Math.max(min, (frame.width - inset.left - inset.right) / MAP_WIDTH), maxScale, frame, inset);
+  if (points.length === 0) return centreOn(MAP_WIDTH / 2, MAP_HEIGHT / 2, Math.max(minScaleFor(frame), (frame.width - inset.left - inset.right) / MAP_WIDTH), maxScale, frame, inset);
+  // The frame's own reach is the fleet's, and some points may be fewer than that.
+  const within: Frame = frame.reach ? frame : { ...frame, reach: reachFor(points, inset) };
+  const min = minScaleFor(within);
   const row = unrollPoints(points);
   const xs = row.map((point) => point.x).sort((a, b) => a - b);
   const ys = row.map((point) => point.y);
@@ -574,14 +637,12 @@ export function fitViewport(points: readonly { x: number; y: number }[], maxScal
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
   const clearWidth = Math.max(1, frame.width - inset.left - inset.right);
-  const clearHeight = Math.max(1, frame.height - inset.top - inset.bottom);
   const oneSpot = maxX - minX < 1 && maxY - minY < 1;
-  const room = (side: number, span: number) => Math.max(1, side - margin * 2) / Math.max(1e-9, span);
-  const scale = oneSpot ? (clearWidth / MAP_WIDTH) * 4 : Math.min(room(clearWidth, maxX - minX), room(clearHeight, maxY - minY));
+  const scale = oneSpot ? (clearWidth / MAP_WIDTH) * 4 : scaleToFit(maxX - minX, maxY - minY, frame, inset, margin);
   const used = Math.max(min, scale);
   const shown = (clearWidth - margin * 2) / used;
   const middle = maxX - minX <= shown + 1e-6 ? (minX + maxX) / 2 : busiestMiddle(xs, Math.max(0, shown));
-  return centreOn(middle, (minY + maxY) / 2, used, maxScale, frame, inset);
+  return centreOn(middle, (minY + maxY) / 2, used, maxScale, within, inset);
 }
 
 /**
@@ -633,15 +694,25 @@ export function copiesInView(min: number, max: number, viewX: number, world: num
   return out;
 }
 
+/** One drawing of a line: the copy it starts in, and how many worlds past its own its far end lies there. */
+export interface LinePiece {
+  copy: number;
+  shift: number;
+}
+
 /**
- * The copies a line is drawn in. Usually every one it shows in; where the
- * world is narrower than the frame, only those that touch a drawn mark (its
- * ends are drawn in copies `a` and `b`), so no line ends at a place that has
- * no mark in that copy.
+ * Where a line is drawn, its marks being in copies `a` and `b`: in every copy
+ * where each of its ends is on its mark or outside the frame. A line that goes
+ * round the world is then two pieces, each from its mark to the frame's edge.
+ * Where the world is narrower than the frame such a piece could end before the
+ * edge, in open sea; the two marks are then joined the other way, straight
+ * across the map.
  */
-export function lineCopies(curve: LinkCurve, a: number, b: number, viewX: number, world: number, frameWidth: number): number[] {
-  const shown = copiesInView(curve.min, curve.max, viewX, world, frameWidth);
-  return world >= frameWidth ? shown : shown.filter((copy) => copy === a || copy + curve.shift === b);
+export function linePieces({ fromX, toX, min, max, shift }: LinkCurve, a: number, b: number, viewX: number, world: number, frameWidth: number): LinePiece[] {
+  const outside = (x: number, copy: number) => x + viewX + copy * world <= 0 || x + viewX + copy * world >= frameWidth;
+  const whole = copiesInView(min, max, viewX, world, frameWidth).filter((copy) => (copy === a || outside(fromX, copy)) && (copy + shift === b || outside(toX, copy)));
+  const reached = (outside(fromX, a) || whole.includes(a)) && (outside(toX, b - shift) || whole.includes(b - shift));
+  return reached ? whole.map((copy) => ({ copy, shift })) : [{ copy: a, shift: b - a }];
 }
 
 /** The first zoom past `current` where the members fall into more than one mark, or undefined. */
@@ -1013,10 +1084,12 @@ export function stepMark(from: string | undefined, marks: readonly { key: string
 
 /* ---------------------------------- arcs ---------------------------------- */
 
-/** A line between two marks: its path, how far it reaches sideways, and how many worlds past its own its far end lies. */
+/** A line between two marks: its path, where it starts and ends and how far it reaches sideways, and how many worlds past its own its far end lies. */
 export interface LinkCurve {
   d: string;
   shift: number;
+  fromX: number;
+  toX: number;
   min: number;
   max: number;
 }
@@ -1026,11 +1099,16 @@ export interface LinkCurve {
  * with `world` its width), bowed north by `bend` of its length. A pair more
  * than half the world apart goes the short way round, past the map's edge:
  * Shanghai to Los Angeles crosses the Pacific, not Eurasia and the Atlantic.
- * The caller draws it in every copy it shows in (copiesInView). Undefined
- * between a point and itself.
+ * The caller draws the pieces of it that linePieces names; one of those may ask
+ * for another way round (`shift`). Undefined between a point and itself.
  */
-export function linkCurve(from: { x: number; y: number }, to: { x: number; y: number }, world = MAP_WIDTH, bend = 0.2): LinkCurve | undefined {
-  const shift = -Math.round((to.x - from.x) / world) || 0;
+export function linkCurve(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  world = MAP_WIDTH,
+  bend = 0.2,
+  shift = -Math.round((to.x - from.x) / world) || 0,
+): LinkCurve | undefined {
   const toX = to.x + shift * world;
   const dx = toX - from.x;
   const dy = to.y - from.y;
@@ -1044,6 +1122,8 @@ export function linkCurve(from: { x: number; y: number }, to: { x: number; y: nu
   return {
     d: `M${f(from.x)} ${f(from.y)} Q${f(cx)} ${f(cy)} ${f(toX)} ${f(to.y)}`,
     shift,
+    fromX: from.x,
+    toX,
     min: Math.min(from.x, cx, toX),
     max: Math.max(from.x, cx, toX),
   };
@@ -1065,6 +1145,16 @@ export interface ArcTone {
 
 const BAND_RANK = { success: 0, "chart-2": 1, warning: 2, destructive: 3 } as const;
 
+/** Whether a member was probed, so that its reading is part of its place's arc. */
+function inArc(reading: ArcReading | undefined): boolean {
+  return reading?.kind === "measured" || reading?.kind === "failing" || reading?.kind === "unknown";
+}
+
+/** The machines an arc stands for, source first: only those probed. One beside them that nothing probes has no arc to light. */
+export function arcPairs(sourceId: string, ids: readonly string[], readings: ReadonlyMap<string, ArcReading>): { fromNodeId: string; toNodeId: string }[] {
+  return ids.filter((id) => inArc(readings.get(id))).map((id) => ({ fromNodeId: sourceId, toNodeId: id }));
+}
+
 /**
  * One arc per target cluster, drawn as its worst member: every probe failing
  * beats any measurement, and among measurements the slowest band wins, so a
@@ -1074,21 +1164,16 @@ const BAND_RANK = { success: 0, "chart-2": 1, warning: 2, destructive: 3 } as co
  * probeable, the source itself) are left out; none probed means no arc.
  */
 export function clusterArcTone(readings: readonly (ArcReading | undefined)[], lossAttention: number): ArcTone | undefined {
-  let probed = false;
+  const probed = readings.some(inArc);
   let failing = false;
   let worst: ArcReading["band"];
   let lossy = false;
   for (const reading of readings) {
     if (!reading) continue;
-    if (reading.kind === "failing") {
-      probed = true;
-      failing = true;
-    } else if (reading.kind === "measured") {
-      probed = true;
+    if (reading.kind === "failing") failing = true;
+    else if (reading.kind === "measured") {
       if (reading.band && (worst === undefined || BAND_RANK[reading.band] > BAND_RANK[worst])) worst = reading.band;
       if ((reading.loss ?? 0) >= lossAttention) lossy = true;
-    } else if (reading.kind === "unknown") {
-      probed = true;
     }
   }
   if (!probed) return undefined;

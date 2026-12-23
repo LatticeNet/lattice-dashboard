@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cableChoiceCodec, cablesShown, panelOpenAtStart, regionsOf, sheetCloses, toggleCables, type PlacedNode } from "../mapPanelModel.ts";
+import { cableChoiceCodec, cablesShown, listPlace, panelOpenAtStart, regionsOf, sheetCloses, toggleCables, type PlacedNode } from "../mapPanelModel.ts";
 
 test("cables are on from 768 px and off on a phone until someone says otherwise", () => {
   assert.equal(cablesShown("auto", true), true);
@@ -56,4 +56,16 @@ test("a sheet closes by where the flick was going, not by where it was let go", 
   assert.equal(sheetCloses(260, 0, 400), true);
   assert.equal(sheetCloses(40, 2500, 400), true, "a short fast flick down");
   assert.equal(sheetCloses(260, -1500, 400), false, "pulled back up at the end");
+});
+
+test("an open list stays above the credit strip when the cables come on under it", () => {
+  const low = { left: 60, right: 200, top: 700, bottom: 860 };
+  const height = 900;
+  const before = listPlace(low, { width: 1000, height });
+  assert.equal(before.top + before.maxHeight, height - 8);
+  const credit = 28;
+  const after = listPlace(low, { width: 1000, height: height - credit });
+  assert.ok(after.top + after.maxHeight <= height - credit, `${after.top + after.maxHeight}`);
+  assert.equal(after.side, "right");
+  assert.equal(listPlace({ ...low, left: 700, right: 840 }, { width: 1000, height }).side, "left");
 });

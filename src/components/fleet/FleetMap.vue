@@ -65,6 +65,8 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
   NO_INSET,
+  arcPairs,
+  beyondStretch,
   cardBesideSpot,
   cardBesideSpread,
   centreOn,
@@ -78,7 +80,8 @@ import {
   copyOf,
   fitViewport,
   leadersClear,
-  lineCopies,
+  insideStretch,
+  linePieces,
   linkCurve,
   markCircles,
   maxScaleFor,
@@ -86,6 +89,7 @@ import {
   nearestInDirection,
   project,
   pxPerDegree,
+  reachFor,
   redNumber,
   ringPath,
   spreadBox,
@@ -197,11 +201,14 @@ if (!props.compact) void loadCard();
 /** Screen radius, in px, inside which marks merge. */
 const CLUSTER_PX = 18;
 const MARK_PX = 7;
+/** Room for a small pile between its middle and the edge of Home's picture. */
+const HOME_EDGE_PX = 14;
 
 const svg = ref<SVGSVGElement | null>(null);
 const { width: svgWidth, height: svgHeight } = useElementSize(svg);
-const frame = computed<Frame>(() => ({ width: svgWidth.value, height: svgHeight.value }));
 const measured = computed(() => svgWidth.value > 0 && svgHeight.value > 0);
+/** The area, and on the Map page how far the view must reach: no machine is out of it for being far north or south. */
+const frame = computed<Frame>(() => ({ width: svgWidth.value, height: svgHeight.value, reach: props.compact ? undefined : reachFor(points.value, clear.value) }));
 /** The smallest zoom covers the area; the deepest is the same ground detail on a phone as on a desktop. */
 const minScale = computed(() => minScaleFor(frame.value));
 const maxScale = computed(() => maxScaleFor(frame.value));
@@ -231,7 +238,9 @@ const located = computed(() =>
 const points = computed(() => {
   const all = located.value.map((node) => {
     const at = project(node.geo!.lon!, node.geo!.lat!);
-    return { id: node.id, x: at.x, y: at.y, status: nodeStatus(node), failing: props.showServices && (props.facts?.services?.get(node.id)?.failed ?? 0) > 0 };
+    // Home's picture cannot be moved: a machine past its edge is drawn at the edge, and its name says so (clusterLabel).
+    const y = props.compact ? insideStretch(at.y, HOME_EDGE_PX / zoomLevel.value) : at.y;
+    return { id: node.id, x: at.x, y, status: nodeStatus(node), failing: props.showServices && (props.facts?.services?.get(node.id)?.failed ?? 0) > 0 };
   });
   // Neighbours across the 180th meridian sit side by side; Home's picture is one world, where they do not.
   return props.compact ? all : unrollPoints(all);
@@ -1332,32 +1341,51 @@ function connectionsFor(id: string): { rows: Connection[]; nameOf: (id: string) 
 }
 
 /** A curve between two marks in zoom space, the pan and the copies left out. */
-function curveBetween(a: string, b: string, bend: number): LinkCurve | undefined {
+function curveBetween(a: string, b: string, bend: number, shift?: number): LinkCurve | undefined {
   const from = clusterByKey.value.get(a);
   const to = clusterByKey.value.get(b);
   if (!from || !to) return undefined;
   const scale = zoomLevel.value;
-  return linkCurve({ x: from.x * scale, y: from.y * scale }, { x: to.x * scale, y: to.y * scale }, world.value, bend);
+  return linkCurve({ x: from.x * scale, y: from.y * scale }, { x: to.x * scale, y: to.y * scale }, world.value, bend, shift);
 }
 
-/** Which copies each curve is drawn in (lineCopies), as one string per list, so a pan that changes none redraws none. */
-function copiesKey(curves: readonly { a: string; b: string; curve: LinkCurve }[]): string {
+const LINK_BEND = 0.16;
+const ARC_BEND = 0.2;
+/** The pieces each curve is drawn in (linePieces), as one string per list, so a pan that changes none redraws none. */
+function piecesKey(curves: readonly { a: string; b: string; curve: LinkCurve }[]): string {
   const copies = copyByKey.value;
-  return curves.map(({ a, b, curve }) => lineCopies(curve, copies.get(a) ?? 0, copies.get(b) ?? 0, viewport.value.x, world.value, svgWidth.value).join(" ")).join();
+  return curves
+    .map(({ a, b, curve }) =>
+      linePieces(curve, copies.get(a) ?? 0, copies.get(b) ?? 0, viewport.value.x, world.value, svgWidth.value)
+        .map(({ copy, shift }) => `${copy}/${shift}`)
+        .join(" "),
+    )
+    .join();
 }
-function withCopies<T>(curves: readonly T[], key: string): { line: T; copies: number[] }[] {
-  const copies = key.split(",");
-  return curves.map((line, index) => ({ line, copies: (copies[index] ?? "").split(" ").filter(Boolean).map(Number) })).filter((entry) => entry.copies.length > 0);
+function withPieces<T extends { a: string; b: string; curve: LinkCurve }>(curves: readonly T[], key: string, bend: number): { line: T; pieces: { copy: number; d: string }[] }[] {
+  const keys = key.split(",");
+  return curves
+    .map((line, index) => ({
+      line,
+      pieces: (keys[index] ?? "")
+        .split(" ")
+        .filter(Boolean)
+        .map((piece) => {
+          const [copy, shift] = piece.split("/").map(Number) as [number, number];
+          return { copy, d: shift === line.curve.shift ? line.curve.d : (curveBetween(line.a, line.b, bend, shift)?.d ?? "") };
+        }),
+    }))
+    .filter((entry) => entry.pieces.length > 0);
 }
 
 const linkCurves = computed(() =>
   linkSummary.value.links.flatMap((link) => {
-    const curve = curveBetween(link.a, link.b, 0.16);
+    const curve = curveBetween(link.a, link.b, LINK_BEND);
     return curve ? [{ ...link, curve, width: linkWidth(link.forward + link.back) }] : [];
   }),
 );
-const linkCopies = computed(() => copiesKey(linkCurves.value));
-const drawnLinks = computed(() => withCopies(linkCurves.value, linkCopies.value));
+const linkPieces = computed(() => piecesKey(linkCurves.value));
+const drawnLinks = computed(() => withPieces(linkCurves.value, linkPieces.value, LINK_BEND));
 
 const ARC_CLASS: Record<ArcTone["tone"], string> = {
   success: "stroke-success",
@@ -1386,12 +1414,12 @@ const arcCurves = computed(() => {
   return clusters.value.flatMap((cluster) => {
     if (cluster.key === source) return [];
     const tone = clusterArcTone(cluster.ids.map((id) => latency.readings.get(id)), latency.lossAttention);
-    const curve = tone && curveBetween(source, cluster.key, 0.2);
-    return tone && curve ? [{ key: cluster.key, a: source, b: cluster.key, tone, curve, pairs: cluster.ids.map((id) => ({ fromNodeId: latency.sourceId, toNodeId: id })) }] : [];
+    const curve = tone && curveBetween(source, cluster.key, ARC_BEND);
+    return tone && curve ? [{ key: cluster.key, a: source, b: cluster.key, tone, curve, pairs: arcPairs(latency.sourceId, cluster.ids, latency.readings) }] : [];
   });
 });
-const arcCopies = computed(() => copiesKey(arcCurves.value));
-const drawnArcs = computed(() => withCopies(arcCurves.value, arcCopies.value));
+const arcPieces = computed(() => piecesKey(arcCurves.value));
+const drawnArcs = computed(() => withPieces(arcCurves.value, arcPieces.value, ARC_BEND));
 
 /** What the lines react to: the line itself, the mark whose lines light up, or, with nothing pointed at, the machines that are open. */
 const lineFocus = computed<LinkFocus>(() => {
@@ -1437,12 +1465,24 @@ function arcDash(tone: ArcTone): string | undefined {
 
 /* --------------------------------- labels --------------------------------- */
 
+/** How many of these Home's picture draws at its edge because they are past it. */
+function beyondPicture(ids: readonly string[]): number {
+  return props.compact ? ids.filter((id) => beyondStretch(project(0, byId.value.get(id)?.geo?.lat ?? 0).y)).length : 0;
+}
+/** What the whole picture is called: on Home nothing inside it has a name of its own to a screen reader. */
+const mapLabel = computed(() => {
+  const outside = beyondPicture(points.value.map((point) => point.id));
+  const label = t("fleet.map.aria", { located: located.value.length, total: props.nodes.length });
+  return outside ? `${label}, ${t("fleet.map.cluster.beyondSome", { n: outside })}` : label;
+});
 function clusterLabel(cluster: MapCluster): string {
   const where = placeOf(cluster.ids) || t("fleet.map.cluster.somewhere");
-  if (cluster.ids.length === 1) return nodeLabel(cluster.ids[0]!);
+  const outside = beyondPicture(cluster.ids);
+  if (cluster.ids.length === 1) return nodeLabel(cluster.ids[0]!) + (outside ? `, ${t("fleet.map.cluster.beyond")}` : "");
   const base = t("fleet.map.cluster.many", { n: cluster.ids.length, place: where });
   const parts = [base];
   if (cluster.down > 0) parts.push(t("fleet.map.cluster.down", { n: cluster.down }));
+  if (outside) parts.push(t("fleet.map.cluster.beyondSome", { n: outside }));
   if (!props.compact) parts.push(t(HINT[actionFor(cluster).action]));
   return parts.join(", ") + servicesLabel(cluster.ids);
 }
@@ -1476,7 +1516,7 @@ defineExpose({
         :class="cn('relative block select-none outline-none', compact ? 'w-full' : 'size-full touch-none', !compact && (panning ? 'cursor-grabbing' : 'cursor-grab'))"
         :style="compact ? { aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}` } : undefined"
         :role="compact ? 'img' : 'group'"
-        :aria-label="$t('fleet.map.aria', { located: located.length, total: nodes.length })"
+        :aria-label="mapLabel"
         :aria-describedby="compact ? undefined : 'fleet-map-keys'"
         :tabindex="compact ? undefined : -1"
         data-testid="fleet-map"
@@ -1504,7 +1544,7 @@ defineExpose({
           <!-- VPN lines between marks, one per pair, a little thicker the more they are. -->
           <g v-if="drawnLinks.length" data-testid="fleet-map-links" stroke-linecap="round" fill="none">
             <g
-              v-for="{ line, copies } in drawnLinks"
+              v-for="{ line, pieces } in drawnLinks"
               :key="line.key"
               :data-link="line.key"
               :data-state="linkState(line)"
@@ -1512,9 +1552,9 @@ defineExpose({
               @pointerenter="onMarkEnter($event, { kind: 'link', key: line.key })"
               @pointerleave="onMarkLeave"
             >
-              <g v-for="copy in copies" :key="copy" :transform="copy ? `translate(${copy * world} 0)` : undefined">
-                <path :d="line.curve.d" :stroke="linkState(line) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="line.width + (linkState(line) === 'lit' ? LIT_EXTRA_PX : 0)" pointer-events="none" />
-                <path :d="line.curve.d" stroke="transparent" :stroke-width="coarse ? 24 : 10" pointer-events="stroke" />
+              <g v-for="{ copy, d } in pieces" :key="copy" :transform="copy ? `translate(${copy * world} 0)` : undefined">
+                <path :d="d" :stroke="linkState(line) === 'lit' ? '#bae6fd' : '#38bdf8'" :stroke-width="line.width + (linkState(line) === 'lit' ? LIT_EXTRA_PX : 0)" pointer-events="none" />
+                <path :d="d" stroke="transparent" :stroke-width="coarse ? 24 : 10" pointer-events="stroke" />
               </g>
             </g>
           </g>
@@ -1522,7 +1562,7 @@ defineExpose({
           <!-- Probe arcs, under the marks so a mark always takes the pointer first. -->
           <g v-if="drawnArcs.length" data-testid="fleet-map-arcs" stroke-linecap="round" fill="none">
             <g
-              v-for="{ line: arc, copies } in drawnArcs"
+              v-for="{ line: arc, pieces } in drawnArcs"
               :key="arc.key"
               :data-arc="arc.key"
               :data-tone="arc.tone.tone"
@@ -1531,9 +1571,9 @@ defineExpose({
               @pointerenter="onMarkEnter($event, { kind: 'arc', key: arc.key })"
               @pointerleave="onMarkLeave"
             >
-              <g v-for="copy in copies" :key="copy" :transform="copy ? `translate(${copy * world} 0)` : undefined">
-                <path :d="arc.curve.d" :class="ARC_CLASS[arc.tone.tone]" :stroke-width="arcState(arc) === 'lit' ? 2.5 : 1.5" :stroke-dasharray="arcDash(arc.tone)" pointer-events="none" />
-                <path :d="arc.curve.d" stroke="transparent" :stroke-width="coarse ? 24 : 10" pointer-events="stroke" />
+              <g v-for="{ copy, d } in pieces" :key="copy" :transform="copy ? `translate(${copy * world} 0)` : undefined">
+                <path :d="d" :class="ARC_CLASS[arc.tone.tone]" :stroke-width="arcState(arc) === 'lit' ? 2.5 : 1.5" :stroke-dasharray="arcDash(arc.tone)" pointer-events="none" />
+                <path :d="d" stroke="transparent" :stroke-width="coarse ? 24 : 10" pointer-events="stroke" />
               </g>
             </g>
           </g>

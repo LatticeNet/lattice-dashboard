@@ -1118,6 +1118,8 @@ export default {
       cluster: {
         one: "{name}, {place}",
         many: "{n} nodes in {place}",
+        beyond: "outside this picture, drawn at its edge",
+        beyondSome: "{n} outside this picture, drawn at its edge",
         down: "{n} not reporting",
         somewhere: "an unknown place",
         places: "{n} places",

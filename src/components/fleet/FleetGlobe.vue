@@ -31,6 +31,7 @@ import { compareByAttention, nodeStatus } from "@/lib/nodeStatus";
 import { cn } from "@/lib/utils";
 import {
   MAP_WIDTH,
+  arcPairs,
   cardBesideSpot,
   clusterArcTone,
   clusterOf,
@@ -45,14 +46,14 @@ import {
   redNumber,
   stepMark,
   unrollPoints,
-  zoomToSplit,
+  zoomWhereApart,
   type ArcTone,
   type Frame,
   type Inset,
   type MapCluster,
   type MapDirection,
 } from "@/views/fleet/fleetMapModel";
-import { MIN_GLOBE_ZOOM, clampGlobeZoom, clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
+import { MIN_GLOBE_ZOOM, cardMark, clampGlobeZoom, clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, marksOnGlobe, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, viewFrom, wholeGlobeRadius, type Turn } from "@/views/fleet/globeModel";
 import { LABELS_FROM_PX_PER_DEGREE, placeLabels } from "@/views/fleet/mapLabelsModel";
 import { ARC_OPACITY, LINE_OPACITY, LIT_EXTRA_PX, connectionsOf, linkEmphasis, linkWidth, linksBetweenMarks, openFocus, type LinkFocus, type MachineLink } from "@/views/fleet/mapLinksModel";
 import { hasAnswer } from "@/views/fleet/mapReadsModel";
@@ -241,9 +242,11 @@ function hitRadius(count: number): number {
   return coarse.value ? 22 : clusterRadius(count) + 4;
 }
 
+/** What a mark occupies on the screen, in px. */
+const reachPx = (count: number, red: number) => markCircles(count, red, hitRadius(count));
 /** Marks merge by the flat map's rule at the same ground detail; what the globe's shape then lays over each other is joined on the screen. */
 function clusteringAt(scale: number) {
-  return { radius: CLUSTER_PX / scale, reach: (count: number, red: number) => markCircles(count, red, hitRadius(count)).map(({ dx, dy, r }) => ({ dx: dx / scale, dy: dy / scale, r: r / scale })) };
+  return { radius: CLUSTER_PX / scale, reach: (count: number, red: number) => reachPx(count, red).map(({ dx, dy, r }) => ({ dx: dx / scale, dy: dy / scale, r: r / scale })) };
 }
 const flatScale = computed(() => flatScaleOf(radius.value));
 const pointById = computed(() => new Map(points.value.map((point) => [point.id, point])));
@@ -262,7 +265,7 @@ const screen = computed(() => {
     if (depth > 0.02) near.push({ cluster, x, y });
     else far.push(cluster);
   }
-  return { near: joinOverlapping(near, pointById.value, (count, red) => markCircles(count, red, hitRadius(count))), far };
+  return { near: joinOverlapping(near, pointById.value, reachPx), far };
 });
 /** Who shares a mark with whom, as one string: a turn that joins and parts nothing leaves the labels and the lines' ends as they were. */
 const grouping = computed(() => [...screen.value.near, ...screen.value.far].map((cluster) => cluster.ids.join("\t")).join("\n"));
@@ -307,21 +310,29 @@ function groupColor(ids: readonly string[]): string | undefined {
   return props.showGroups ? ids.map((id) => props.groupColorsByNode?.get(id)).find(Boolean) : undefined;
 }
 
-/** The zoom that splits each pile, where one does; one the globe's edge pushed together parts at this zoom once it is turned to the front. */
-const splits = computed(() => {
-  const now = clusteringAt(flatScale.value);
-  return new Map(
-    clusters.value.map((cluster) => {
-      if (cluster.ids.length < 2) return [cluster.key, undefined];
-      const members = cluster.ids.map((id) => pointById.value.get(id)!);
-      const deeper = zoomToSplit(members, clusteringAt, flatScale.value, flatScaleOf(wholeRadius.value * maxZoom.value));
-      return [cluster.key, deeper ?? (clusterPoints(members, now.radius, now.reach).length > 1 ? flatScale.value : undefined)];
-    }),
-  );
-});
+const deepestScale = computed(() => flatScaleOf(wholeRadius.value * maxZoom.value));
+function marksAt(cluster: MapCluster): (scale: number) => number {
+  const members = cluster.ids.flatMap((id) => pointById.value.get(id) ?? []);
+  return (scale) => marksOnGlobe(members, scale, clusteringAt, reachPx);
+}
+/** The answers of `parts`, kept while the machines and the deepest zoom are the same: it does not depend on the view. */
+const partsOf = computed(() => ({ points: pointById.value, deepest: deepestScale.value, coarse: coarse.value, held: new Map<string, boolean>() }));
+/** Whether a pile falls apart at the deepest zoom; one that does not is listed. Labels ask on every step of a zoom, a click asks for the zoom (splitScale). */
+function parts(cluster: MapCluster): boolean {
+  if (cluster.ids.length < 2) return false;
+  const { held, deepest } = partsOf.value;
+  const key = cluster.ids.join("\t");
+  let answer = held.get(key);
+  if (answer === undefined) held.set(key, (answer = marksAt(cluster)(deepest) > 1));
+  return answer;
+}
+/** The scale a click on a pile goes to, or undefined where none parts it. At the deepest zoom a pile only the globe's edge pushed together parts once it is turned to the front. */
+function splitScale(cluster: MapCluster): number | undefined {
+  return parts(cluster) ? (zoomWhereApart(marksAt(cluster), flatScale.value, deepestScale.value) ?? deepestScale.value) : undefined;
+}
 function hintOf(cluster: MapCluster): string {
   if (cluster.ids.length === 1) return t("fleet.map.card.hintOpen");
-  return t(splits.value.get(cluster.key) ? "fleet.map.card.hintZoom" : "fleet.map.card.hintList");
+  return t(parts(cluster) ? "fleet.map.card.hintZoom" : "fleet.map.card.hintList");
 }
 
 const labels = computed(
@@ -517,11 +528,11 @@ const card = computed(() => {
     };
     return { mode: "link" as const, nodes: [], place: "", hint: t("fleet.map.links.straight"), style: besideSpot(linePointer.value, 4), link: { lines, from: place(lines.a), to: place(lines.b), nameOf } };
   }
-  const mark = marks.value.find((entry) => entry.cluster.key === target.key);
+  const mark = cardMark(target.kind, target.key, clusters.value, marks.value);
   if (!mark) return null;
   const one = target.id && mark.cluster.ids.includes(target.id) ? [target.id] : undefined;
   const nodes = membersInOrder(one ?? mark.cluster.ids);
-  const at = target.kind === "arc" ? linePointer.value : { x: centre.value.x + mark.x, y: centre.value.y + mark.y };
+  const at = target.kind === "arc" || !mark.seen ? linePointer.value : { x: centre.value.x + mark.seen.x, y: centre.value.y + mark.seen.y };
   const shown = { nodes, place: placeOf(one ?? mark.cluster.ids), style: besideSpot(at, hitRadius(mark.cluster.ids.length)) };
   if (target.kind === "arc") return { ...shown, mode: "arc" as const, hint: t("fleet.map.card.hintArc") };
   if (nodes.length === 1) return { ...shown, mode: "node" as const, hint: t(coarse.value ? "fleet.map.card.openNode" : "fleet.map.card.hintOpen"), connections: { rows: connectionsOf(nodes[0]!.id, props.links), nameOf } };
@@ -568,7 +579,7 @@ const drawnArcs = computed(() => {
     if (cluster.key === source) return [];
     const tone = clusterArcTone(cluster.ids.map((id) => latency.readings.get(id)), latency.lossAttention);
     const d = tone ? pathBetween(source, cluster.key) : "";
-    return tone && d ? [{ key: cluster.key, a: source, b: cluster.key, tone, d, pairs: cluster.ids.map((id) => ({ fromNodeId: latency.sourceId, toNodeId: id })) }] : [];
+    return tone && d ? [{ key: cluster.key, a: source, b: cluster.key, tone, d, pairs: arcPairs(latency.sourceId, cluster.ids, latency.readings) }] : [];
   });
 });
 function dashOf(tone: ArcTone): string | undefined {
@@ -669,7 +680,7 @@ const PAGES: Record<string, 1 | -1> = { PageDown: 1, PageUp: -1 };
 function showMachine(id: string): void {
   const cluster = clusters.value.find((entry) => entry.ids.includes(id));
   if (!cluster) return;
-  const split = splits.value.get(cluster.key);
+  const split = splitScale(cluster);
   turnTo(id, view.value.zoom * (split ? split / flatScale.value : 1), id);
 }
 function onBlur(event: FocusEvent): void {
@@ -719,7 +730,7 @@ function activate(cluster: MapCluster, opener: Element, fromKeyboard = false): v
     emit("select", [shown], opener);
     return;
   }
-  const split = splits.value.get(cluster.key);
+  const split = splitScale(cluster);
   if (split) {
     hideCard();
     steered = true;

@@ -267,6 +267,7 @@ function showCable(cable: Cable): void {
       <ul class="max-h-72 overflow-y-auto pb-2" @pointerleave="emit('cable', null)">
         <template v-if="foundLanded.length">
           <li class="px-4 pt-1 pb-0.5 font-medium text-foreground">{{ $t('fleet.map.cables.pacific') }}</li>
+          <li class="px-4 pb-0.5 text-muted-foreground">{{ $t('fleet.map.cables.landingsOnly') }}</li>
           <li v-for="cable in foundLanded" :key="cable.index" class="flex items-baseline pointer-coarse:items-center">
             <button type="button" :class="cn(ROW, 'flex-1 pe-2')" @pointerenter="emit('cable', cable.index)" @focus="emit('cable', cable.index)" @blur="emit('cable', null)" @click="showCable(cable)">
               <span class="min-w-0 flex-1 break-words">{{ cable.name }}</span>

@@ -6,6 +6,8 @@ import {
   MAP_WIDTH,
   MAX_PX_PER_DEGREE,
   WORLD_FRAME,
+  arcPairs,
+  beyondStretch,
   cardBesideSpot,
   cardBesideSpread,
   centreOn,
@@ -19,9 +21,10 @@ import {
   copiesInView,
   copyOf,
   fitViewport,
+  insideStretch,
   joinOverlapping,
   leadersClear,
-  lineCopies,
+  linePieces,
   linkCurve,
   markCircles,
   maxScaleFor,
@@ -29,6 +32,7 @@ import {
   nearestInDirection,
   project,
   pxPerDegree,
+  reachFor,
   redNumber,
   ringPath,
   spreadBox,
@@ -416,14 +420,35 @@ test("where two copies of a place are in the frame, the mark is in the one the p
   assert.equal(copyOf(100, 0, 800, { left: 200, right: 1080 }), 1, "a panel on the left works the same way");
 });
 
-test("in a world narrower than the frame a line is drawn only where one of its marks is", () => {
-  const curve = { d: "", shift: 0, min: 100, max: 300 };
-  assert.deepEqual(copiesInView(curve.min, curve.max, 0, 800, 1080), [0, 1]);
-  assert.deepEqual(lineCopies(curve, 0, 0, 0, 800, 1080), [0]);
-  assert.deepEqual(lineCopies(curve, 1, 0, 0, 800, 1080), [0, 1], "its ends are drawn in two copies, so it is too");
-  // Its far end lies one world to the right: the mark there, drawn in copy 0, belongs to the line one copy to the left.
-  assert.deepEqual(lineCopies({ d: "", shift: 1, min: 700, max: 900 }, 0, 0, 0, 800, 1080), [-1, 0]);
-  assert.deepEqual(lineCopies(curve, 5, 5, 0, 2000, 1080), [0], "a wider world draws every copy that shows, whatever its ends");
+test("every piece of a line ends on the mark of its end or at the frame's edge, and each mark in the frame has its line", () => {
+  const width = 1080;
+  const spans = [[100, 790], [790, 100], [100, 300], [20, 420], [300, 760], [5, 795]] as const;
+  for (const world of [800, 1000, 2000]) {
+    for (const viewX of [0, -60, -400, 250]) {
+      for (const [from, to] of spans) {
+        for (const a of [-1, 0, 1]) {
+          for (const b of [-1, 0, 1]) {
+            const base = linkCurve({ x: from, y: 50 }, { x: to, y: 60 }, world)!;
+            const shows = (x: number) => x > 0 && x < width;
+            const marks = { from: from + viewX + a * world, to: to + viewX + b * world };
+            const pieces = linePieces(base, a, b, viewX, world, width);
+            const ends = pieces.map(({ copy, shift }) => ({ from: from + viewX + copy * world, to: to + viewX + (copy + shift) * world }));
+            const name = `${from}-${to} in ${a},${b}, world ${world} at ${viewX}`;
+            for (const end of ends) {
+              assert.ok(!shows(end.from) || Math.abs(end.from - marks.from) < 1e-6, `${name}: starts in open sea at ${end.from}`);
+              assert.ok(!shows(end.to) || Math.abs(end.to - marks.to) < 1e-6, `${name}: ends in open sea at ${end.to}`);
+            }
+            if (shows(marks.from)) assert.ok(ends.some((end) => Math.abs(end.from - marks.from) < 1e-6), `${name}: no line at its first mark`);
+            if (shows(marks.to)) assert.ok(ends.some((end) => Math.abs(end.to - marks.to) < 1e-6), `${name}: no line at its second mark`);
+          }
+        }
+      }
+    }
+  }
+  // The review's case: the short way round would end at 900, where no mark is, so the two are joined across the map.
+  assert.deepEqual(linePieces(linkCurve({ x: 100, y: 50 }, { x: 790, y: 60 }, 800)!, 0, 0, 0, 800, width), [{ copy: 0, shift: 0 }]);
+  // Where the world fills the frame the short way round stays, in two pieces.
+  assert.deepEqual(linePieces(linkCurve({ x: 100, y: 50 }, { x: 990, y: 60 }, 1080)!, 0, 0, 0, 1080, width), [{ copy: 0, shift: -1 }, { copy: 1, shift: -1 }]);
 });
 
 test("places on both sides of the 180th meridian are neighbours", () => {
@@ -490,7 +515,7 @@ const EVERYWHERE = (
 
 test("the opening view holds the whole fleet beside the panel and under the toolbar on every desktop", () => {
   const inset = { left: 0, top: 104, right: 332, bottom: 0 };
-  for (const [width, height] of [[1080, 844], [1560, 1024], [2200, 1384], [1000, 712]] as const) {
+  for (const [width, height] of [[1080, 844], [1560, 1024], [2200, 1384], [1000, 712], [900, 800], [800, 800]] as const) {
     const frame = { width, height };
     const view = fitViewport(EVERYWHERE, 46, frame, inset);
     const world = MAP_WIDTH * view.scale;
@@ -504,6 +529,34 @@ test("the opening view holds the whole fleet beside the panel and under the tool
     const middle = unproject((width - inset.right) / 2 / view.scale - view.x / view.scale, 0).lon;
     assert.ok(Math.abs(((middle % 360) + 360) % 360 - 228.9) < 1, `the middle is ${middle.toFixed(0)}`);
   }
+});
+
+test("a machine anywhere up to the poles can be brought into the clear area, at every zoom", () => {
+  const frame = { width: 1440, height: 800 };
+  const inset = { left: 0, top: 110, right: 332, bottom: 28 };
+  const berlin = project(13.4, 52.5);
+  for (const lat of [77, 78, 80, 89, 90, -57, -58, -70, -90]) {
+    const far = project(15.6, lat);
+    const clearOf = (view: Viewport, what: string) => {
+      const y = view.y + far.y * view.scale;
+      assert.ok(y >= inset.top + 20 && y <= frame.height - inset.bottom - 20, `${what} at ${lat}: ${y.toFixed(0)}`);
+    };
+    clearOf(fitViewport([far], 46, frame, inset), "fit alone");
+    clearOf(fitViewport([far, berlin], 46, frame, inset), "fit with another");
+    const within: Frame = { ...frame, reach: reachFor([far, berlin], inset) };
+    for (const scale of [minScaleFor(within), 2, 8, 46]) clearOf(centreOn(far.x, far.y, scale, 46, within, inset), `shown at ${scale}`);
+  }
+  // A fleet inside the map's stretch leaves its limits as they were.
+  const usual = clampViewport({ scale: 2, x: 0, y: 500 }, 46, frame);
+  assert.deepEqual(clampViewport({ scale: 2, x: 0, y: 500 }, 46, { ...frame, reach: reachFor([berlin], inset) }), usual);
+});
+
+test("Home's fixed picture draws a machine past its edge at the edge, and knows it is one", () => {
+  const far = project(15.6, 80).y;
+  assert.ok(beyondStretch(far) && beyondStretch(project(0, -70).y) && !beyondStretch(project(0, 77).y));
+  assert.equal(insideStretch(far, 14), 14);
+  assert.equal(insideStretch(project(0, -70).y, 14), MAP_HEIGHT - 14);
+  assert.equal(insideStretch(300, 14), 300);
 });
 
 test("a phone, too narrow for a fleet on every side, opens at its smallest zoom on the busiest stretch", () => {
@@ -627,6 +680,11 @@ test("a cluster's arc is its worst member, and nothing heard is never a colour",
   assert.deepEqual(clusterArcTone([measured("success", 0.25)], 0.2), { tone: "success", lossy: true });
   assert.deepEqual(clusterArcTone([{ kind: "unknown" }], 0.2), { tone: "unknown", lossy: false });
   assert.equal(clusterArcTone([{ kind: "paused" }, { kind: "notProbeable" }, undefined], 0.2), undefined);
+});
+
+test("an arc stands only for the machines that were probed", () => {
+  const readings = new Map<string, ArcReading>([["a", { kind: "measured", band: "success" }], ["b", { kind: "notProbeable" }], ["c", { kind: "failing" }], ["d", { kind: "paused" }], ["e", { kind: "unknown" }]]);
+  assert.deepEqual(arcPairs("s", ["a", "b", "c", "d", "e", "f"], readings), ["a", "c", "e"].map((toNodeId) => ({ fromNodeId: "s", toNodeId })));
 });
 
 test("500 nodes: clustering at every zoom step, a spread, the arrow keys and the arcs stay inside a frame's budget", () => {

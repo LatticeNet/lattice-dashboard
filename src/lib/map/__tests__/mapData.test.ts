@@ -218,3 +218,9 @@ test("landed cables follow those with a route, say so, and share a landing point
   assert.deepEqual(hermosa[0]!.cables.map((index) => joined.cables[index]!.name), ["JUPITER", "SEA-US", "Southern Cross NEXT"]);
   assert.equal(layer.landings.length, 1, "the layer it was given is left as it was");
 });
+
+test("the list of Pacific cables says itself that the dashed line is not the route", () => {
+  const source = readFileSync(new URL("../../../components/fleet/MapPanelLists.vue", import.meta.url), "utf8");
+  const heading = source.slice(source.indexOf("$t('fleet.map.cables.pacific')"));
+  assert.match(heading.slice(0, heading.indexOf("<button")), /fleet\.map\.cables\.landingsOnly/);
+});

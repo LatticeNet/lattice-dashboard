@@ -4,7 +4,7 @@
  * lists, and where a dragged sheet comes to rest.
  */
 import { compareByAttention, nodeStatus, type NodeStatusInput } from "@/lib/nodeStatus";
-import { project } from "@/views/fleet/fleetMapModel";
+import { project, type PxBox } from "@/views/fleet/fleetMapModel";
 
 /** The cable layer in the address: `cables=on` or `cables=off`; without it, on from 768 px and off on a phone. */
 export type CableChoice = "on" | "off" | "auto";
@@ -82,4 +82,19 @@ export function flickDistance(speed: number, decay = 0.99): number {
 /** Whether a sheet let go `dragged` px below its open place, at `speed` px per second downward, closes. */
 export function sheetCloses(dragged: number, speed: number, height: number): boolean {
   return dragged + flickDistance(speed) > height / 2;
+}
+
+export const LIST_WIDTH = 320;
+
+/**
+ * Where the list of a pile's members goes beside its spread or its mark
+ * (`beside`, px in the map): right of it when that fits, else left. `area` is
+ * the part of the map it may use now, less the page's panel and the strip with
+ * the cables' credit, so an open list moves up when that strip appears.
+ */
+export function listPlace(beside: PxBox, area: { width: number; height: number }): { side: "left" | "right"; left: number; top: number; maxHeight: number } {
+  const side = beside.right + 16 + LIST_WIDTH <= area.width - 8 ? "right" : "left";
+  const maxHeight = Math.max(160, Math.min(360, area.height - 16));
+  const left = side === "right" ? beside.right + 16 : Math.max(8, beside.left - 16 - LIST_WIDTH);
+  return { side, left, top: Math.min(Math.max(8, beside.top), Math.max(8, area.height - maxHeight - 8)), maxHeight };
 }

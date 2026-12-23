@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { proofState } from "../../../components/common/proofModel.ts";
-import { hasAnswer, latencyLayerState, readState, serviceLayerState } from "../mapReadsModel.ts";
+import { hasAnswer, latencyLayerState, oldReadGroups, readState, serviceLayerState } from "../mapReadsModel.ts";
 
 const now = 1_000_000;
 const proof = (over: Partial<Parameters<typeof proofState>[0]> = {}) => proofState({ hasData: true, pending: false, error: undefined, observedAt: now - 1000, pollMs: 30_000, now, ...over });
@@ -41,5 +41,15 @@ test("the latency layer reads as loading until the paths matrix has answered, an
   assert.equal(state({ hasData: false, error: failed }, false), "failed");
   assert.equal(state({ error: failed }), "stale");
   assert.equal(state({}, false), "nosource");
+  assert.equal(state({ error: failed }, false), "stale", "an old empty answer is no claim about now");
+  assert.equal(state({ observedAt: now - 46_000 }, false), "stale");
   assert.equal(state({}, true, false), "denied");
+});
+
+test("old reads share a line only when both their age and their reason are the same", () => {
+  const read = (name: string, at: number, reason: string) => ({ name, at, reason });
+  assert.deepEqual(oldReadGroups([read("services", 60_000, "503"), read("incidents", 61_000, "503")]), [{ names: ["services", "incidents"], at: 60_000, reason: "503" }]);
+  assert.deepEqual(oldReadGroups([read("services", 60_000, "503"), read("latency", 60_000, "")]).map(({ names, reason }) => [names, reason]), [[["services"], "503"], [["latency"], ""]]);
+  assert.deepEqual(oldReadGroups([read("latency", 90_000, "503"), read("services", 60_000, "503")]).map(({ names, at }) => [names, at]), [[["services"], 60_000], [["latency"], 90_000]]);
+  assert.deepEqual(oldReadGroups([]), []);
 });

@@ -6,7 +6,7 @@
  * Screen axes: x to the right, y down, in px from the middle of the globe;
  * depth is 1 at the point facing the viewer, 0 on the edge, negative behind.
  */
-import { MAP_WIDTH, MAX_PX_PER_DEGREE, unproject, type Frame, type Inset } from "@/views/fleet/fleetMapModel";
+import { MAP_WIDTH, MAX_PX_PER_DEGREE, clusterOf, clusterPoints, joinOverlapping, unproject, type ClusterReach, type ClusteringAt, type Frame, type Inset, type MapCluster, type MapPoint } from "@/views/fleet/fleetMapModel";
 
 const RAD = Math.PI / 180;
 
@@ -192,4 +192,33 @@ export function vectorsOf(points: readonly number[], step = 2): Float32Array {
     out.push(...vectorOf(at.lon, at.lat));
   }
   return Float32Array.from(out);
+}
+
+/**
+ * How many marks some machines (groundPoint) fall into at a scale of the ground
+ * sheet, with the globe turned to their middle: clustered on the ground, then
+ * joined as they are drawn. The ground sheet alone says too much away from the
+ * equator, where a degree of longitude is shorter than on it: two machines a
+ * quarter of a degree apart at 60 N never part, however deep the zoom.
+ */
+export function marksOnGlobe(members: readonly MapPoint[], scale: number, clusteringAt: ClusteringAt, reachPx: ClusterReach): number {
+  const middle = clusterOf(members);
+  const see = viewFrom(clampTurn(groundDegrees(middle.x, middle.y)), (scale * MAP_WIDTH) / (360 * RAD));
+  const { radius, reach } = clusteringAt(scale);
+  const seen = clusterPoints(members, radius, reach).map((cluster) => {
+    const { lon, lat } = groundDegrees(cluster.x, cluster.y);
+    return { cluster, ...see(vectorOf(lon, lat)) };
+  });
+  const near = seen.filter((mark) => mark.depth > 0);
+  return seen.length - near.length + joinOverlapping(near, new Map(members.map((member) => [member.id, member])), reachPx).length;
+}
+
+/**
+ * The mark a card is about. A machine's card needs its mark in sight; an arc's
+ * does not, since a line can be seen while the place it leads to is behind.
+ */
+export function cardMark<Mark extends { cluster: MapCluster }>(kind: "mark" | "arc", key: string, clusters: readonly MapCluster[], marks: readonly Mark[]): { cluster: MapCluster; seen?: Mark } | undefined {
+  const seen = marks.find((mark) => mark.cluster.key === key);
+  const cluster = seen?.cluster ?? (kind === "arc" ? clusters.find((entry) => entry.key === key) : undefined);
+  return cluster && { cluster, seen };
 }

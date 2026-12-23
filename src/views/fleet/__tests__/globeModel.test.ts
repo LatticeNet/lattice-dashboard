@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_PX_PER_DEGREE, project, pxPerDegree } from "../fleetMapModel.ts";
-import { MIN_GLOBE_ZOOM, clampGlobeZoom, clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
+import { MAX_PX_PER_DEGREE, clusterPoints, markCircles, project, pxPerDegree, zoomWhereApart, type MapPoint } from "../fleetMapModel.ts";
+import { MIN_GLOBE_ZOOM, cardMark, clampGlobeZoom, clampTurn, degreesAt, degreesUnder, dragTurn, flatScaleOf, groundDegrees, groundPoint, mapUnitsPerPx, marksOnGlobe, maxGlobeZoom, overGlobe, turnBetween, turnToward, vectorOf, vectorsOf, viewFrom, wholeGlobeRadius } from "../globeModel.ts";
 
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 
@@ -115,4 +115,31 @@ test("a zoom at the limit is held again when the panel closes and the globe grow
   near(pxPerDegree(flatScaleOf(alone * clampGlobeZoom(deepest, alone))), MAX_PX_PER_DEGREE, 1e-6);
   assert.equal(clampGlobeZoom(0.1, alone), MIN_GLOBE_ZOOM);
   assert.equal(clampGlobeZoom(2, alone), 2);
+});
+
+test("a pile the deepest zoom cannot part is known before the click, and one it can part is given the zoom", () => {
+  const pair = (lat: number, apart: number): MapPoint[] => [0, apart].map((lon, index) => ({ id: `m${index}`, ...groundPoint(lon, lat), status: "online" as const }));
+  const reachPx = (count: number, red: number) => markCircles(count, red, 11);
+  const clusteringAt = (scale: number) => ({ radius: 18 / scale });
+  const deepest = MAX_PX_PER_DEGREE / pxPerDegree(1);
+  const marks = (members: MapPoint[]) => (scale: number) => marksOnGlobe(members, scale, clusteringAt, reachPx);
+  // A quarter of a degree at 60 N: 32 px on the ground sheet, 16 px on the globe.
+  const north = pair(60, 0.25);
+  assert.equal(clusterPoints(north, 18 / deepest).length, 2, "the ground sheet alone says they part");
+  assert.equal(marks(north)(deepest), 1);
+  assert.equal(zoomWhereApart(marks(north), 1, deepest), undefined);
+  assert.equal(marks(pair(0, 0.25))(deepest), 2);
+  const wide = zoomWhereApart(marks(pair(60, 2)), 1, deepest)!;
+  assert.ok(wide > 1 && wide < deepest);
+  assert.equal(marks(pair(60, 2))(wide), 2);
+});
+
+test("an arc in sight has its card when the place it leads to is behind the globe; a machine's card needs its mark", () => {
+  const clusters = clusterPoints([{ id: "far", ...groundPoint(120, 0), status: "online" }, { id: "near", ...groundPoint(0, 0), status: "online" }], 1);
+  const near = clusters.find((cluster) => cluster.key === "near")!;
+  const marks = [{ cluster: near, x: 0, y: 0 }];
+  assert.notEqual(overGlobe(vectorOf(0, 0), vectorOf(120, 0), viewFrom({ lon: 0, lat: 0 }, 300), 300), "", "the line can be seen");
+  assert.equal(cardMark("arc", "far", clusters, marks)?.cluster.key, "far");
+  assert.equal(cardMark("mark", "far", clusters, marks), undefined);
+  assert.equal(cardMark("mark", "near", clusters, marks)?.seen, marks[0]);
 });

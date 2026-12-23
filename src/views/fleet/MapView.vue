@@ -68,13 +68,13 @@ import { countryName } from "@/lib/fleet";
 import { formatAge } from "@/lib/format";
 import { compareByAttention, describeNodeStatus, isReporting, nodeStatus } from "@/lib/nodeStatus";
 import { useMediaQuery } from "@/composables/useMediaQuery";
-import { clusterPlace, type Inset } from "./fleetMapModel";
+import { clusterPlace, type Inset, type PxBox } from "./fleetMapModel";
 import { isActive as incidentIsOpen } from "./incidentsModel";
 import { LOSS_ATTENTION } from "./latencyModel";
 import { mapLatency } from "./mapLatencyModel";
 import { machineLinks } from "./mapLinksModel";
-import { hasAnswer, latencyLayerState, readState, serviceLayerState } from "./mapReadsModel";
-import { PANEL_KEY, cableChoiceCodec, cablesShown, panelOpenAtStart, regionsOf, toggleCables, type CableChoice } from "./mapPanelModel";
+import { latencyLayerState, oldReadGroups, readState, serviceLayerState } from "./mapReadsModel";
+import { LIST_WIDTH, PANEL_KEY, cableChoiceCodec, cablesShown, listPlace, panelOpenAtStart, regionsOf, toggleCables, type CableChoice } from "./mapPanelModel";
 import { serviceTotals, servicesByMachine } from "./mapServicesModel";
 import { isMissingRoute } from "./pathsModel";
 import { chainState } from "./topologyModel";
@@ -398,7 +398,8 @@ const listedCable = ref<number | null>(null);
 
 interface MapNote {
   key: string;
-  text: string;
+  /** One sentence each. */
+  lines: string[];
   failed?: boolean;
   /** An old answer is still drawn. */
   old?: boolean;
@@ -407,30 +408,29 @@ interface MapNote {
 
 /** The reads whose last answer is drawn although a newer one failed or is overdue. */
 const staleReads = computed(() => {
-  const reads: { state: string; name: string; queries: AsyncData<unknown>[] }[] = [
-    { state: servicesState.value, name: t("fleet.map.overlays.services"), queries: [servicesQuery] },
-    { state: incidentsState.value, name: t("fleet.map.card.incidents"), queries: [incidentsQuery] },
-    { state: latencyState.value, name: t("fleet.map.overlays.monitors"), queries: [pathsQuery] },
-    { state: linesState.value, name: t("fleet.map.overlays.vpnRoutes"), queries: [topologyEdgesQuery, lineChainsQuery] },
+  const reads: { state: string; name: string; proof: ProofBinding; queries: AsyncData<unknown>[] }[] = [
+    { state: servicesState.value, name: t("fleet.map.overlays.services"), proof: servicesProof.value, queries: [servicesQuery] },
+    { state: incidentsState.value, name: t("fleet.map.card.incidents"), proof: incidentsProof.value, queries: [incidentsQuery] },
+    { state: latencyState.value, name: t("fleet.map.overlays.monitors"), proof: latencyProof.value, queries: [pathsQuery] },
+    { state: linesState.value, name: t("fleet.map.overlays.vpnRoutes"), proof: linesProof.value, queries: [topologyEdgesQuery, lineChainsQuery] },
   ];
   return reads.filter((read) => read.state === "stale");
 });
-/** One line for them all, speaking for the oldest and the first reason, as useProof does for several reads. */
-const staleProof = useProof(() => staleReads.value.flatMap((read) => read.queries));
 
 /** What is wrong with a layer that is on, and what on the map is old, said over the map: the panel may be closed. */
 const notes = computed<MapNote[]>(() => {
   const out: MapNote[] = [];
   if (!allNodes.value.length) return out;
   if (staleReads.value.length) {
-    const { observedAt, error } = staleProof.value;
     out.push({
       key: "stale",
-      text: t("fleet.map.reads.old", {
-        what: staleReads.value.map((read) => read.name).join(t("fleet.services.listJoin")),
-        age: t("common.proof.lastGood", { age: ageOf(observedAt ?? undefined) }),
-        reason: error ? t("common.proof.refreshFailed", { reason: error }) : t("common.proof.noAnswer"),
-      }),
+      lines: oldReadGroups(staleReads.value.map(({ name, proof: { observedAt, error } }) => ({ name, at: observedAt ?? 0, reason: error ?? "" }))).map(({ names, at, reason }) =>
+        t("fleet.map.reads.old", {
+          what: names.join(t("fleet.services.listJoin")),
+          age: t("common.proof.lastGood", { age: ageOf(at) }),
+          reason: reason ? t("common.proof.refreshFailed", { reason }) : t("common.proof.noAnswer"),
+        }),
+      ),
       old: true,
       retry: () => {
         for (const read of staleReads.value) for (const query of read.queries) void query.refresh();
@@ -438,17 +438,17 @@ const notes = computed<MapNote[]>(() => {
     });
   }
   if (incidentsState.value === "failed") {
-    out.push({ key: "incidents", text: t("fleet.map.reads.failed", { what: t("fleet.map.card.incidents"), reason: t("common.proof.notRead", { reason: proofReason(incidentsQuery.error.value) }) }), failed: true, retry: incidentsQuery.refresh });
+    out.push({ key: "incidents", lines: [t("fleet.map.reads.failed", { what: t("fleet.map.card.incidents"), reason: t("common.proof.notRead", { reason: proofReason(incidentsQuery.error.value) }) })], failed: true, retry: incidentsQuery.refresh });
   }
   if (servicesLayerOn.value) {
-    if (servicesState.value === "missing") out.push({ key: "services", text: t("fleet.map.services.missing") });
-    if (servicesState.value === "failed") out.push({ key: "services", text: t("fleet.map.services.failed", { reason: proofReason(servicesQuery.error.value) }), failed: true, retry: servicesQuery.refresh });
+    if (servicesState.value === "missing") out.push({ key: "services", lines: [t("fleet.map.services.missing")] });
+    if (servicesState.value === "failed") out.push({ key: "services", lines: [t("fleet.map.services.failed", { reason: proofReason(servicesQuery.error.value) })], failed: true, retry: servicesQuery.refresh });
   }
   const linesError = topologyEdgesQuery.error.value ?? lineChainsQuery.error.value;
   if (vpnLayerOn.value && linesError && linesState.value === "failed") {
     out.push({
       key: "lines",
-      text: t("fleet.map.links.failed", { reason: proofReason(linesError) }),
+      lines: [t("fleet.map.links.failed", { reason: proofReason(linesError) })],
       failed: true,
       retry: () => {
         void topologyEdgesQuery.refresh();
@@ -458,9 +458,9 @@ const notes = computed<MapNote[]>(() => {
   }
   if (arcsOn.value && layerNotice.value) {
     const failed = latencyState.value === "failed";
-    out.push({ key: "latency", text: layerNotice.value, failed, retry: failed ? retryLatency : undefined });
+    out.push({ key: "latency", lines: [layerNotice.value], failed, retry: failed ? retryLatency : undefined });
   }
-  if (cablesOn.value && cableError.value) out.push({ key: "cables", text: t("fleet.map.cables.failed", { reason: cableError.value }), failed: true, retry: readCables });
+  if (cablesOn.value && cableError.value) out.push({ key: "cables", lines: [t("fleet.map.cables.failed", { reason: cableError.value })], failed: true, retry: readCables });
   return out;
 });
 
@@ -493,6 +493,7 @@ const regions = computed(() => regionsOf(nodes.value));
 
 const root = ref<HTMLElement | null>(null);
 const toolbar = ref<InstanceType<typeof MapToolbar> | null>(null);
+const { width: rootWidth, height: rootHeight } = useElementSize(root);
 const { height: toolbarHeight } = useElementSize(() => toolbar.value?.$el as HTMLElement | undefined, undefined, { box: "border-box" });
 const { height: sheetHeight } = useElementSize(() => mapPanel.value?.$el as HTMLElement | undefined, undefined, { box: "border-box" });
 const PANEL_SPACE = 320 + 12;
@@ -582,27 +583,15 @@ const listUnfolded = ref(false);
 const listHeading = ref<HTMLElement | null>(null);
 let listOpener: Element | null = null;
 /** What the list stays clear of, in px inside the map: the spread's box, or the listed cluster's mark. */
-const anchor = ref<{ left: number; top: number; right: number; bottom: number; width: number; height: number } | null>(null);
-const PANEL_W = 320;
-/** The side of the spread or the mark the list takes: the right when it fits. */
-const panelSide = computed<"left" | "right" | null>(() => {
-  const at = anchor.value;
-  if (!at || !wide.value || !listed.value.length) return null;
-  return at.right + 16 + PANEL_W <= at.width - 8 ? "right" : "left";
-});
-/** Where the panel sits, in px inside the map. */
-const panelRect = computed(() => {
-  const at = anchor.value;
-  if (!at) return null;
-  const maxHeight = Math.max(160, Math.min(360, at.height - 16));
-  const left = panelSide.value === "right" ? at.right + 16 : Math.max(8, at.left - 16 - PANEL_W);
-  const top = Math.min(Math.max(8, at.top), Math.max(8, at.height - maxHeight - 8));
-  return { left, top, maxHeight };
-});
+const anchor = ref<PxBox | null>(null);
+/** Where the panel sits, in px inside the map: worked out from the room there is now, not from when it opened. */
+const panelRect = computed(() =>
+  anchor.value && wide.value && listed.value.length ? listPlace(anchor.value, { width: rootWidth.value - inset.value.right, height: rootHeight.value - foot.value }) : null,
+);
 const panelStyle = computed(() => {
   const rect = panelRect.value;
   if (!rect) return {};
-  return { left: `${rect.left}px`, top: `${rect.top}px`, width: `${PANEL_W}px`, maxHeight: `${rect.maxHeight}px` };
+  return { left: `${rect.left}px`, top: `${rect.top}px`, width: `${LIST_WIDTH}px`, maxHeight: `${rect.maxHeight}px` };
 });
 const panel = ref<HTMLElement | null>(null);
 const { height: panelHeight } = useElementSize(panel, undefined, { box: "border-box" });
@@ -614,17 +603,12 @@ const inset = computed<Inset>(() => ({
   right: wide.value && panelOpen.value ? PANEL_SPACE : 0,
   bottom: wide.value ? 0 : Math.round(listed.value.length ? panelHeight.value : panelOpen.value ? sheetHeight.value : 0),
 }));
-/** Width and height of the page, less the map's panel: where the list may go. */
-function clearSize(): { width: number; height: number } | undefined {
-  const box = root.value?.getBoundingClientRect();
-  return box ? { width: box.width - inset.value.right, height: box.height - foot.value + inset.value.bottom } : undefined;
-}
 /** The box the panel covers beside a spread, so a leg's card on the map keeps clear of it. */
 const listBox = computed(() => {
   const rect = panelRect.value;
-  if (!rect || listedFrom.value !== "spread" || !panelSide.value) return null;
+  if (!rect || listedFrom.value !== "spread") return null;
   const height = panelHeight.value > 0 ? panelHeight.value : rect.maxHeight;
-  return { left: rect.left, top: rect.top, right: rect.left + PANEL_W, bottom: rect.top + height };
+  return { left: rect.left, top: rect.top, right: rect.left + LIST_WIDTH, bottom: rect.top + height };
 });
 
 /** The member under the pointer, on the map or in the list: both light up. */
@@ -653,16 +637,14 @@ function onSelect(ids: string[], opener: Element): void {
   listOpener = opener;
   listedFrom.value = "list";
   const wrap = root.value?.getBoundingClientRect();
-  const size = clearSize();
   const mark = opener.getBoundingClientRect();
   listUnfolded.value = true;
-  anchor.value = wrap && size
+  anchor.value = wrap
     ? {
         left: mark.left - wrap.left,
         top: mark.top - wrap.top - 28,
         right: mark.right - wrap.left,
         bottom: mark.bottom - wrap.top,
-        ...size,
       }
     : null;
   listedIds.value = ids;
@@ -680,8 +662,7 @@ function onSpread(spread: FleetMapSpread | null): void {
   listOpener = null;
   listedFrom.value = "spread";
   listUnfolded.value = false;
-  const size = clearSize();
-  anchor.value = size ? { ...spread.box, ...size } : null;
+  anchor.value = spread.box;
   listedIds.value = spread.ids;
 }
 
@@ -817,8 +798,9 @@ const STATUS_TEXT: Record<string, string> = {
     <!-- What is wrong with a layer, and whose data the cables are. The credit stays while they are drawn (docs/map-data.md). -->
     <div class="pointer-events-none absolute left-3 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-start gap-1.5 text-xs sm:max-w-md" :style="{ bottom: `${inset.bottom + 12}px` }">
       <p v-for="note in notes" :key="note.key" :class="cn('pointer-events-auto rounded-md border border-border bg-card px-2.5 py-1.5 shadow-sm', note.failed ? 'text-destructive' : note.old ? 'text-warning-text' : 'text-muted-foreground')" role="status" :data-testid="`map-note-${note.key}`">
-        {{ note.text }}
-        <button v-if="note.retry" type="button" class="ms-1 rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" @click="note.retry()">{{ $t('common.actions.retry') }}</button>
+        <template v-if="note.lines.length === 1">{{ note.lines[0] }}</template>
+        <span v-for="line in note.lines.length > 1 ? note.lines : []" :key="line" class="block">{{ line }}</span>
+        <button v-if="note.retry" type="button" :class="note.lines.length === 1 && 'ms-1'" class="rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" @click="note.retry()">{{ $t('common.actions.retry') }}</button>
       </p>
       <p v-if="shownCables" ref="credit" class="pointer-events-auto rounded-sm bg-black/60 px-1.5 py-0.5 text-[11px] text-white/85" data-testid="map-cable-credit">
         {{ $t('fleet.map.cables.credit') }}

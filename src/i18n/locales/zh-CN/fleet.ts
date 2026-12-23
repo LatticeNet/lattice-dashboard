@@ -1104,6 +1104,8 @@ export default {
       cluster: {
         one: "{name}，{place}",
         many: "{place} 的 {n} 个节点",
+        beyond: "不在这张图的范围内，标在边缘",
+        beyondSome: "{n} 个不在这张图的范围内，标在边缘",
         down: "{n} 个未上报",
         somewhere: "未知地点",
         places: "{n} 个地点",
