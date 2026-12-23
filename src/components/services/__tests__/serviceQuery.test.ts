@@ -131,6 +131,7 @@ test("a port matches inside its range, and compares by the ends of the range", (
   assert.deepEqual([find("port>26000", FLEET, range).length, find("port>26365", FLEET, range).length], [1, 0]);
   assert.deepEqual([find("port<25301", FLEET, range).length, find("port<25300", FLEET, range).length], [1, 0]);
   assert.equal(errorOf("port:https")?.code, "badNumber");
+  assert.deepEqual([find("port:25999.5"), find("port:=25999.5"), find("port:443.5,443")], [[], [], ["nginx"]], "no port has a fraction");
   assert.deepEqual(find("port>0 sort:port"), ["nginx", "postgres", "croc", "pool"]);
 });
 
@@ -169,6 +170,20 @@ test("an incident is not denied before the incidents are read", () => {
   assert.equal(find("-is:incident", unread).length, ROWS.length);
 });
 
+test("a service whose supervisor the agent did not name is neither loose nor managed", () => {
+  const rows = [svc("old", { supervisor: "" }), svc("new", { supervisor: "launchd" }), croc, nginx];
+  assert.deepEqual(find("is:loose", FLEET, rows), ["croc"]);
+  assert.deepEqual(find("loose:no", FLEET, rows), ["nginx"]);
+  assert.deepEqual(find("-is:loose", FLEET, rows), ["old", "new", "nginx"]);
+});
+
+test("a setting for this run only does not say what happens at boot", () => {
+  const rows = ["enabled", "enabled-runtime", "disabled", "masked", "masked-runtime"].map((enabled) => svc(enabled, { enabled }));
+  assert.deepEqual(find("enabled:yes", FLEET, rows), ["enabled"]);
+  assert.deepEqual(find("enabled:no", FLEET, rows), ["disabled", "masked"]);
+  assert.deepEqual(find("-enabled:yes -enabled:no", FLEET, rows), ["enabled-runtime", "masked-runtime"]);
+});
+
 /* ------------------------------ offered ------------------------------ */
 
 test("only fields with evidence are offered: no node field on a node's page, no host or certificate anywhere", () => {
@@ -201,6 +216,8 @@ test("every field, example and sample has its words in both languages and reads 
     assert.equal(errorOf(example.query), undefined, example.query);
     assert.equal(errorOf(example.query, NODE_PAGE) !== undefined, example.fleet === true, example.query);
   }
+  // It compiles even when no service can meet it, so one is asked.
+  assert.deepEqual(find(SERVICE_QUERY_SAMPLES.age!), ["pool"]);
   for (const sample of Object.values(SERVICE_QUERY_SAMPLES).flatMap((text) => text.split("    "))) assert.equal(errorOf(sample, NODE_PAGE), undefined, sample);
 });
 
@@ -215,7 +232,7 @@ test("a bare word and :7001 find what the plain text search found, in the list's
   assert.equal(find("service", FLEET, rows)[0], "loop", "a broken service leads although others match as well");
 });
 
-test("an address from before the query language opens the rows it opened", () => {
+test("plain text that is a mistake as a query is quoted when it finds rows, and nothing else is", () => {
   // Two words were one piece of text; now both must be there, which holds for every row the piece was in.
   for (const text of ["job scheduler", "nginx.service"]) for (const row of ROWS) if (matchesServiceText(row, text)) assert.ok(find(text).includes(row.id), text);
   // Text that is a mistake as a query and found rows as text is quoted.

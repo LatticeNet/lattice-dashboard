@@ -22,7 +22,7 @@ import { nodeQueryFields } from "@/lib/query/nodeFields";
 import { parseQuery, type QueryNode, type TermNode } from "@/lib/query/syntax";
 import { parseBool } from "@/lib/query/values";
 
-import { HEALTH_ORDER, healthOf, isUnmanaged, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
+import { HEALTH_ORDER, healthOf, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
 
 /** The categories of the server's catalogue; the list has a word for each. */
 export const SERVICE_CATEGORIES = [
@@ -62,7 +62,7 @@ export const SERVICE_QUERY_SAMPLES: Readonly<Record<string, string>> = {
   wildcard: "unit:nginx*",
   anyOf: "state:failed,flapping",
   compare: "port>=20000 restarts>100",
-  age: "up>30d up<1h",
+  age: "up>1h up<30d",
   flag: "is:public",
   not: "-category:web    NOT runs:process",
   sort: "sort:-up sort:name",
@@ -105,15 +105,17 @@ function portRanges(row: FleetService): { first: number; last: number }[] {
   return [...row.ports, ...(row.udp_high ?? [])].flatMap((raw) => parseListener(raw) ?? []);
 }
 
-/** Whether the service manager starts it at boot. Undefined where that question has no yes or no: a static unit, a container. */
+/**
+ * Whether the service manager starts it at boot. Undefined where that question
+ * has no yes or no: a static unit, a container, and a unit enabled or masked
+ * for this run only, whose setting is gone after the boot.
+ */
 function startsAtBoot(row: FleetService): boolean | undefined {
   switch (row.enabled) {
     case "enabled":
-    case "enabled-runtime":
       return true;
     case "disabled":
     case "masked":
-    case "masked-runtime":
       return false;
     default:
       return undefined;
@@ -179,7 +181,10 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
       type: "number",
       hint: hint("port"),
       get: (row) => portsOf(row).flatMap((range) => [range.first, range.last]),
-      match: (row, value) => portsOf(row).some((range) => range.first <= Number(value) && Number(value) <= range.last),
+      match: (row, value) => {
+        const port = Number(value);
+        return Number.isInteger(port) && portsOf(row).some((range) => range.first <= port && port <= range.last);
+      },
     },
     { key: "exposure", type: "enum", hint: hint("exposure"), values: SERVICE_EXPOSURES, get: (row) => row.exposure },
     { key: "exe", type: "string", hint: hint("exe"), get: (row) => row.exe, suggest: seen((row) => row.exe) },
@@ -221,7 +226,8 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
     flag("failed", (row) => (known(row) ? healthOf(row.health) === "failed" : undefined)),
     flag("public", (row) => (row.exposure === "unknown" ? undefined : row.exposure === "public")),
     flag("system", (row) => row.system),
-    flag("loose", isUnmanaged),
+    // An older agent does not say what runs the service, which is no evidence that something does.
+    flag("loose", (row) => (knownSupervisor(row.supervisor) ? isUnmanaged(row) : undefined)),
     flag("declared", (row) => row.ownership === "declared", ["registered"]),
     ...(incident ? [flag("incident", incident)] : []),
     flag("stale", (row) => !known(row)),
@@ -280,11 +286,14 @@ export function queryNeeds(source: string): QueryNeeds {
 /* ------------------------------------------------------------------ */
 
 /**
- * The query for an address whose text was written when the search took plain
- * text: `postgres:16` was a piece of an image name and reads as an unknown
- * field now. Text that does not read as a query and did find rows the old way
- * is put in quotes; anything else, a typo in a new query above all, stays as
- * it is with its error. Undefined when nothing changes.
+ * Quotes for a text that is a mistake as a query and finds rows as plain text:
+ * `postgres:16` is a piece of an image name and reads as an unknown field.
+ * Anything else, a typo in a query above all, stays as it is with its error.
+ * Undefined when nothing changes.
+ *
+ * It does not restore every address from before the query language. A text
+ * that reads as a query is one: `-agent` leaves agents out, and `node:22` is
+ * the machine and not the image. No page ever wrote such an address itself.
  */
 export function plainTextQuery(text: string, rows: readonly FleetService[], schema: QuerySchema<FleetService>): string | undefined {
   if (compileQuery(text, schema).ok || !rows.some((row) => matchesServiceText(row, text))) return undefined;
