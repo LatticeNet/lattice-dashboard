@@ -333,6 +333,9 @@ test("what the baseline leaves out is not listed as looked at, and a job that li
   assert.deepEqual(ids(plan.covered), ["db", "quiet"]);
   assert.deepEqual(plan.open.map((entry) => entry.row.id), ["job", "db"]);
   assert.equal(plan.rows.get("web"), cut, "its name is found by the id the server lists");
+  const signed = { ...stopped, id: "signed", declaration: declared };
+  const rests = baselinePlan({ services: [stopped, signed], baselines: [{ ...base, left_out: [{ id: "stopped", reason: "not_running" }] }] }, "n1")!;
+  assert.equal(rests.resting, 1, "one that is left out by name is not counted again");
 });
 
 test("after a refusal the names are those of what is new, different or gone", () => {

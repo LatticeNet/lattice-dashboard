@@ -273,7 +273,7 @@ function offer(rows: readonly FleetService[]): { hash: string; services: FleetSe
     const refusal = refusalOf(row);
     const rests = !refusal && !up(row) && (!row.system || row.enabled === "enabled") && !ledger.has(row.id);
     const reason = refusal === "packaged_job" ? undefined : (refusal ?? (rests ? "not_running" : undefined));
-    return reason ? [{ id: row.id, reason: reason as string }] : [];
+    return reason ? [{ id: row.id, reason }] : [];
   });
   const services = rows.filter((row) => !refusalOf(row) && !row.system && up(row));
   return { hash: hashOf([services.map(hashOn), left_out]), services, left_out };

@@ -58,6 +58,7 @@ export const REASONS = [
   "image_by_id",
   "session_ended",
   "starting",
+  "not_running",
   "packaged_job",
   "not_found",
   "withheld",
@@ -464,7 +465,7 @@ export interface BaselinePlan {
   accepts: FleetService[];
   /** Listening beyond this machine, parts of the system too. Never one that is left out. */
   open: OpenService[];
-  /** Services that do not run now and stay as they are. */
+  /** Services that do not run now and stay as they were signed. One that was never signed is left out by name. */
   resting: number;
 }
 
@@ -477,8 +478,8 @@ function isUp(service: FleetService): boolean {
 const portsInUse = (row: FleetService): readonly string[] => (row.proposed?.carried_over?.includes("listen") ? row.ports : (row.proposed?.listen ?? row.ports));
 const beyondMachine = (row: FleetService): ListenLine[] => listenLines(portsInUse(row)).filter((line) => line.reach !== "local");
 
-/** What the server takes into a baseline without signing it: where the system parts and the packaged jobs listen. */
-const isWatchedOnly = (row: FleetService): boolean => (row.system && !!row.signable) || row.signable_reason === "packaged_job";
+/** What the server takes into a baseline without signing it: where the system parts and the packaged jobs listen. A part that starts at boot and does not run is no news yet. */
+const isWatchedOnly = (row: FleetService): boolean => (row.system && !!row.signable && (isUp(row) || row.enabled !== "enabled")) || row.signable_reason === "packaged_job";
 const isCovered = (row: FleetService): boolean => !row.system && !!row.signable && isUp(row);
 
 /** What signing the baseline of one node means, from a report read with the system parts. */
@@ -487,6 +488,7 @@ export function baselinePlan(report: Pick<ServiceReport, "services" | "baselines
   if (!baseline) return undefined;
   const own = report.services.filter((row) => row.node_id === nodeId);
   const covered = own.filter(isCovered);
+  const leftOut = new Set(baseline.left_out?.map((entry) => entry.id));
   const counts = new Map<string, number>();
   for (const row of covered) counts.set(row.supervisor, (counts.get(row.supervisor) ?? 0) + 1);
   const reach = (entry: OpenService) => REACH_ORDER.indexOf(entry.listen[0]?.reach ?? "any");
@@ -500,7 +502,7 @@ export function baselinePlan(report: Pick<ServiceReport, "services" | "baselines
       .map((row): OpenService => ({ row, listen: beyondMachine(row) }))
       .filter((entry) => entry.listen.length > 0)
       .sort((a, b) => Number(a.row.system) - Number(b.row.system) || reach(a) - reach(b) || serviceIdentity(a.row).name.localeCompare(serviceIdentity(b.row).name)),
-    resting: own.filter((row) => !row.system && row.signable && !isUp(row)).length,
+    resting: own.filter((row) => !row.system && row.signable && !isUp(row) && !leftOut.has(row.id)).length,
   };
 }
 

@@ -162,7 +162,10 @@ export interface ServiceProposal extends ServiceSnapshot {
 
 /**
  * Why a service cannot be compared or signed. Of these, `packaged_job`,
- * `not_found` and `starting` only stand in the way of a signature.
+ * `not_found` and `starting` only stand in the way of a signature, and
+ * `not_running` only of a place in a baseline. `starting` is wider than its
+ * name: which ports the service has cannot be told yet, also because it was in
+ * one report only, is stopping, or just opened or lost a port.
  */
 export type ServiceReason =
   | "node_silent"
@@ -175,6 +178,7 @@ export type ServiceReason =
   | "image_by_id"
   | "session_ended"
   | "starting"
+  | "not_running"
   | "packaged_job"
   | "not_found"
   | "withheld";
@@ -208,7 +212,7 @@ export interface ServiceBaseline {
   services: number;
   /** The ids of the retired services among them. */
   reactivates?: string[];
-  /** The services it would not cover, because their ports are not known. */
+  /** The services it would not cover, because their ports are not known or because they do not run and were never signed. */
   left_out?: { id: string; reason: ServiceReason | (string & {}) }[];
 }
 
