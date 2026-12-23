@@ -720,7 +720,6 @@ export default {
       substrateTag: "L1 · Compute Substrate",
       substrateTitle: "Fleet machines, capacity & topology",
       servicesTag: "L2 · Cloud Services",
-      servicesTitle: "Declarative workloads, databases & edge routes",
     },
     due: {
       title: "Due in 7 days",

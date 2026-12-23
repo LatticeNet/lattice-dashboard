@@ -28,10 +28,10 @@ import { computed, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useNow } from "@vueuse/core";
-import { CalendarClock, Cloud, Cpu, Database, Globe, Map as MapIcon, RotateCw, Server } from "lucide-vue-next";
+import { CalendarClock, Map as MapIcon, RotateCw, Server } from "lucide-vue-next";
 
 import { api, unwrap } from "@/lib/api";
-import type { ApprovalCounts, AuditEvent, CloudOverviewResponse, DDNSView, ExpiringResponse, GroupView, IncidentListResponse, MonitorView, Node, SpendSummaryResponse, TaskCounts } from "@/lib/api";
+import type { ApprovalCounts, AuditEvent, DDNSView, ExpiringResponse, GroupView, IncidentListResponse, MonitorView, Node, ServiceReport, SpendSummaryResponse, TaskCounts } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useProof } from "@/composables/useProof";
 import { useAuthStore } from "@/stores/auth";
@@ -70,6 +70,7 @@ import NodeLabel from "@/components/common/NodeLabel.vue";
 import GettingStarted from "@/components/common/GettingStarted.vue";
 import FleetMap from "@/components/fleet/FleetMap.vue";
 import IncidentsPanel from "@/components/fleet/IncidentsPanel.vue";
+import ServicesSignedCard from "@/components/services/ServicesSignedCard.vue";
 import MaintenanceBanner from "@/components/fleet/MaintenanceBanner.vue";
 import UpcomingList from "@/components/fleet/UpcomingList.vue";
 import { Button } from "@/components/ui/button";
@@ -100,7 +101,6 @@ const can = {
   upcoming: auth.canAny(UPCOMING_SCOPES),
   monitors: auth.can("monitor:read"),
   monitorAdmin: auth.can("monitor:admin"),
-  cloud: (auth.can("workload:read") || auth.can("workload:admin") || auth.can("node:read")) && !isConfined.value,
   spend: auth.can("inventory:read") && !isConfined.value,
 };
 
@@ -110,7 +110,8 @@ function gated<T>(allowed: boolean, fetcher: (signal: AbortSignal) => Promise<T>
 }
 
 const fleet = gated<Node[]>(can.nodes, (signal) => api.nodes.list({ signal }).then((r) => unwrap(r, "nodes")), 5000);
-const cloudOverview = gated<CloudOverviewResponse>(can.cloud, (signal) => api.cloud.overview({ signal }), 30_000);
+// Counts only: the rows of forty machines are read where they are shown.
+const serviceTotals = gated<ServiceReport>(can.nodes, (signal) => api.services.totals({ signal }), 30_000);
 const spendSummary = gated<SpendSummaryResponse>(can.spend, (signal) => api.sovereign.spendSummary({ signal }), 60_000);
 const approvalCounts = gated<ApprovalCounts>(can.approvals, (signal) => api.approvals.counts(undefined, { signal }), 10_000);
 const taskCounts = gated<TaskCounts>(can.tasks, (signal) => api.tasks.counts({ signal }), 10_000);
@@ -214,7 +215,7 @@ const unreadItems = computed<AttentionItem[]>(() => {
 function refreshAll(): void {
   for (const [allowed, query] of [
     [can.nodes, fleet],
-    [can.cloud, cloudOverview],
+    [can.nodes, serviceTotals],
     [can.spend, spendSummary],
     [can.approvals, approvalCounts],
     [can.tasks, taskCounts],
@@ -471,10 +472,9 @@ function changeLabel(action: string): string | null {
 
       <MetricStrip :metrics="metrics" :columns="4" />
 
-      <!-- Dual-perspective sovereign cloud cards: L1 Compute Substrate & L2 Cloud Services -->
-      <div v-if="can.nodes || can.cloud" class="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="overview-perspectives">
+      <!-- The machines, and whether what runs on them is still what was signed. -->
+      <div v-if="can.nodes" class="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="overview-perspectives">
         <RouterLink
-          v-if="can.nodes"
           to="/nodes"
           class="surface-interactive flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -508,47 +508,7 @@ function changeLabel(action: string): string | null {
           </div>
         </RouterLink>
 
-        <RouterLink
-          v-if="can.cloud"
-          to="/platform/cloud"
-          class="surface-interactive flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div class="min-w-0 space-y-0.5">
-              <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
-                <Cloud class="size-3.5 shrink-0" aria-hidden="true" />
-                {{ $t("overview.perspectives.servicesTag") }}
-              </p>
-              <h2 class="text-base font-semibold text-foreground">{{ $t("overview.perspectives.servicesTitle") }}</h2>
-            </div>
-            <span v-if="spendLines.length" class="shrink-0 whitespace-nowrap rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs tabular text-foreground">
-              {{ spendLines.join(" · ") }}/mo
-            </span>
-          </div>
-          <div class="grid grid-cols-3 gap-3 border-t border-border/70 pt-3 font-mono text-xs tabular">
-            <div>
-              <p class="flex items-center gap-1 font-sans text-[11px] text-muted-foreground">
-                <Cpu class="size-3" aria-hidden="true" />
-                {{ $t("platform.cloud.tabs.workloads") }}
-              </p>
-              <p class="mt-0.5 text-sm font-semibold text-foreground">{{ cloudOverview.data.value?.services.workloads ?? 0 }}</p>
-            </div>
-            <div>
-              <p class="flex items-center gap-1 font-sans text-[11px] text-muted-foreground">
-                <Database class="size-3" aria-hidden="true" />
-                {{ $t("platform.cloud.tabs.databases") }}
-              </p>
-              <p class="mt-0.5 text-sm font-semibold text-foreground">{{ cloudOverview.data.value?.services.databases ?? 0 }}</p>
-            </div>
-            <div>
-              <p class="flex items-center gap-1 font-sans text-[11px] text-muted-foreground">
-                <Globe class="size-3" aria-hidden="true" />
-                {{ $t("platform.cloud.tabs.routes") }}
-              </p>
-              <p class="mt-0.5 text-sm font-semibold text-foreground">{{ cloudOverview.data.value?.services.published_routes ?? 0 }}</p>
-            </div>
-          </div>
-        </RouterLink>
+        <ServicesSignedCard :report="serviceTotals" :incidents="can.monitors ? incidents : undefined" :spend="spendLines.length ? spendLines.join(' · ') : undefined" :now="now.getTime()" />
       </div>
 
       <!-- From 1280 px the three sections share one row, so home fits one

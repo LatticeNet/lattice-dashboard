@@ -708,7 +708,6 @@ export default {
       substrateTag: "L1 · 一阶算力基座",
       substrateTitle: "全球机器资产、容量水位与实时吞吐",
       servicesTag: "L2 · 二阶云服务",
-      servicesTitle: "声明式工作负载、内网数据库与统一边缘路由",
     },
     due: {
       title: "7 天内到期",
