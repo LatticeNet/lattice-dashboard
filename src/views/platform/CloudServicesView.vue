@@ -18,7 +18,7 @@ import { useAsyncData } from "@/composables/useAsyncData";
 import { useLayer } from "@/composables/useLayer";
 import { useProof } from "@/composables/useProof";
 import { useAuthStore } from "@/stores/auth";
-import { formatBytes, formatMoney } from "@/lib/format";
+import { formatBytes, formatCount, formatMoney } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -228,11 +228,22 @@ async function refreshAll() {
  * the column is left out.
  */
 const recordServices = computed(() => new Map((signatures.value?.services ?? []).flatMap((row) => (row.workload_id && row.declaration ? [[row.workload_id, row] as const] : []))));
+/** A record that waits for an operator leads to the service it names, which has its workload id already. */
+const recordToSign = computed(() => new Map((signatures.value?.services ?? []).flatMap((row) => (row.workload_id && !row.declaration ? [[row.workload_id, row] as const] : []))));
 const recordPending = computed(() => new Map((signatures.value?.pending ?? []).map((record) => [record.workload_id, record.reason] as const)));
 function pendingLabel(reason: string): string {
   const key = `fleet.services.signing.records.pending.${reason}`;
   return te(key) ? t(key) : reason;
 }
+/** How many records were not taken over, by reason, for the line under them. */
+const pendingLine = computed(() => {
+  const counts = new Map<string, number>();
+  for (const record of signatures.value?.pending ?? []) counts.set(record.reason, (counts.get(record.reason) ?? 0) + 1);
+  const n = signatures.value?.pending?.length ?? 0;
+  if (!n) return "";
+  const reasons = [...counts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => t("fleet.services.signing.records.pendingCount", { reason: pendingLabel(reason), n: formatCount(count) }));
+  return t("fleet.services.signing.records.pendingLine", { n: formatCount(n), reasons: reasons.join(" ") }, n);
+});
 
 async function submitDatabase() {
   if (!dbForm.name.trim() || !dbForm.node_id.trim()) return;
@@ -378,6 +389,13 @@ async function submitRoute() {
                 >
                   {{ $t("fleet.services.signing.records.signed") }}
                 </RouterLink>
+                <RouterLink
+                  v-else-if="recordPending.get(w.id) === 'needs_signature' && recordToSign.get(w.id)"
+                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordToSign.get(w.id)!.id } }"
+                  class="text-foreground underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                >
+                  {{ pendingLabel("needs_signature") }}
+                </RouterLink>
                 <span v-else-if="recordPending.has(w.id)" class="text-muted-foreground">{{ pendingLabel(recordPending.get(w.id)!) }}</span>
                 <span v-else class="text-muted-foreground">{{ $t("common.misc.none") }}</span>
               </td>
@@ -385,6 +403,7 @@ async function submitRoute() {
           </tbody>
         </table>
       </div>
+      <p v-if="pendingLine" class="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="records-pending">{{ pendingLine }}</p>
     </section>
 
     <!-- Native LWP v1 Workload Protocol & Plugin UI SDK Spec -->

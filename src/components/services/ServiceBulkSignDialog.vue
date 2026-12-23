@@ -76,7 +76,7 @@ async function send(rows: readonly FleetService[], items: ServiceSignItem[]): Pr
     toast.success(t("fleet.services.signing.done.bulk", { n: formatCount(signedCount.value) }, signedCount.value));
     emit("update:open", false);
   } catch (error) {
-    failure.value = t("fleet.services.signing.dialog.failed", { reason: words.reason(error) });
+    failure.value = words.failed(error);
   } finally {
     pending.value = false;
   }
@@ -123,7 +123,7 @@ const LIST = "max-h-[min(24rem,50vh)] divide-y divide-border overflow-y-auto ove
           <span>{{ t("fleet.services.signing.bulk.result", { signed: formatCount(signedCount), failed: formatCount(failed.length) }) }}</span>
         </p>
         <ul :class="LIST" tabindex="0" :aria-label="t('fleet.services.signing.bulk.failedList')" data-testid="service-bulk-failed">
-          <ServiceSignEntry v-for="entry in failed" :key="entry.row.id" :row="entry.row" :newer="entry.result.observed" :refusal="words.refusal(entry.result)" :bare="!entry.retry" />
+          <ServiceSignEntry v-for="entry in failed" :key="entry.row.id" :row="entry.row" :newer="entry.result.proposed" :refusal="words.refusal(entry.result)" :bare="!entry.retry" />
         </ul>
       </template>
       <template v-else>

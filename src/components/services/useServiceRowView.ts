@@ -10,7 +10,7 @@ import type { FleetService, ServiceHealth } from "@/lib/api";
 import { formatAge, formatCount } from "@/lib/format";
 import type { ServiceMark } from "@/views/fleet/attentionModel";
 
-import { changesOf, unexpectedPorts, unknownReason } from "./serviceBalanceModel";
+import { changesOf, unexpectedPorts } from "./serviceBalanceModel";
 import {
   hasPortDetail,
   healthOf,
@@ -66,6 +66,8 @@ export interface RowView {
   /** Failed or restarting, which is said before anything about a signature. */
   broken: boolean;
   signing?: SigningLine;
+  /** The machine says that it does not report its services: no state, and no fault. */
+  withheld: boolean;
   /** Why nobody can say whether it still runs as signed. */
   notKnown?: string;
 }
@@ -112,7 +114,8 @@ export function useServiceRowView(options: {
 
   /** The state in words: what an operator would say, with the number that matters. */
   function stateLines(row: FleetService): StateLines {
-    if (unknownReason(row, now.value) === "idle") return { primary: t("fleet.services.signing.line.idle"), secondary: "", ink: TONE_INK.muted, short: false };
+    if (row.balance_reason === "withheld") return { primary: t("orders.withheld.word"), secondary: "", ink: TONE_INK.muted, short: false };
+    if (row.balance_reason === "not_listed_now") return { primary: t("fleet.services.signing.line.idle"), secondary: "", ink: TONE_INK.muted, short: false };
     const state = serviceState(row);
     const replicas = state.replicas ? t("fleet.services.state.replicas", { running: state.replicas.running, total: state.replicas.total }) : "";
     const why = failureWords(state);
@@ -175,7 +178,6 @@ export function useServiceRowView(options: {
 
   function viewOf(row: FleetService): RowView {
     const ports = summarizePorts(row.ports);
-    const notKnown = unknownReason(row, now.value);
     return {
       health: healthOf(row.health),
       name: row.title || row.name,
@@ -187,7 +189,8 @@ export function useServiceRowView(options: {
       state: stateLines(row),
       broken: !isGone(row) && ["failed", "flapping"].includes(healthOf(row.health)),
       signing: signingLine(row),
-      notKnown: notKnown && t(`fleet.services.signing.notKnown.${notKnown}`),
+      withheld: row.balance_reason === "withheld",
+      notKnown: words.notKnown(row),
     };
   }
   /** Empty again after each read (new rows, a new "now") and in another language. */

@@ -48,11 +48,21 @@ export function isGone(service: Pick<FleetService, "balance">): boolean {
   return service.balance === "gone";
 }
 
+/** A row with a live state of its own: neither one that is missing, nor one on a machine that withholds its services. */
+export function hasState(service: Pick<FleetService, "balance" | "balance_reason">): boolean {
+  return !isGone(service) && service.balance_reason !== "withheld";
+}
+
+/** False for a signed service that is on no list of its machine: the server then has no report of it to sign. */
+export function isListed(service: Pick<FleetService, "signable_reason">): boolean {
+  return service.signable_reason !== "not_found";
+}
+
 const BROKEN = 2; // failed and flapping lead HEALTH_ORDER
 
-/** Broken first, then what differs from its signature, then the rest by health. */
-export function serviceRank(service: Pick<FleetService, "health" | "balance">): number {
-  const health = isGone(service) ? HEALTH_ORDER.length : healthRank(service.health);
+/** Broken first, then what differs from its signature, then the rest by health, and what a machine withholds last. */
+export function serviceRank(service: Pick<FleetService, "health" | "balance" | "balance_reason">): number {
+  const health = hasState(service) ? healthRank(service.health) : HEALTH_ORDER.length;
   if (health < BROKEN) return health;
   const off = OFF_BALANCES.findIndex((balance) => balance === service.balance);
   return off < 0 ? health + OFF_BALANCES.length : BROKEN + off;
@@ -74,7 +84,7 @@ export function sortServices(rows: readonly FleetService[]): FleetService[] {
 
 export function healthCounts(rows: readonly FleetService[]): Record<ServiceHealth, number> {
   const counts: Record<ServiceHealth, number> = { failed: 0, flapping: 0, unknown: 0, running: 0, stopped: 0 };
-  for (const row of rows) if (!isGone(row)) counts[healthOf(row.health)] += 1;
+  for (const row of rows) if (hasState(row)) counts[healthOf(row.health)] += 1;
   return counts;
 }
 
@@ -334,7 +344,7 @@ export function narrowServices(rows: readonly FleetService[], filter: Pick<Servi
 export function filterServices(rows: readonly FleetService[], filter: ServiceFilter): FleetService[] {
   const narrowed = narrowServices(rows, filter);
   const { health, balance = "all" } = filter;
-  return narrowed.filter((row) => (health === "all" || (!isGone(row) && healthOf(row.health) === health)) && (balance === "all" || row.balance === balance));
+  return narrowed.filter((row) => (health === "all" || (hasState(row) && healthOf(row.health) === health)) && (balance === "all" || row.balance === balance));
 }
 
 export function isFiltering(filter: ServiceFilter): boolean {

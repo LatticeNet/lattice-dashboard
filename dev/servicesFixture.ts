@@ -12,6 +12,8 @@
  *   app-3     its container source went quiet, the units did not
  *   store-1   a list cut short by the agent
  *   edge-13, edge-14   never reported (an agent older than v0.3.13)
+ *   batch-3   does not report its services by its own setting
+ *   app-6     an image that Docker names only by its id
  *   relay-3   a service with a thousand ports that do not join into ranges
  *   db-2      two Compose services called "web", and one that listens on two private addresses and has eight ports
  *
@@ -29,7 +31,7 @@
 import { REACH_ORDER, parseListener, reachOfHost } from "@/components/services/serviceRosterModel";
 import type { FleetService, ServiceCoverage, ServiceReport, SigningReport } from "@/lib/api/index";
 
-import { baselineOf, pendingRecords, weigh } from "./servicesLedger";
+import { baselineOf, pendingRecords, weigh, type SourceReason } from "./servicesLedger";
 
 /** `?server=old`: the answers of a server from before signing. */
 export const OLD_SERVER = new URLSearchParams(window.location.search).get("server") === "old";
@@ -61,9 +63,9 @@ const MACHINE_NAMES = [
   "build-2",
   ...Array.from({ length: 3 }, (_, i) => `store-${i + 1}`),
   ...Array.from({ length: 4 }, (_, i) => `db-${i + 1}`),
-  "home-nas",
-  "home-gateway",
-  "office-gw",
+  "host-1",
+  "host-2",
+  "host-3",
   "monitor-1",
 ];
 
@@ -89,8 +91,9 @@ export const MACHINES: FixtureMachine[] = MACHINE_NAMES.map((name, index) => ({ 
 const NEVER = new Set(SERVICE_SHAPE === "healthy" ? [] : ["edge-13", "edge-14"]);
 const STALE = new Set(SERVICE_SHAPE === "healthy" ? [] : ["edge-12"]);
 const CONTAINERS_STALE = new Set(SERVICE_SHAPE === "healthy" ? [] : ["app-3"]);
+const WITHHELD = new Set(SERVICE_SHAPE === "healthy" ? [] : ["batch-3"]);
 const CUT = new Set(SERVICE_SHAPE === "healthy" ? [] : ["store-1"]);
-const DOCKER = new Set(["db-2", "app-1", "app-2", "app-3", "app-4", "store-1", "home-nas", "monitor-1", "build-1"]);
+const DOCKER = new Set(["db-2", "app-1", "app-2", "app-3", "app-4", "store-1", "host-1", "monitor-1", "build-1"]);
 
 type Draft = Partial<FleetService> & { name: string };
 
@@ -129,15 +132,15 @@ function servicesOf(machine: string): Draft[] {
       nezha(),
       known("sing-box.service", "sing-box", "sing-box", "proxy", { ports: ["tcp/0.0.0.0:443", "udp/0.0.0.0:443", "tcp/127.0.0.1:9090"], since: ago((3 + n) * DAY) }),
       ...(n % 2 === 1 ? [known("dnsproxy.service", "DNS proxy", "dnsproxy", "dns", { ports: ["udp/0.0.0.0:53", "tcp/0.0.0.0:53", "tcp/0.0.0.0:853", "tcp/127.0.0.1:6060"], since: ago(12 * DAY) })] : []),
-      ...(n % 3 === 0 ? [known("nginx.service", "nginx", "nginx", "web", { origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443", "tcp/[::]:80", "tcp/[::]:443"], since: ago(30 * DAY) })] : []),
+      ...(n % 3 === 0 ? [known("nginx.service", "nginx", "nginx", "web", { origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443", "tcp/[::]:80", "tcp/[::]:443"], since: ago(30 * DAY), workload_id: n === 6 ? "wl_new_front" : undefined })] : []),
       ...(n === 3
         ? [
             // A one-shot unit that failed: no process, and nothing restarts it.
-            known("certbot-renew.service", "Certbot renewal", "certbot", "web", { health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY), enabled: "static", exe: "certbot" }),
+            known("certbot-renew.service", "Certbot renewal", "certbot", "web", { origin: "package", health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY), enabled: "static", exe: "certbot" }),
             { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: ["tcp/0.0.0.0:8000"], since: ago(96 * DAY), local_name: "0/python3" },
           ]
         : []),
-      ...(n === 7 ? [known("knockd.service", "Port knocking", "knockd", "security", { health: "stopped", active: "inactive", sub: "dead", enabled: "disabled" })] : []),
+      ...(n === 7 || n === 9 ? [known("knockd.service", "Port knocking", "knockd", "security", { health: "stopped", active: "inactive", sub: "dead", enabled: "disabled" })] : []),
     ];
   }
   if (role === "relay") {
@@ -172,7 +175,7 @@ function servicesOf(machine: string): Draft[] {
       ...base,
       nezha(),
       known("docker.service", "Docker", "docker", "containers", { origin: "package", since: ago(40 * DAY) }),
-      compose("shop", "web", "ghcr.io/example/shop-web:2026.12.3", { ports: ["tcp/0.0.0.0:8080"] }),
+      compose("shop", "web", n === 6 ? `sha256:${"4f".repeat(32)}` : "ghcr.io/example/shop-web:2026.12.3", { ports: ["tcp/0.0.0.0:8080"] }),
       compose("shop", "db", "postgres:16", { title: "PostgreSQL", kind: "postgres", category: "database", ports: ["tcp/127.0.0.1:5432"] }),
       ...(n === 2
         ? [
@@ -248,12 +251,12 @@ function servicesOf(machine: string): Draft[] {
       known("nezha-dashboard.service", "Nezha dashboard", "nezha-dashboard", "monitoring", { ports: ["tcp/0.0.0.0:8008"], since: ago(28 * DAY) }),
     ];
   }
-  // Home and office machines.
+  // The rest: a few machines of their own.
   return [
     ...base,
     known("tailscaled.service", "Tailscale", "tailscale", "network", { origin: "package", ports: ["udp/0.0.0.0:41641"], since: ago(14 * DAY) }),
-    ...(machine === "home-nas" ? [{ name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1000/syncthing.service", ports: ["tcp/192.168.1.20:8384", "tcp/0.0.0.0:22000"], since: ago(14 * DAY) } as Draft, { name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1001/syncthing.service", since: ago(14 * DAY) } as Draft] : []),
-    ...(machine === "office-gw" ? [known("AdGuardHome.service", "AdGuard Home", "adguardhome", "dns", { ports: ["udp/192.168.8.1:53", "tcp/192.168.8.1:53", "tcp/192.168.8.1:3000"], since: ago(14 * DAY) })] : []),
+    ...(machine === "host-1" ? [{ name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1000/syncthing.service", ports: ["tcp/192.168.1.20:8384", "tcp/0.0.0.0:22000"], since: ago(14 * DAY) } as Draft, { name: "syncthing.service", supervisor: "systemd-user", unit: "syncthing.service", local_name: "1001/syncthing.service", since: ago(14 * DAY) } as Draft] : []),
+    ...(machine === "host-3" ? [known("AdGuardHome.service", "AdGuard Home", "adguardhome", "dns", { ports: ["udp/192.168.8.1:53", "tcp/192.168.8.1:53", "tcp/192.168.8.1:3000"], since: ago(14 * DAY) })] : []),
   ];
 }
 
@@ -287,6 +290,8 @@ function finish(machine: FixtureMachine, draft: Draft): FleetService {
     // An expired fact: the server clears the state and the ports with it.
     return { ...service, health: "unknown", active: undefined, sub: undefined, result: undefined, since: undefined, restarts: undefined, exit_code: undefined, ports: [], exposure: "unknown" };
   }
+  // A service that does not run has no program.
+  if (service.health === "stopped") service.exe = undefined;
   // As exposureOf does on the server: the widest address decides.
   const reaches = service.ports.map((port) => reachOfHost(parseListener(port)?.host ?? ""));
   const widest = REACH_ORDER.find((reach) => reaches.includes(reach));
@@ -298,6 +303,10 @@ function coverageOf(machines: FixtureMachine[], services: FleetService[]): Servi
   for (const machine of machines) {
     const own = services.filter((service) => service.node_id === machine.id);
     const containers = own.filter((service) => service.supervisor === "compose" || service.supervisor === "container").length;
+    if (WITHHELD.has(machine.name)) {
+      out.push({ node_id: machine.id, node_name: machine.name, source: "units", status: "withheld", services: 0 });
+      continue;
+    }
     if (NEVER.has(machine.name) || SERVICE_SHAPE === "never") {
       out.push({ node_id: machine.id, node_name: machine.name, source: "units", status: "never", services: 0 });
       continue;
@@ -324,10 +333,24 @@ function coverageOf(machines: FixtureMachine[], services: FleetService[]): Servi
   return out;
 }
 
+/** Why the list of one source says nothing current, as the server words it. A withheld one is a silent node to it. */
+function sourceReason(coverage: readonly ServiceCoverage[]): SourceReason {
+  return (nodeId, source) => {
+    const own = coverage.filter((entry) => entry.node_id === nodeId);
+    const status = own.find((entry) => entry.source === source)?.status;
+    if (status === "fresh") return undefined;
+    if (status === "partial") return "list_cut";
+    return own.some((entry) => entry.status === "fresh" || entry.status === "partial") ? "source_silent" : "node_silent";
+  };
+}
+
 function totalsOf(services: FleetService[]): SigningReport["totals"] {
-  const totals: SigningReport["totals"] = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0, declared: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0 };
+  const totals: SigningReport["totals"] = { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0, declared: 0, declared_unknown: 0, drifted: 0, gone: 0, returned: 0, undeclared: 0 };
   for (const service of services) {
-    if (service.ownership === "declared") totals.declared += 1;
+    if (service.ownership === "declared") {
+      totals.declared += 1;
+      if (service.balance === "unknown") totals.declared_unknown += 1;
+    }
     if (service.balance === "drifted" || service.balance === "gone" || service.balance === "returned" || (service.balance === "undeclared" && !service.system)) totals[service.balance] += 1;
     if (!OBSERVED.has(service.id)) continue; // signed and on no list: in no other number
     if (service.system) {
@@ -345,7 +368,7 @@ function build(): FleetService[] {
   if (SERVICE_SHAPE === "never") return [];
   const out: FleetService[] = [];
   for (const machine of MACHINES) {
-    if (NEVER.has(machine.name)) continue;
+    if (NEVER.has(machine.name) || WITHHELD.has(machine.name)) continue;
     const drafts = SERVICE_SHAPE === "empty" ? systemParts() : [...servicesOf(machine.name), ...systemParts()];
     for (const draft of drafts) out.push(finish(machine, draft));
   }
@@ -370,7 +393,7 @@ export function rowsOn(nodeId: string): FleetService[] {
 /** The report as it was before signing: none of the new fields, and "declared" for a service that a workload record names. */
 function olderReport(rows: readonly FleetService[], coverage: ServiceCoverage[], system: boolean): ServiceReport {
   const services = rows.map(({ balance: _balance, ...service }): FleetService => ({ ...service, ownership: service.workload_id || service.name === "lattice-agent.service" ? "declared" : "observed" }));
-  const { declared: _declared, drifted: _drifted, gone: _gone, returned: _returned, undeclared: _undeclared, ...totals } = totalsOf(services);
+  const { declared: _declared, declared_unknown: _unknown, drifted: _drifted, gone: _gone, returned: _returned, undeclared: _undeclared, ...totals } = totalsOf(services);
   return { services: services.filter((service) => system || !service.system), coverage, totals };
 }
 
@@ -379,14 +402,14 @@ export function serviceReport(query: { node_id?: string; system?: 1 }, visible: 
   const machines = MACHINES.filter((machine) => visible(machine.id) && (!query.node_id || machine.id === query.node_id));
   const ids = new Set(machines.map((machine) => machine.id));
   const coverage = coverageOf(machines, ALL);
-  const fresh = (nodeId: string) => coverage.filter((entry) => entry.node_id === nodeId).every((entry) => entry.status === "fresh");
-  const weighed = weigh(ALL, machines, fresh);
+  const reasonOf = sourceReason(coverage);
+  const weighed = weigh(ALL, machines, reasonOf);
   if (OLD_SERVER) return olderReport(ALL.filter((service) => ids.has(service.node_id)), coverage, query.system === 1);
   return {
     services: weighed.filter((service) => query.system === 1 || !service.system || service.declaration),
     coverage,
     totals: totalsOf(weighed),
-    baselines: machines.map((machine) => baselineOf(machine, weighed, coverage)),
+    baselines: machines.map((machine) => baselineOf(machine, weighed, reasonOf)),
     pending: pendingRecords(ids),
   };
 }

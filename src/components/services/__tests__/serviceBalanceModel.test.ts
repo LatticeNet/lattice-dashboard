@@ -4,9 +4,10 @@ import { test } from "node:test";
 import enFleet from "../../../i18n/locales/en/fleet.ts";
 import zhFleet from "../../../i18n/locales/zh-CN/fleet.ts";
 import { orderRows, selectAll, selectedInOrder, selectionCounts, selectionState } from "../../common/tableRowsModel.ts";
-import type { FleetService, ServiceBaseline, ServiceDeclaration, ServiceReport, ServiceSnapshot, ServiceTotals, SigningTotals } from "../../../lib/api/sovereignTypes.ts";
+import type { FleetService, ServiceBaseline, ServiceCoverage, ServiceDeclaration, ServiceProposal, ServiceReport, ServiceSnapshot, ServiceTotals, SigningTotals } from "../../../lib/api/sovereignTypes.ts";
 import {
   MAX_SIGNED,
+  REASONS,
   REFUSALS,
   baselinePlan,
   changesOf,
@@ -24,12 +25,13 @@ import {
   signBlock,
   signItems,
   serviceIdentity,
-  signedDifferences,
+  signatureChanges,
+  signatureMoved,
   signingOf,
   snapshotOf,
   sortResults,
   unexpectedPorts,
-  unknownReason,
+  withWithheld,
 } from "../serviceBalanceModel.ts";
 
 const declared: ServiceDeclaration = { name: "web", state: "declared", version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z" };
@@ -39,6 +41,7 @@ let seq = 0;
 function svc(over: Partial<FleetService> = {}): FleetService {
   seq += 1;
   const name = over.name ?? `svc-${seq}.service`;
+  const can = !over.signable_reason && over.balance !== "gone";
   return {
     id: `service:n1/systemd/${name}`,
     node_id: "n1",
@@ -56,7 +59,8 @@ function svc(over: Partial<FleetService> = {}): FleetService {
     observed_at: "2026-12-23T08:30:00Z",
     links: [],
     balance: "undeclared",
-    observed_hash: `h${seq}`,
+    signable: can,
+    ...(can ? { observed_hash: `h${seq}`, proposed: { supervisor: "systemd", listen: [] } } : over.signable_reason ? {} : { signable_reason: "not_found" }),
     ...over,
   };
 }
@@ -140,27 +144,33 @@ test("a short line says how many port entries it leaves out", () => {
   assert.equal(a!.more, 1);
 });
 
-test("the review shows the server's differences and nothing the server did not compare", () => {
-  // Signed while it ran on port 80; stopped and disabled since. The server compares no ports then, and names none.
-  const row = svc({ health: "stopped", enabled: "disabled", ports: [], balance: "drifted", declaration: declared, drift: [{ field: "enabled", declared: "enabled", observed: "disabled" }] });
-  assert.deepEqual(signedDifferences(row, snapshotOf(row)), row.drift);
-  assert.deepEqual(snapshotOf(row).listen, [], "what gets signed has no port, and the dialog lists that");
+const running: ServiceSnapshot = { supervisor: "systemd", origin: "local", enabled: "enabled", exe: "worker", listen: ["tcp/0.0.0.0:80"] };
+const replaces = { state: "declared", version: 1 } as const;
+
+test("signing a stopped service changes only what can be seen, and names what is kept", () => {
+  // Signed while it ran on port 80; stopped and disabled since. The server keeps its program and port.
+  const proposed: ServiceProposal = { ...running, enabled: "disabled", carried_over: ["exe", "listen"], replaces };
+  const row = svc({ health: "stopped", balance: "drifted", declaration: { ...declared, snapshot: running }, proposed });
+  assert.deepEqual(signatureChanges(row, proposed), [{ field: "enabled", declared: "enabled", observed: "disabled" }]);
 });
 
-test("after a refusal the signed side stays and the other side is what runs now", () => {
-  const row = svc({
-    image: "shop:1.5",
-    ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:8080"],
-    balance: "drifted",
-    declaration: declared,
-    drift: [{ field: "listen", declared: ["tcp/0.0.0.0:80"], observed: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:8080"] }, { field: "image", declared: "shop:1.4", observed: "shop:1.5" }],
-  });
-  const now = { ...snapshotOf(row), image: "shop:1.6" };
-  assert.deepEqual(signedDifferences(row, now).map(({ field, declared, observed }) => [field, declared, observed]), [["listen", ["tcp/0.0.0.0:80"], ["tcp/0.0.0.0:80", "tcp/0.0.0.0:8080"]], ["image", "shop:1.4", "shop:1.6"]]);
-  // Back to what was signed: no difference is left to accept.
-  assert.deepEqual(signedDifferences(row, { ...now, image: "shop:1.4", listen: ["tcp/0.0.0.0:80"] }), []);
-  // Cut since: the ports cannot be compared, which is not "no difference".
-  assert.deepEqual(signedDifferences(row, { ...now, image: "shop:1.4", listen: null }), [{ field: "listen", declared: ["tcp/0.0.0.0:80"], observed: null }]);
+test("what a signature changes includes what the comparison skipped", () => {
+  // Signed while it did not run, so without a port or a program; the server finds no difference in a program it had no name for.
+  const row = svc({ balance: "ok", declaration: { ...declared, snapshot: { ...running, exe: undefined, listen: [] } }, proposed: { ...running, replaces } });
+  assert.deepEqual(signatureChanges(row, row.proposed!).map((entry) => entry.field), ["listen", "exe"]);
+});
+
+test("a signature that someone replaced meanwhile is not compared as if it were still there", () => {
+  const row = svc({ balance: "drifted", declaration: { ...declared, snapshot: running }, proposed: { ...running, exe: "worker2", replaces } });
+  assert.equal(signatureMoved(row, row.proposed!), false);
+  for (const next of [{ state: "retired", version: 2 }, { state: "declared", version: 2 }, undefined] as const) {
+    const answer: ServiceProposal = { ...running, exe: "worker2", replaces: next };
+    assert.equal(signatureMoved(row, answer), true);
+    assert.deepEqual(signatureChanges(row, answer), []);
+  }
+  const first = svc();
+  assert.equal(signatureMoved(first, { ...running }), false);
+  assert.equal(signatureMoved(first, { ...running, replaces }), true, "someone signed it first");
 });
 
 test("a list the machine cut is not compared as if it were whole", () => {
@@ -177,14 +187,16 @@ const actionsOf = (row: FleetService) => rowActions(row).map((entry) => (entry.b
 test("each row offers what applies to it", () => {
   const cases: [string, Partial<FleetService>, string[], string][] = [
     ["not signed", {}, ["sign"], "sign"],
-    ["not signed, no report", { observed_hash: undefined, health: "unknown" }, ["sign:unreported"], "view"],
+    ["not signed, no report", { signable_reason: "node_silent", health: "unknown" }, ["sign:node_silent"], "view"],
+    ["not signed, ports cut", { signable_reason: "listen_cut" }, ["sign:listen_cut"], "view"],
+    ["not signed, a job", { signable_reason: "packaged_job" }, ["sign:packaged_job"], "view"],
     ["as signed", { balance: "ok", declaration: declared }, ["view", "retire", "undeclare"], "view"],
     ["changed", { balance: "drifted", declaration: declared }, ["accept", "retire", "undeclare"], "accept"],
-    ["missing", { balance: "gone", declaration: declared, observed_hash: undefined }, ["retire", "undeclare"], "retire"],
+    ["missing", { balance: "gone", declaration: declared }, ["retire", "undeclare"], "retire"],
     ["back again", { balance: "returned", declaration: retired }, ["signAgain", "undeclare"], "signAgain"],
     ["retired and at rest", { balance: "ok", health: "stopped", declaration: retired }, ["signAgain", "undeclare"], "signAgain"],
-    ["silent", { balance: "unknown", declaration: declared, observed_hash: undefined, health: "unknown" }, ["view", "retire", "undeclare"], "view"],
-    ["not comparable", { balance: "unknown", declaration: declared }, ["signAgain", "retire", "undeclare"], "signAgain"],
+    ["silent", { balance: "unknown", balance_reason: "node_silent", signable_reason: "node_silent", declaration: declared, health: "unknown" }, ["view", "retire", "undeclare"], "view"],
+    ["on a list that is cut", { balance: "unknown", balance_reason: "list_cut", declaration: declared }, ["signAgain", "retire", "undeclare"], "signAgain"],
   ];
   for (const [label, over, actions, main] of cases) {
     assert.deepEqual(actionsOf(svc(over)), actions, label);
@@ -193,34 +205,39 @@ test("each row offers what applies to it", () => {
   }
 });
 
-test("why nobody knows whether it runs as signed", () => {
-  const now = Date.parse("2026-12-23T09:00:00Z");
-  const unknown = (over: Partial<FleetService>) => unknownReason(svc({ balance: "unknown", declaration: declared, observed_hash: undefined, health: "unknown", origin: "package", ...over }), now);
-  assert.equal(unknown({ expires_at: "2026-12-23T08:00:00Z" }), "unreported");
-  assert.equal(unknown({ observed_at: undefined }), "unreported");
-  assert.equal(unknown({ expires_at: "2026-12-23T10:00:00Z" }), "idle");
-  // Only a packaged unit is idle in that way, and only when nothing current is known of it.
-  assert.equal(unknown({ expires_at: "2026-12-23T10:00:00Z", origin: "local" }), "unreported");
-  assert.equal(unknown({ expires_at: "2026-12-23T10:00:00Z", supervisor: "process" }), "unreported");
-  assert.equal(unknown({ expires_at: "2026-12-23T10:00:00Z", health: "running" }), "unreported");
-  assert.equal(unknown({ truncated: true, observed_hash: "h" }), "cut");
-  assert.equal(unknown({ observed_hash: "h" }), "values");
-  assert.equal(unknownReason(svc({ balance: "ok" }), now), undefined);
+test("a machine that withholds its services has none missing, none changed, nothing to sign and no baseline", () => {
+  const coverage = (node_id: string, status: ServiceCoverage["status"]): ServiceCoverage => ({ node_id, node_name: node_id, source: "units", status, services: 0 });
+  const quiet = { declaration: declared, health: "unknown", balance: "unknown", balance_reason: "node_silent", signable_reason: "not_found" } as const;
+  const rows = [svc({ ...quiet }), svc({ ...quiet, node_id: "n2" }), svc({ node_id: "n3", balance: "gone", declaration: declared })];
+  const report: ServiceReport = {
+    services: rows,
+    coverage: [coverage("n1", "withheld"), coverage("n2", "stale"), coverage("n3", "fresh")],
+    totals: oldTotals,
+    baselines: [{ node_id: "n1", node_name: "n1", reason: "node_silent", services: 0, signed_at: "2026-12-01T00:00:00Z" }, { node_id: "n3", node_name: "n3", hash: "h", services: 2 }],
+  };
+  const told = withWithheld(report);
+  assert.deepEqual(told.services.map((row) => [row.balance, row.balance_reason, signBlock(row)]), [["unknown", "withheld", "withheld"], ["unknown", "node_silent", "not_found"], ["gone", undefined, "gone"]]);
+  assert.deepEqual(told.baselines!.map((entry) => [entry.hash, entry.reason, entry.signed_at]), [[undefined, "withheld", "2026-12-01T00:00:00Z"], ["h", undefined, undefined]]);
+  // Whatever a server says of such a machine, it is not a finding.
+  const wrong = withWithheld({ ...report, services: [svc({ balance: "gone", declaration: declared }), svc({ balance: "drifted", declaration: declared, drift: [{ field: "exe", declared: "a", observed: "b" }] })] });
+  assert.deepEqual(wrong.services.map((row) => [row.balance, row.drift]), [["unknown", undefined], ["unknown", undefined]]);
+  const open = { ...report, coverage: [coverage("n1", "never")] };
+  assert.equal(withWithheld(open), open, "the same report when no machine withholds anything");
 });
 
 /* ------------------------------- several ----------------------------- */
 
 test("only what can be signed is sent, with the hash of what was shown", () => {
-  const rows = [svc({ id: "a", observed_hash: "ha" }), svc({ id: "b", balance: "ok", declaration: declared }), svc({ id: "c", observed_hash: undefined }), svc({ id: "d", balance: "drifted", declaration: declared, observed_hash: "hd" })];
+  const rows = [svc({ id: "a", observed_hash: "ha" }), svc({ id: "b", balance: "ok", declaration: declared }), svc({ id: "c", signable_reason: "field_missing" }), svc({ id: "d", balance: "drifted", declaration: declared, observed_hash: "hd" })];
   assert.deepEqual(signItems(rows), [{ id: "a", observed_hash: "ha" }, { id: "d", observed_hash: "hd" }]);
-  assert.deepEqual(rows.map(signBlock), [undefined, "signed", "unreported", undefined]);
+  assert.deepEqual(rows.map(signBlock), [undefined, "signed", "field_missing", undefined]);
 });
 
 test("a selection drops what left the list or was signed meanwhile, and stays the same set otherwise", () => {
-  const rows = [svc({ id: "a" }), svc({ id: "b", balance: "ok", declaration: declared })];
+  const rows = [svc({ id: "a" }), svc({ id: "b", balance: "ok", declaration: declared }), svc({ id: "c", signable_reason: "listen_cut" })];
   const same = new Set(["a"]);
   assert.equal(keptSelection(same, rows), same);
-  assert.deepEqual([...keptSelection(new Set(["a", "b", "left"]), rows)], ["a"]);
+  assert.deepEqual([...keptSelection(new Set(["a", "b", "c", "left"]), rows)], ["a"]);
 });
 
 test("every row that was not signed is named, also one the server did not answer for", () => {
@@ -228,7 +245,7 @@ test("every row that was not signed is named, also one the server did not answer
   const now: ServiceSnapshot = { supervisor: "systemd", listen: [] };
   const { signed, failed } = sortResults(rows, [
     { id: "a", status: 200, declaration: declared },
-    { id: "b", status: 409, error: "changed", observed_hash: "h2", observed: now },
+    { id: "b", status: 409, error: "changed", observed_hash: "h2", proposed: now },
     { id: "c", status: 409, error: "changed" },
   ]);
   assert.deepEqual(signed.map((row) => row.id), ["a"]);
@@ -244,7 +261,7 @@ test("the results are found in the error when every item was refused", () => {
 /* -------------------------- several in a table ----------------------- */
 
 /** 1,200 services on 40 machines; every tenth cannot be signed. */
-const many = Array.from({ length: 1200 }, (_, i) => svc({ id: `s${i}`, node_name: `edge-${i % 40}`, title: `svc ${(i * 7919) % 1200}`, ports: ["tcp/0.0.0.0:80"], ...(i % 10 ? {} : { observed_hash: undefined }) }));
+const many = Array.from({ length: 1200 }, (_, i) => svc({ id: `s${i}`, node_name: `edge-${i % 40}`, title: `svc ${(i * 7919) % 1200}`, ports: ["tcp/0.0.0.0:80"], ...(i % 10 ? {} : { signable_reason: "node_silent" }) }));
 const ids = (rows: readonly FleetService[]) => rows.map((row) => row.id);
 const signable = (rows: readonly FleetService[]) => rows.filter((row) => !signBlock(row));
 
@@ -295,35 +312,34 @@ test("a baseline says how many it signs, what it accepts, and names what is open
   assert.deepEqual(plan.byRuns, [{ supervisor: "systemd", count: 2 }, { supervisor: "compose", count: 1 }]);
   assert.deepEqual(plan.accepts, [db]);
   assert.deepEqual(plan.open.map((entry) => [entry.row.id, entry.listen.map((line) => `${line.address}:${line.ports.join()}`).join()]), [["web", "tcp/0.0.0.0:443"], ["db", "tcp/10.0.0.4:5432"], ["resolver", "udp/0.0.0.0:5353"]]);
-  assert.deepEqual([ids(plan.covered), plan.cut], [["web", "db", "quiet"], []]);
+  assert.deepEqual(ids(plan.covered), ["web", "db", "quiet"]);
   assert.equal(plan.resting, 1);
   assert.equal(baselinePlan({ services: [], baselines: [] }, "n1"), undefined);
 });
 
-test("a service whose port list was cut is named apart and never listed as looked at", () => {
-  const cut = { ...web, truncated: true };
-  const cutPart = { ...resolver, truncated: true };
-  const plan = baselinePlan({ services: [cut, db, quiet, cutPart], baselines: [base] }, "n1")!;
-  assert.deepEqual(ids(plan.cut), ["web", "resolver"]);
-  assert.deepEqual(plan.open.map((entry) => entry.row.id), ["db"]);
-});
-
-test("the split is left out when it does not add up to the server's count", () => {
-  assert.deepEqual(baselinePlan({ services: [web, db, quiet], baselines: [{ ...base, services: 2 }] }, "n1")!.byRuns, []);
+test("what the baseline leaves out is not listed as looked at, and a job that listens is", () => {
+  const cut = { ...web, signable: false, signable_reason: "listen_cut", observed_hash: undefined, proposed: undefined };
+  const job = svc({ id: "job", title: "job", health: "running", signable_reason: "packaged_job", ports: ["tcp/0.0.0.0:99"] });
+  const plan = baselinePlan({ services: [cut, db, quiet, job], baselines: [{ ...base, services: 2, left_out: [{ id: "web", reason: "listen_cut" }] }] }, "n1")!;
+  assert.deepEqual(ids(plan.covered), ["db", "quiet"]);
+  assert.deepEqual(plan.open.map((entry) => entry.row.id), ["job", "db"]);
+  assert.equal(plan.rows.get("web"), cut, "its name is found by the id the server lists");
 });
 
 test("after a refusal the names are those of what is new, different or gone", () => {
-  const before = baselinePlan({ services: [web, db, quiet], baselines: [base] }, "n1")!;
+  const before = baselinePlan({ services: [web, db, quiet, stopped, resolver], baselines: [base] }, "n1")!;
   const added = svc({ id: "added", title: "added", observed_hash: "a1" });
-  const after = baselinePlan({ services: [{ ...web, observed_hash: "w2" }, quiet, added], baselines: [base] }, "n1")!;
-  assert.deepEqual(ids(planChanges(before, after)).sort(), ["added", "db", "web"]);
+  const after = baselinePlan({ services: [{ ...web, observed_hash: "w2" }, quiet, added, { ...stopped, observed_hash: "s2" }, { ...resolver, ports: ["udp/0.0.0.0:53"] }], baselines: [base] }, "n1")!;
+  assert.deepEqual(ids(planChanges(before, after)).sort(), ["added", "db", "resolver", "web"], "a service at rest is in no baseline");
   assert.deepEqual(planChanges(before, before), []);
+  const cut = baselinePlan({ services: [{ ...web, signable: false }, db, quiet, resolver], baselines: [{ ...base, left_out: [{ id: "web", reason: "listen_cut" }] }] }, "n1")!;
+  assert.deepEqual(ids(planChanges(before, cut)), ["web"]);
 });
 
 /* ------------------------------- counts ------------------------------ */
 
 const oldTotals: ServiceTotals = { services: 520, running: 510, failed: 0, flapping: 0, stopped: 10, unknown: 0, loose: 0, system: 900 };
-const totals: ServiceTotals & SigningTotals = { ...oldTotals, declared: 38, drifted: 2, gone: 1, returned: 0, undeclared: 482 };
+const totals: ServiceTotals & SigningTotals = { ...oldTotals, declared: 38, declared_unknown: 3, drifted: 2, gone: 1, returned: 0, undeclared: 482 };
 
 test("Home's counts lead to their rows, and a count that was not read is left out", () => {
   assert.deepEqual(homeCounts(totals, 1, "services"), [
@@ -371,14 +387,15 @@ test("every key built from a value has words in both languages, and the server's
       ...["ok", "drifted", "gone", "returned", "undeclared", "unknown"].map((key) => `balance.${key}`),
       ...["listen", "image", "exe", "enabled", "origin", "supervisor"].map((key) => `field.${key}`),
       ...["portNew", "portClosed", "portAddress", "portMoved", "portAlso", "portLeft", "portsUnknown", "value"].map((key) => `change.${key}`),
-      ...["unreported", "cut", "idle", "values"].map((key) => `notKnown.${key}`),
+      ...REASONS.map((key) => `reason.${key}`),
+      "notKnown",
+      "baseline.blocked",
       ...["sign", "accept", "signAgain", "retire", "view", "undeclare"].map((key) => `action.${key}`),
       ...["sign", "accept", "signAgain", "retire", "view"].map((key) => `dialog.${key}`),
       ...["sign", "accept", "signAgain", "retire"].flatMap((key) => [`dialog.confirm.${key}`, `done.${key}`]),
-      ...["signed", "gone", "unreported"].map((key) => `blocked.${key}`),
+      ...["signed", "gone", "reason"].map((key) => `blocked.${key}`),
       ...["drifted", "gone", "returned", "unexpected"].map((key) => `home.${key}`),
-      ...["no_current_evidence", "list_cut", "other"].map((key) => `baseline.blocked.${key}`),
-      ...["names_no_service", "node_missing", "no_current_evidence", "no_match", "several_match", "declared_by_another_record", "waits_for_second_report", "packaged_job"].map((key) => `records.pending.${key}`),
+      ...["names_no_service", "node_missing", "no_current_evidence", "no_match", "not_running", "needs_signature", "several_match", "declared_by_another_record", "waits_for_second_report", "packaged_job"].map((key) => `records.pending.${key}`),
       ...REFUSALS.map((key) => `refused.${key}`),
     ];
     for (const key of keys) assert.equal(typeof at(key), "string", key);

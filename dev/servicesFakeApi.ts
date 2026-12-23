@@ -32,9 +32,12 @@
  *   ?server=old             a server from before signing: the old list, query and Home card, and no word about signatures
  *   ?signed=mix|none|all    every balance (default), nothing signed, or everything signed and as it was
  *   ?sign=conflict          the service changes just before it is signed: 409, new values in the dialog
+ *   ?sign=moved             someone else retires it just before: 409, and signing takes that back
  *   ?sign=partial           select several and sign: some are refused, each by name
  *   ?sign=refused | fail    every one refused; or 502
  *   ?baseline=none|conflict|fail
+ *   ?stepup=1               the server asks for the second factor before each of these; with &sign=conflict the
+ *                           409 comes after the check, and signing the new values does not ask again
  *   ?services.balance=drifted|gone|returned|undeclared|ok|unknown   the chips
  *   ?services=many&signed=none   about 520 rows (1,500 with system parts) to select at once
  *   ?services=healthy&signed=all&attention=none   on services-home.html: the quiet line
@@ -56,7 +59,7 @@
  *   ?theme=light|dark  ?lang=en|zh-CN        (dev/servicesSetup.js)
  */
 import { ApiError } from "@/lib/api/client";
-import type { CloudOverviewResponse, IncidentListQuery, ManagedDatabase, Principal, PublishedRoute, ServiceSignItem, SpendSummaryResponse, WorkloadUnit } from "@/lib/api/index";
+import { keepingOrderGrant, withSecondFactor, type CloudOverviewResponse, type IncidentListQuery, type ManagedDatabase, type Principal, type PublishedRoute, type ServiceSignItem, type SpendSummaryResponse, type WorkloadUnit } from "@/lib/api/index";
 
 import { changeIncident, listIncidents, readCleanup } from "./attentionFixture";
 import { api as fleetApi } from "./fleetFakeApi";
@@ -70,6 +73,7 @@ const FAIL = PARAMS.get("fail") ?? "";
 const DENY = PARAMS.get("deny") === "services";
 const ROLE = PARAMS.get("role") ?? "";
 const CONFINED = Number(PARAMS.get("confined")) || 0;
+const STEP_UP = PARAMS.get("stepup") === "1";
 const SLOW = Number(PARAMS.get("slow")) || 90;
 
 const allowlist = CONFINED > 0 ? MACHINES.slice(0, CONFINED).map((machine) => machine.id) : [];
@@ -82,6 +86,17 @@ function delay<T>(value: T, ms = 90): Promise<T> {
 }
 
 const visible = (nodeId: string) => allowlist.length === 0 || allowlist.includes(nodeId);
+
+const GRANT = "harness_order_grant";
+/** One of the writes, sent the way the client sends every change: with the second factor when the server asks for it. */
+function change<T>(endpoint: string, body: object | undefined, act: () => T, ms = 260): Promise<T> {
+  if (OLD_SERVER) return Promise.reject(NOT_FOUND);
+  return withSecondFactor(endpoint, body, async (sent) => {
+    await delay(undefined, ms);
+    if (STEP_UP && (sent as { step_up_grant?: string } | undefined)?.step_up_grant !== GRANT) throw new ApiError(403, "step_up_required", "second-factor step-up required");
+    return act();
+  });
+}
 
 const NOT_FOUND = new ApiError(404, "not_found", "not found");
 let reads = 0;
@@ -102,12 +117,21 @@ async function me(): Promise<Principal> {
   const base = await fleetApi.auth.me();
   signAs(base.actor_id);
   const scopes = [...base.scopes, "workload:read", ...(ROLE === "reader" ? [] : ["workload:admin"])].filter((scope) => ROLE !== "noread" || !scope.startsWith("node:"));
-  return { ...base, scopes, server_allowlist: allowlist };
+  return { ...base, scopes, server_allowlist: allowlist, ...(STEP_UP && { order_step_up: "required" as const, totp_enabled: true }) };
 }
 
 export const api = {
   ...fleetApi,
   auth: { ...fleetApi.auth, me },
+  security: {
+    ...fleetApi.security,
+    orderStops: { get: () => delay({ fleet: null, nodes: [] }) },
+    // Any code passes, and covers the changes of the next five minutes.
+    stepUp: () => {
+      const until = new Date(Date.now() + 5 * 60_000).toISOString();
+      return keepingOrderGrant(() => delay({ ok: true, grant: GRANT, expires_at: until, order_expires_at: until }));
+    },
+  },
   nodes: {
     ...fleetApi.nodes,
     list: async () => {
@@ -157,30 +181,12 @@ export const api = {
       if (FAIL === "services" || (FAIL === "services:later" && reads > 1)) throw new ApiError(502, "bad_gateway", "services read failed: upstream timed out after 10s");
       return { ...serviceReport({}, visible), services: [] };
     },
-    declare: async (body: { items: ServiceSignItem[]; note?: string }) => {
-      if (OLD_SERVER) throw NOT_FOUND;
-      await delay(undefined, 260);
-      return declare(body.items, body.note);
-    },
-    retire: async (body: { id: string; note: string }) => {
-      if (OLD_SERVER) throw NOT_FOUND;
-      await delay(undefined, 260);
-      return retire(body.id, body.note);
-    },
-    undeclare: async (id: string) => {
-      if (OLD_SERVER) throw NOT_FOUND;
-      await delay(undefined, 260);
-      return undeclare(id);
-    },
+    declare: (body: { items: ServiceSignItem[]; note?: string }) => change("POST /api/services/declare", body, () => declare(body.items, body.note)),
+    retire: (body: { id: string; note: string }) => change("POST /api/services/retire", body, () => retire(body.id, body.note)),
+    undeclare: (id: string) => change("POST /api/services/undeclare", { id }, () => undeclare(id)),
     baseline: {
-      sign: async (body: { node_id: string; hash: string }) => {
-        await delay(undefined, 400);
-        return signBaseline(body.node_id, body.hash);
-      },
-      remove: async (nodeId: string) => {
-        await delay(undefined, 260);
-        return removeBaseline(nodeId);
-      },
+      sign: (body: { node_id: string; hash: string }) => change("POST /api/services/baseline", body, () => signBaseline(body.node_id, body.hash), 400),
+      remove: (nodeId: string) => change(`DELETE /api/services/baseline?node_id=${nodeId}`, undefined, () => removeBaseline(nodeId)),
     },
   },
   cloud: {

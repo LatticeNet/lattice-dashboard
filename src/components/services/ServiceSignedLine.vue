@@ -26,6 +26,8 @@ const props = defineProps<{
   baseline?: ServiceBaseline;
   fleet: boolean;
   maySign: boolean;
+  /** The machine withholds its services, so it cannot get a baseline, and it has none to remove. */
+  noBaseline: boolean;
   selecting: boolean;
   /** The list shows only what is not signed. */
   showsUnsigned: boolean;
@@ -61,7 +63,7 @@ const LINK =
       <Button v-if="hasList && none && !baselineLine" size="sm" type="button" class="pointer-coarse:h-11" data-testid="service-start" @click="emit('baseline')">
         {{ t(fleet ? "fleet.services.signing.summary.startFleet" : "fleet.services.signing.summary.startNode") }}
       </Button>
-      <Button v-else-if="!fleet" variant="outline" size="sm" type="button" class="pointer-coarse:h-11" data-testid="service-baseline-button" @click="emit('baseline')">
+      <Button v-else-if="!fleet && !noBaseline" variant="outline" size="sm" type="button" class="pointer-coarse:h-11" data-testid="service-baseline-button" @click="emit('baseline')">
         {{ t(baselineLine ? "fleet.services.signing.baseline.change" : "fleet.services.signing.baseline.set") }}
       </Button>
       <Button v-if="hasList" variant="outline" size="sm" type="button" class="pointer-coarse:h-11" :aria-pressed="selecting" data-testid="service-select" @click="emit('select')">

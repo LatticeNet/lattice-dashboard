@@ -101,6 +101,16 @@ test("a service that is gone has no live state: no state counts it and no state 
   assert.equal(isFiltering({ health: "all", category: "" }), false);
 });
 
+test("what a machine withholds is in no state's count and stands last", () => {
+  const withheld = svc({ title: "a", health: "unknown", balance: "unknown", balance_reason: "withheld" });
+  const quiet = svc({ title: "b", health: "unknown", balance: "unknown", balance_reason: "node_silent" });
+  const rows = [withheld, quiet, svc({ title: "c" }), svc({ title: "d", health: "stopped" })];
+  assert.equal(healthCounts(rows).unknown, 1);
+  assert.deepEqual(filterServices(rows, { health: "unknown", category: "" }), [quiet]);
+  assert.deepEqual(filterServices(rows, { health: "all", category: "", balance: "unknown" }), [withheld, quiet]);
+  assert.deepEqual(sortServices(rows).map((row) => row.title), ["b", "c", "d", "a"]);
+});
+
 test("the page has one number of services: missing ones and signed system parts are in it, the other parts never", () => {
   const declaration = { name: "x", state: "declared" as const, version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z" };
   const rows = [svc(), svc({ balance: "gone", declaration }), svc({ system: true, balance: "ok", declaration }), svc({ system: true })];

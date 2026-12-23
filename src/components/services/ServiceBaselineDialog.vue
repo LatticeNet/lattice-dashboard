@@ -6,16 +6,16 @@
  * The dialog reads the machine for itself, with its system parts, because the
  * hash it sends has to name exactly what it lists. What counts later is what
  * listens beyond the machine, so that is named service by service; the rest is
- * a count that opens to every value. A service whose port list the machine cut
- * short is signed without its ports, so it is named apart and never counted as
- * looked at. When something changed before the signature arrived, nothing was
+ * a count that opens to every value. What the server leaves out, because its
+ * ports are not known, is named with the reason, and so are the retired services
+ * that a baseline brings back. When something changed before the signature arrived, nothing was
  * signed: the dialog reads again, says what is different, and stays.
  */
 import { computed, ref, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-vue-next";
 
-import { ApiError, api, type ServiceBaseline } from "@/lib/api";
+import { ApiError, api, isStopped, type ServiceBaseline } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { baselinePlan, planChanges, type BaselinePlan } from "./serviceBalanceModel";
+import { baselinePlan, planChanges, withWithheld, type BaselinePlan } from "./serviceBalanceModel";
 import ServiceSignEntry from "./ServiceSignEntry.vue";
 import { knownSupervisor } from "./serviceRosterModel";
 import { useSigningWords } from "./useSigningWords";
@@ -64,10 +64,10 @@ async function read(): Promise<void> {
   if (!nodeId) return;
   reading.value = true;
   try {
-    const next = baselinePlan(await api.services.list({ node_id: nodeId, system: 1 }, { fresh: true }), nodeId);
+    const next = baselinePlan(withWithheld(await api.services.list({ node_id: nodeId, system: 1 }, { fresh: true })), nodeId);
     if (mine !== readNo) return;
     plan.value = next;
-    if (!next) readFailure.value = t("fleet.services.signing.baseline.readFailed", { reason: t("fleet.services.signing.refused.not_found") });
+    if (!next) readFailure.value = t("fleet.services.signing.baseline.readFailed", { reason: words.because("not_found") });
   } catch (error) {
     if (mine === readNo) readFailure.value = t("fleet.services.signing.baseline.readFailed", { reason: words.reason(error) });
   } finally {
@@ -107,9 +107,7 @@ const setBy = computed(() => {
 });
 const blocked = computed(() => {
   if (!plan.value || plan.value.baseline.hash) return "";
-  const reason = plan.value.baseline.reason ?? "";
-  const known = reason === "no_current_evidence" || reason === "list_cut";
-  return t(`fleet.services.signing.baseline.blocked.${known ? reason : "other"}`, { reason });
+  return t("fleet.services.signing.baseline.blocked", { reason: words.because(plan.value.baseline.reason ?? "field_missing") });
 });
 const runs = computed(() =>
   (plan.value?.byRuns ?? [])
@@ -120,7 +118,19 @@ const runs = computed(() =>
     .join(t("fleet.services.listJoin")),
 );
 const accepts = computed(() => (plan.value?.accepts ?? []).map(words.serviceName).join(t("fleet.services.listJoin")));
-const cut = computed(() => (plan.value?.cut ?? []).map(words.serviceName).join(t("fleet.services.listJoin")));
+/** The name of a service the server lists by its id. */
+function nameOf(id: string): string {
+  const row = plan.value?.rows.get(id);
+  return row ? words.serviceName(row) : id.slice(id.lastIndexOf("/") + 1);
+}
+const reactivates = computed(() => (plan.value?.baseline.reactivates ?? []).map(nameOf).join(t("fleet.services.listJoin")));
+const leftOut = computed(() => plan.value?.baseline.left_out ?? []);
+/** Without a hash there is nothing to choose a machine for, unless it has a baseline to remove. */
+const cannot = (choice: ServiceBaseline): boolean => choice.reason === "withheld" && !choice.signed_at;
+function choiceLabel(choice: ServiceBaseline): string {
+  if (choice.signed_at) return t("fleet.services.signing.baseline.has", { machine: choice.node_name });
+  return cannot(choice) ? t("fleet.services.nameWithUser", { name: choice.node_name, user: t("orders.withheld.word") }) : choice.node_name;
+}
 const showsAll = ref(false);
 const NAMED = 5;
 const changedLine = computed(() => {
@@ -147,11 +157,11 @@ async function sign(): Promise<void> {
     await api.services.baseline.sign({ node_id: shown.baseline.node_id, hash: shown.baseline.hash });
     finish("baseline");
   } catch (error) {
-    // Any 409 says that the list on screen is no longer the one to sign.
-    if (error instanceof ApiError && error.status === 409) {
+    // A 409 says that the list on screen is no longer the one to sign, unless it says that orders are stopped.
+    if (error instanceof ApiError && error.status === 409 && !isStopped(error)) {
       await read();
       if (plan.value) changed.value = planChanges(shown, plan.value).map(words.serviceName);
-    } else failure.value = t("fleet.services.signing.baseline.failed", { reason: words.reason(error) });
+    } else failure.value = words.failed(error);
   } finally {
     pending.value = false;
   }
@@ -165,7 +175,7 @@ async function remove(): Promise<void> {
     await api.services.baseline.remove(chosen.value);
     finish("baselineRemoved");
   } catch (error) {
-    failure.value = t("fleet.services.signing.baseline.failed", { reason: words.reason(error) });
+    failure.value = words.failed(error);
   } finally {
     pending.value = false;
   }
@@ -206,8 +216,8 @@ function onCloseAutoFocus(event: Event): void {
         <Select v-model="chosen" :disabled="pending" @update:model-value="start">
           <SelectTrigger :id="machineId" class="w-full"><SelectValue :placeholder="t('fleet.services.signing.baseline.pick')" /></SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="choice in choices" :key="choice.node_id" :value="choice.node_id">
-              {{ choice.signed_at ? t("fleet.services.signing.baseline.has", { machine: choice.node_name }) : choice.node_name }}
+            <SelectItem v-for="choice in choices" :key="choice.node_id" :value="choice.node_id" :disabled="cannot(choice)">
+              {{ choiceLabel(choice) }}
             </SelectItem>
           </SelectContent>
         </Select>
@@ -234,6 +244,7 @@ function onCloseAutoFocus(event: Event): void {
             </p>
             <p v-if="runs" class="text-muted-foreground">{{ runs }}</p>
             <p v-if="accepts" class="font-medium text-warning-text [overflow-wrap:anywhere]" data-testid="service-baseline-accepts">{{ t("fleet.services.signing.baseline.accepts", { names: accepts }) }}</p>
+            <p v-if="reactivates" class="font-medium text-warning-text [overflow-wrap:anywhere]" data-testid="service-baseline-reactivates">{{ t("fleet.services.signing.baseline.reactivates", { names: reactivates }) }}</p>
             <p v-if="plan.resting" class="text-muted-foreground">{{ t("fleet.services.signing.baseline.resting", { n: formatCount(plan.resting) }, plan.resting) }}</p>
             <button
               v-if="plan.covered.length"
@@ -247,15 +258,19 @@ function onCloseAutoFocus(event: Event): void {
             </button>
           </div>
           <template v-if="showsAll">
-            <p v-if="plan.covered.length !== plan.baseline.services" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.jobs", { n: formatCount(plan.baseline.services) }) }}</p>
             <ul class="max-h-[min(20rem,40vh)] divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.bulk.list')">
               <ServiceSignEntry v-for="row in plan.covered" :key="row.id" :row="row" without-machine />
             </ul>
           </template>
-          <p v-if="cut" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2" data-testid="service-baseline-cut">
+          <div v-if="leftOut.length" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2" data-testid="service-baseline-left-out">
             <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ t("fleet.services.signing.baseline.cut", { names: cut }) }}</span>
-          </p>
+            <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+              <p>{{ t("fleet.services.signing.baseline.leftOut", { n: formatCount(leftOut.length) }, leftOut.length) }}</p>
+              <ul class="max-h-40 space-y-0.5 overflow-y-auto">
+                <li v-for="entry in leftOut" :key="entry.id"><span class="font-medium">{{ nameOf(entry.id) }}</span>: {{ words.because(entry.reason) }}</li>
+              </ul>
+            </div>
+          </div>
           <section v-if="plan.open.length" class="space-y-1.5">
             <h3 class="font-medium">{{ t("fleet.services.signing.baseline.open", { n: formatCount(plan.open.length) }) }}</h3>
             <ul class="max-h-[min(20rem,40vh)] divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.baseline.open', { n: formatCount(plan.open.length) })" data-testid="service-baseline-open">
@@ -268,7 +283,7 @@ function onCloseAutoFocus(event: Event): void {
             </ul>
             <p class="text-xs text-muted-foreground">{{ t("fleet.services.signing.baseline.openNote") }}</p>
           </section>
-          <p v-else-if="!plan.cut.length" class="text-muted-foreground">{{ t("fleet.services.signing.baseline.openNone") }}</p>
+          <p v-else-if="!leftOut.length" class="text-muted-foreground">{{ t("fleet.services.signing.baseline.openNone") }}</p>
         </div>
       </template>
 

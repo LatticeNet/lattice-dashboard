@@ -8,7 +8,7 @@
  * a machine that never reported, went quiet, or sent a list cut short is
  * incomplete, and its numbers say so instead of passing for all there is.
  */
-import { healthOf, sortServices, summarizeCoverage, type CoverageSummary } from "@/components/services/serviceRosterModel";
+import { healthOf, isListed, sortServices, summarizeCoverage, type CoverageSummary } from "@/components/services/serviceRosterModel";
 import type { FleetService, ServiceCoverage, ServiceReport } from "@/lib/api/sovereignTypes";
 
 export interface CategoryCount {
@@ -79,11 +79,14 @@ export function countCategories(services: readonly FleetService[]): CategoryCoun
   return [...byName.values()].sort((a, b) => Number(b.failed > 0) - Number(a.failed > 0) || b.count - a.count || (a.category < b.category ? -1 : 1));
 }
 
+/** Counted on the map: no part of the operating system, and no signed service that is on no list of its machine. */
+const isRunHere = (service: FleetService): boolean => !service.system && isListed(service);
+
 /** What every machine in the report provides, by node id. Operating-system parts are never counted. */
 export function servicesByMachine(report: Pick<ServiceReport, "services" | "coverage">, shown = MAIN_SHOWN): Map<string, MachineServices> {
   const rows = new Map<string, FleetService[]>();
   for (const service of report.services) {
-    if (service.system) continue;
+    if (!isRunHere(service)) continue;
     const held = rows.get(service.node_id);
     if (held) held.push(service);
     else rows.set(service.node_id, [service]);
@@ -145,7 +148,7 @@ export function servicesOf(ids: readonly string[], byMachine: ReadonlyMap<string
 
 /** Fleet totals for the panel, over the machines the filters leave. */
 export function serviceTotals(report: Pick<ServiceReport, "services" | "coverage">, visible: ReadonlySet<string>): { total: number; failed: number; coverage: CoverageSummary; categories: CategoryCount[] } {
-  const services = report.services.filter((service) => !service.system && visible.has(service.node_id));
+  const services = report.services.filter((service) => isRunHere(service) && visible.has(service.node_id));
   const coverage = summarizeCoverage(report.coverage.filter((row) => visible.has(row.node_id)));
   return { total: services.length, failed: services.filter(isBroken).length, coverage, categories: countCategories(services) };
 }

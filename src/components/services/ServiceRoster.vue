@@ -68,6 +68,7 @@ import {
   signBlock,
   signingOf,
   type LedgerAction,
+  type SignBlock,
 } from "./serviceBalanceModel";
 import ServiceBaselineDialog from "./ServiceBaselineDialog.vue";
 import ServiceBulkSignDialog from "./ServiceBulkSignDialog.vue";
@@ -393,6 +394,11 @@ const OFF_ICON: Record<string, Component> = { drifted: Diff, gone: SearchX, retu
 const isOff = (state: string): state is OffBalance => state in OFF_ICON;
 /** The row's mark is the one of what differs, unless the service is broken as well. */
 const offGlyph = (row: FleetService): boolean => isOff(row.balance ?? "") && !view(row).broken;
+/** The mark beside the name of a signed service that asks for no decision. */
+function signedMark(row: FleetService): string {
+  if (view(row).withheld) return t("orders.withheld.word");
+  return t(`fleet.services.signing.balance.${row.balance === "unknown" ? "unknown" : "ok"}`);
+}
 const REACH_ICON: Record<PortReach, Component> = { any: Globe, public: Globe, private: Network, local: Server };
 
 const { view, supervisorLabel } = useServiceRowView({ now, marks, unexpectedOn });
@@ -484,20 +490,29 @@ function baselineLabel(row: Pick<FleetService, "node_id" | "node_name">): string
   return t(baselines.value.get(row.node_id)?.signed_at ? "fleet.services.signing.baseline.changeFor" : "fleet.services.signing.baseline.setFor", { machine });
 }
 
+/** Why a row is not offered for signing. */
+function blockText(block: SignBlock): string {
+  return block === "signed" || block === "gone" ? t(`fleet.services.signing.blocked.${block}`) : t("fleet.services.signing.blocked.reason", { reason: words.because(block) });
+}
+
+/** A machine that does not report its services by its own setting. It cannot get a baseline; one it has can be removed. */
+const withheldNodes = computed(() => new Set(coverage.value.withheld.map((machine) => machine.nodeId)));
+const noBaseline = (nodeId: string): boolean => withheldNodes.value.has(nodeId) && !baselines.value.get(nodeId)?.signed_at;
+
 function menuItems(row: FleetService): RowMenuItem[] {
   const items = rowActions(row).map(({ action, blocked }): RowMenuItem => ({
     key: action,
     label: t(`fleet.services.signing.action.${action}`),
     icon: ACTION_ICON[action],
     disabled: !!blocked,
-    reason: blocked && t(`fleet.services.signing.blocked.${blocked}`),
+    reason: blocked && blockText(blocked),
     run: () => (action === "undeclare" ? askUndeclare(row) : review(row, action)),
   }));
   if (!signBlock(row) && !selecting.value) {
     items.push({ key: "select", label: t("fleet.services.signing.summary.select"), icon: ListChecks, run: () => { selecting.value = true; selected.value = new Set([row.id]); } });
   }
   // A node's own page has the button above its list.
-  if (fleet.value) items.push({ key: "baseline", label: baselineLabel(row), icon: Flag, run: () => openBaseline(row.node_id, row.id) });
+  if (fleet.value) items.push({ key: "baseline", label: baselineLabel(row), icon: Flag, disabled: noBaseline(row.node_id), reason: noBaseline(row.node_id) ? t("orders.withheld.services") : undefined, run: () => openBaseline(row.node_id, row.id) });
   return items;
 }
 
@@ -559,7 +574,7 @@ async function confirmUndeclare(): Promise<void> {
     toast.success(t("fleet.services.signing.done.undeclare", { name: words.serviceName(row) }));
     void readAgain();
   } catch (error) {
-    toast.error(t("fleet.services.signing.dialog.failed", { reason: words.reason(error) }));
+    toast.error(words.failed(error));
   } finally {
     undeclaring.value = false;
   }
@@ -728,6 +743,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           :baseline="ownBaseline"
           :fleet="fleet"
           :may-sign="maySign"
+          :no-baseline="!!nodeId && noBaseline(nodeId)"
           :selecting="selecting"
           :shows-unsigned="balance === 'undeclared'"
           @baseline="openBaseline()"
@@ -912,7 +928,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       <!-- A machine's baseline is about all of its rows, so it stands with the machine and not in each of them. -->
       <template v-if="signatures && activeGroupBy === 'machine'" #group-actions="{ group }">
         <button
-          v-if="maySign && group.rows[0]"
+          v-if="maySign && group.rows[0] && !noBaseline(group.key)"
           type="button"
           class="rounded-sm px-2 py-1 text-xs text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           :aria-label="baselineLabel(group.rows[0])"
@@ -926,11 +942,15 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 
       <!-- The state's mark rides with the name, and on a phone the state itself: the name is the pinned column, and there is no room for another. -->
       <template #cell-service="{ row }">
-        <div class="flex min-w-0 items-start gap-2" :data-health="isGone(row) ? undefined : view(row).health" :data-balance="row.balance">
+        <div class="flex min-w-0 items-start gap-2" :data-health="isGone(row) || view(row).withheld ? undefined : view(row).health" :data-balance="row.balance">
           <!-- Broken wins over changed; a service that is gone has no state of its own to show. -->
           <span v-if="offGlyph(row)" class="flex h-5 w-4 shrink-0 items-center justify-center text-warning-text">
             <component :is="OFF_ICON[row.balance!]" class="size-4" aria-hidden="true" />
             <span class="sr-only">{{ t(`fleet.services.signing.balance.${row.balance}`) }}</span>
+          </span>
+          <span v-else-if="view(row).withheld" class="flex h-5 w-4 shrink-0 items-center justify-center text-muted-foreground" data-withheld>
+            <EyeOff class="size-4" aria-hidden="true" />
+            <span class="sr-only">{{ t("orders.withheld.word") }}</span>
           </span>
           <span v-else :class="cn('flex h-5 w-4 shrink-0 items-center justify-center', GLYPH_INK[view(row).health])">
             <component :is="HEALTH_ICON[view(row).health]" v-if="HEALTH_ICON[view(row).health]" class="size-4" aria-hidden="true" />
@@ -947,16 +967,16 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
                 v-else-if="row.declaration && !offBalance(row) && (row.balance === 'unknown' || row.ownership === 'declared')"
                 type="button"
                 class="touch-target shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
-                :aria-label="`${t(`fleet.services.signing.balance.${row.balance === 'unknown' ? 'unknown' : 'ok'}`)}. ${t('fleet.services.signing.mark', { name: controlName(row) })}`"
+                :aria-label="`${signedMark(row)}. ${t('fleet.services.signing.mark', { name: controlName(row) })}`"
                 data-testid="service-signed-mark"
                 @click="review(row, 'view')"
               >
-                {{ t(`fleet.services.signing.balance.${row.balance === "unknown" ? "unknown" : "ok"}`) }}
+                {{ signedMark(row) }}
               </button>
             </p>
             <p v-if="view(row).realName" class="truncate font-mono text-xs text-muted-foreground" :title="view(row).realName">{{ view(row).realName }}</p>
             <ServiceStateCell class="md:hidden" :row="row" :view="view(row)" :name="controlName(row)" narrow @review="review(row)" />
-            <p v-if="selecting && signBlock(row)" class="whitespace-normal text-xs text-muted-foreground" data-testid="service-sign-block">{{ t(`fleet.services.signing.blocked.${signBlock(row)}`) }}</p>
+            <p v-if="selecting && signBlock(row)" class="whitespace-normal text-xs text-muted-foreground" data-testid="service-sign-block">{{ blockText(signBlock(row)!) }}</p>
             <!-- Beside the name and not in the state column, which is off screen on a phone. -->
             <RouterLink
               v-for="mark in marks.get(row.id) ?? []"

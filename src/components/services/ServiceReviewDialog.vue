@@ -4,28 +4,32 @@
  * anything is sent. Also the way to retire it, and for a session that may not
  * sign the same content without an action.
  *
- * Two things are shown and kept apart: the differences the server found, and
- * every value that gets signed. That the rest is as it was signed is not said:
- * the server skips what it cannot compare, and does not send the signed values.
+ * Two things are shown and kept apart: what the signature changes of the one
+ * that is there, and every value that gets stored, as the server proposes it.
+ * A value that cannot be seen now, because the service does not run, is marked
+ * as kept from the last signature. Without an action the dialog shows what was
+ * signed, also for a service that is missing.
  *
  * The dialog keeps the values it opened with: the list behind it reads itself
  * again every half minute, and values that move under a decision are values
  * nobody decided on. It sends the hash of what it shows. When the server says
- * that something else runs by now, nothing was signed; the dialog stays open,
- * shows the new values, and the next press signs those.
+ * that something else would be signed by now, nothing was signed; the dialog
+ * stays open, shows the new values, and the next press signs those. A second
+ * factor that the server asks for in between is confirmed in its own dialog
+ * above this one (lib/api/orders), and changes nothing here.
  */
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { AlertTriangle, RefreshCw } from "lucide-vue-next";
 
-import { api, type FleetService, type ServiceSnapshot } from "@/lib/api";
+import { api, type FleetService, type ServiceProposal } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-import { MAX_NOTE, differencesOf, isSigned, resultsInError, signedDifferences, snapshotOf, unknownReason, type LedgerAction } from "./serviceBalanceModel";
+import { MAX_NOTE, differencesOf, isSigned, resultsInError, signatureChanges, signatureMoved, snapshotOf, type LedgerAction } from "./serviceBalanceModel";
 import { healthOf, isGone } from "./serviceRosterModel";
 import ServiceDifferences from "./ServiceDifferences.vue";
 import ServiceSnapshotList from "./ServiceSnapshotList.vue";
@@ -47,8 +51,8 @@ const note = ref("");
 const noteId = useId();
 const pending = ref(false);
 const failure = ref("");
-/** What the server answered runs now, when it refused the hash. */
-const newer = ref<{ hash: string; values: ServiceSnapshot }>();
+/** What the server answered it would sign now, when it refused the hash. */
+const newer = ref<{ hash: string; values: ServiceProposal }>();
 
 const keptNote = computed(() => (props.action === "accept" ? (props.row?.declaration?.note ?? "") : ""));
 watch(
@@ -63,30 +67,41 @@ watch(
 );
 
 const name = computed(() => (props.row ? words.serviceName(props.row) : ""));
-const now = computed(() => newer.value?.values ?? (props.row ? snapshotOf(props.row) : undefined));
 const signs = computed(() => props.action === "sign" || props.action === "accept" || props.action === "signAgain");
+/** What a signature would store. */
+const next = computed(() => newer.value?.values ?? props.row?.proposed);
+/** The values listed: what gets signed, or what was, or what the machine reports of a service nobody signed. */
+const shown = computed((): ServiceProposal | undefined => {
+  const row = props.row;
+  if (!row) return undefined;
+  return (signs.value ? next.value : row.declaration?.snapshot) ?? row.proposed ?? snapshotOf(row);
+});
 
 const notice = ref<HTMLElement | null>(null);
 // The button that was pressed can be a screen below the notice.
 watch(newer, (values) => values && notice.value?.scrollIntoView({ block: "nearest" }), { flush: "post" });
 
-/** What the server found different, against what runs now. */
+/** Against what was signed: what this signature changes, or, without one, what the server found. */
 const signedDiff = computed(() => {
   const row = props.row;
-  return row && now.value && row.balance === "drifted" && props.action !== "retire" ? signedDifferences(row, now.value) : [];
+  if (!row || props.action === "retire") return [];
+  if (signs.value && next.value) return signatureChanges(row, next.value);
+  return row.balance === "drifted" ? (row.drift ?? []) : [];
 });
 /** What moved while the dialog was open. */
-const sinceDiff = computed(() => (props.row && newer.value ? differencesOf(snapshotOf(props.row), newer.value.values) : []));
+const sinceDiff = computed(() => (props.row?.proposed && newer.value ? differencesOf(props.row.proposed, newer.value.values) : []));
+/** Someone signed, retired or removed it meanwhile, so what the row says was signed is out of date. */
+const moved = computed(() => !!props.row && !!newer.value && signatureMoved(props.row, newer.value.values));
 
+/** Nothing current is known of an unsigned service: only some of its values are sent. */
+const partly = computed(() => !!props.row && !props.row.declaration && !props.row.proposed && healthOf(props.row.health) === "unknown");
 const valuesTitle = computed(() => {
-  const row = props.row;
-  if (!row) return "";
-  if (isGone(row)) return t("fleet.services.signing.dialog.valuesSigned");
   if (signs.value) return t("fleet.services.signing.dialog.valuesSigning");
-  return t(row.observed_hash ? "fleet.services.signing.dialog.valuesNow" : "fleet.services.signing.dialog.valuesLast");
+  if (props.row?.declaration?.snapshot) return t("fleet.services.signing.dialog.valuesSigned");
+  return t(partly.value ? "fleet.services.signing.dialog.valuesLast" : "fleet.services.signing.dialog.valuesNow");
 });
 /** Signed without a port, a service that starts later differs from its signature. */
-const restsWithoutPorts = computed(() => signs.value && !!props.row && healthOf(props.row.health) !== "running" && now.value?.listen?.length === 0);
+const restsWithoutPorts = computed(() => signs.value && !!props.row && healthOf(props.row.health) !== "running" && shown.value?.listen?.length === 0);
 
 const about = computed(() => {
   const row = props.row;
@@ -107,10 +122,7 @@ const about = computed(() => {
   }
 });
 
-const unknown = computed(() => {
-  const why = props.row && unknownReason(props.row, Date.now());
-  return why ? t(`fleet.services.signing.notKnown.${why}`) : "";
-});
+const unknown = computed(() => (props.row && words.notKnown(props.row)) ?? "");
 
 const tooLong = computed(() => note.value.trim().length > MAX_NOTE);
 
@@ -139,8 +151,8 @@ async function confirm(): Promise<void> {
     emit("done");
   } catch (error) {
     const result = signs.value ? resultsInError(error)?.find((entry) => entry.id === row.id) : undefined;
-    if (result?.error === "changed" && result.observed && result.observed_hash) newer.value = { hash: result.observed_hash, values: result.observed };
-    else failure.value = t("fleet.services.signing.dialog.failed", { reason: result ? words.refusal(result) : words.reason(error) });
+    if (result?.error === "changed" && result.proposed && result.observed_hash) newer.value = { hash: result.observed_hash, values: result.proposed };
+    else failure.value = result ? t("fleet.services.signing.dialog.failed", { reason: words.refusal(result) }) : words.failed(error);
   } finally {
     pending.value = false;
   }
@@ -169,7 +181,7 @@ function onCloseAutoFocus(event: Event): void {
 <template>
   <Dialog :open="open && !!row" @update:open="setOpen">
     <DialogScrollContent
-      v-if="row && now"
+      v-if="row && shown"
       class="w-[calc(100%-2rem)] max-sm:p-4 sm:max-w-xl"
       data-testid="service-review"
       :data-action="action"
@@ -187,8 +199,9 @@ function onCloseAutoFocus(event: Event): void {
 
       <p v-if="newer" ref="notice" :key="newer.hash" role="alert" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm" data-testid="service-review-changed">
         <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
-        <span>{{ t("fleet.services.signing.dialog.changed") }}</span>
+        <span>{{ t(moved ? "fleet.services.signing.dialog.signatureMoved" : "fleet.services.signing.dialog.changed") }}</span>
       </p>
+      <p v-if="signs && next?.replaces?.state === 'retired' && row.balance !== 'returned'" class="text-sm font-medium text-warning-text" data-testid="service-review-retired">{{ t("fleet.services.signing.dialog.takesBack") }}</p>
 
       <div class="min-w-0 space-y-4">
         <ServiceDifferences
@@ -209,15 +222,14 @@ function onCloseAutoFocus(event: Event): void {
         />
         <section class="space-y-1.5">
           <h3 class="text-sm font-medium">{{ valuesTitle }}</h3>
-          <ServiceSnapshotList :title="valuesTitle" :snapshot="now" :known="!row.observed_hash" />
-          <p v-if="isGone(row)" class="text-xs text-muted-foreground">{{ t("fleet.services.signing.dialog.goneRest") }}</p>
+          <ServiceSnapshotList :title="valuesTitle" :snapshot="shown" :known="partly" />
           <p v-if="restsWithoutPorts" class="text-xs text-muted-foreground" data-testid="service-review-rests">{{ t("fleet.services.signing.dialog.restsWithoutPorts") }}</p>
         </section>
       </div>
 
       <div v-if="row.declaration || unknown" class="space-y-1 text-sm text-muted-foreground">
-        <p v-if="row.declaration">{{ words.signature(row.declaration) }}</p>
-        <p v-if="row.declaration?.note" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: row.declaration.note }) }}</p>
+        <p v-if="row.declaration && !moved">{{ words.signature(row.declaration) }}</p>
+        <p v-if="row.declaration?.note && !moved" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: row.declaration.note }) }}</p>
         <p v-if="unknown">{{ unknown }}</p>
       </div>
 

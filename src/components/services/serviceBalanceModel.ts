@@ -4,12 +4,12 @@
  * a signature covers, what can be done with a row, what a baseline takes in,
  * and how the answers of the server are read.
  *
- * The server compares and decides; this file only says what it found. It never
- * concludes that a field is as signed because the server named no difference:
- * the server skips what it cannot compare, such as the ports of a service that
- * does not run, and it does not send the signed values. The one comparison made
- * here is between two sets of values the operator was shown, when they changed
- * while a dialog was open.
+ * The server compares, decides what can be signed, and says why not. What it
+ * would store (`proposed`) and what was signed (`declaration.snapshot`) come
+ * from it whole, so the comparisons made here are between two sets of values
+ * that are both known: what a signature changes, and what changed while a
+ * dialog was open. That no difference was found never means that a field is as
+ * signed: the server skips what it cannot compare.
  *
  * Kept free of Vue so `node --test` covers it directly.
  */
@@ -18,6 +18,8 @@ import type {
   ServiceBaseline,
   ServiceDifference,
   ServiceField,
+  ServiceProposal,
+  ServiceReason,
   ServiceReport,
   ServiceSignItem,
   ServiceSignResult,
@@ -41,6 +43,45 @@ export const MAX_NOTE = 500;
  */
 export function signingOf(report: ServiceReport | undefined): SigningReport | undefined {
   return report && Array.isArray(report.baselines) && typeof report.totals.declared === "number" ? (report as SigningReport) : undefined;
+}
+
+/**
+ * The report with a machine's own word about itself. The server says in the
+ * coverage that a machine withholds its services, and calls what was signed
+ * there not known, as on a silent machine. Its services are neither missing nor
+ * changed, nothing there can be signed, and it cannot get a baseline.
+ */
+export function withWithheld(report: ServiceReport): ServiceReport {
+  const machines = new Set(report.coverage.filter((entry) => entry.status === "withheld").map((entry) => entry.node_id));
+  if (!machines.size) return report;
+  return {
+    ...report,
+    services: report.services.map((row): FleetService =>
+      machines.has(row.node_id) && row.declaration
+        ? { ...row, balance: "unknown", balance_reason: "withheld", drift: undefined, signable: false, signable_reason: "withheld", proposed: undefined, observed_hash: undefined }
+        : row,
+    ),
+    baselines: report.baselines?.map((entry) => (machines.has(entry.node_id) ? { ...entry, hash: undefined, reason: "withheld" } : entry)),
+  };
+}
+
+/** The codes of ServiceReason, each of which has a sentence. */
+export const REASONS = [
+  "node_silent",
+  "source_silent",
+  "list_cut",
+  "listen_cut",
+  "field_missing",
+  "not_listed_now",
+  "no_units_listed",
+  "image_by_id",
+  "packaged_job",
+  "not_found",
+  "withheld",
+] as const satisfies readonly ServiceReason[];
+
+export function knownReason(code: string | undefined): ServiceReason | undefined {
+  return REASONS.find((known) => known === code);
 }
 
 /**
@@ -244,7 +285,7 @@ function shortPair(field: string, from: string, to: string): { from: string; to:
 /* Values                                                              */
 /* ------------------------------------------------------------------ */
 
-/** What a signature on the row would cover now: the values its `observed_hash` names. */
+/** What the row itself says of these values, for a service that is neither signed nor can be. What gets signed is `proposed`. */
 export function snapshotOf(service: FleetService): ServiceSnapshot {
   const { supervisor, origin, enabled, exe, image } = service;
   return { supervisor, origin, enabled, exe, image, listen: service.truncated ? null : service.ports };
@@ -253,23 +294,15 @@ export function snapshotOf(service: FleetService): ServiceSnapshot {
 /** The compared fields besides the ports, in the order a dialog lists them. */
 export const VALUE_FIELDS = ["image", "exe", "enabled", "origin", "supervisor"] as const satisfies readonly ServiceField[];
 
-/**
- * The server's differences with what runs `now` on the right: after a refusal
- * that is newer than what the row says. A field that went back to its signed
- * value is no difference any more.
- */
-export function signedDifferences(service: FleetService, now: ServiceSnapshot): ServiceDifference[] {
-  return (service.drift ?? []).flatMap((difference): ServiceDifference[] => {
-    const { field, declared } = difference;
-    if (field === "listen") {
-      const [from, to] = [listOf(declared), now.listen];
-      return from && to && !portsMinus(from, to).length && !portsMinus(to, from).length ? [] : [{ field, declared, observed: to }];
-    }
-    const known = VALUE_FIELDS.find((name) => name === field);
-    if (!known) return [difference];
-    const observed = now[known] ?? "";
-    return textOf(declared) === observed ? [] : [{ field, declared, observed }];
-  });
+/** Whether the signature on the row was replaced or removed since the row was read. */
+export function signatureMoved({ declaration }: FleetService, next: ServiceProposal): boolean {
+  return next.replaces?.version !== declaration?.version || next.replaces?.state !== declaration?.state;
+}
+
+/** What storing `next` changes of what the row says was signed. Empty when that signature is no longer the one that is replaced. */
+export function signatureChanges(service: FleetService, next: ServiceProposal): ServiceDifference[] {
+  const signed = service.declaration?.snapshot;
+  return signed && !signatureMoved(service, next) ? differencesOf(signed, next) : [];
 }
 
 /** Where two sets of values differ. */
@@ -297,12 +330,12 @@ export function portColumns(from: readonly string[], to: readonly string[]): { f
 /** What the review dialog is opened for. "view" shows the values and changes nothing. */
 export type LedgerAction = "sign" | "accept" | "signAgain" | "retire" | "view";
 
-/** Why a row cannot be signed: it runs as it was signed, its machine no longer has it, or the machine said nothing current about it. */
-export type SignBlock = "signed" | "gone" | "unreported";
+/** Why a row is not offered for signing: it runs as it was signed, its machine no longer has it, or the server's reason (ServiceReason). */
+export type SignBlock = "signed" | "gone" | (string & {});
 
 export function signBlock(service: FleetService): SignBlock | undefined {
   if (isGone(service)) return "gone";
-  if (!service.observed_hash) return "unreported";
+  if (!service.signable || !service.proposed || !service.observed_hash) return service.signable_reason || "not_found";
   return service.balance === "ok" && service.declaration?.state === "declared" ? "signed" : undefined;
 }
 
@@ -310,24 +343,6 @@ export function signBlock(service: FleetService): SignBlock | undefined {
 export function signAction(service: FleetService): Extract<LedgerAction, "sign" | "accept" | "signAgain"> {
   if (!service.declaration) return "sign";
   return service.balance === "drifted" ? "accept" : "signAgain";
-}
-
-/**
- * Why nobody can say whether a signed service still runs as signed. The server
- * does not send the reason, so this says no more than the row shows. "cut": its
- * port list was cut short. "values": the machine reported all of it, and some
- * signed value cannot be compared. "idle": the machine's current list does not
- * have a packaged unit, which is how one that something else starts looks
- * between two runs. "unreported": there is no complete current report about it.
- */
-export type UnknownReason = "unreported" | "cut" | "idle" | "values";
-
-export function unknownReason(service: FleetService, now: number): UnknownReason | undefined {
-  if (service.balance !== "unknown") return undefined;
-  if (service.truncated) return "cut";
-  if (service.observed_hash) return "values";
-  const absent = service.health === "unknown" && service.supervisor === "systemd" && service.origin !== "local";
-  return absent && Date.parse(service.expires_at ?? "") > now ? "idle" : "unreported";
 }
 
 export interface RowAction {
@@ -369,8 +384,8 @@ export function keptSelection(selected: ReadonlySet<string>, rows: readonly Flee
   return kept.size === selected.size ? selected : kept;
 }
 
-/** The refusal codes the console has words for. */
-export const REFUSALS = ["forbidden", "not_found", "repeated", "changed", "no_current_evidence", "list_cut", "packaged_job", "not_declared"] as const;
+/** The refusals beside the reasons a service cannot be signed (REASONS). */
+export const REFUSALS = ["forbidden", "repeated", "changed", "not_declared"] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
 export function knownRefusal(code: string | undefined): Refusal | undefined {
@@ -400,7 +415,7 @@ export function sortResults(rows: readonly FleetService[], results: readonly Ser
   for (const row of rows) {
     const result = byId.get(row.id) ?? { id: row.id, status: 0 };
     if (isSigned(result)) signed.push(row);
-    else failed.push({ row, result, retry: result.error === "changed" && result.observed_hash && result.observed ? { id: row.id, observed_hash: result.observed_hash } : undefined });
+    else failed.push({ row, result, retry: result.error === "changed" && result.observed_hash && result.proposed ? { id: row.id, observed_hash: result.observed_hash } : undefined });
   }
   return { signed, failed };
 }
@@ -417,23 +432,17 @@ export interface OpenService {
 
 export interface BaselinePlan {
   baseline: ServiceBaseline;
-  /** The services that run, with everything a signature on them would cover. */
+  /** Every row of the machine by its id, for the names of what the server lists. */
+  rows: ReadonlyMap<string, FleetService>;
+  /** The services that get signed. */
   covered: FleetService[];
-  /** How they run. Empty when the rows do not add up to the server's own count. */
   byRuns: { supervisor: string; count: number }[];
   /** Signed already and running differently: the baseline accepts these changes. */
   accepts: FleetService[];
-  /** Listening beyond this machine, parts of the system too. Never one from `cut`. */
+  /** Listening beyond this machine, parts of the system too. Never one that is left out. */
   open: OpenService[];
-  /**
-   * The machine cut the port list of these short. They are signed without their
-   * ports, and the baseline cannot say anything about a port of theirs.
-   */
-  cut: FleetService[];
-  /** Services that do not run now, which the baseline leaves out. */
+  /** Services that do not run now and stay as they are. */
   resting: number;
-  /** What was shown, to say what changed when the server refuses it. */
-  shown: ReadonlyMap<string, FleetService>;
 }
 
 /** A service that runs and is past its start: only then does the server take it into a baseline. */
@@ -443,43 +452,50 @@ function isUp(service: FleetService): boolean {
 
 const beyondMachine = (row: FleetService): ListenLine[] => listenLines(row.ports).filter((line) => line.reach !== "local");
 
-/**
- * What signing the baseline of one node means, from a report read with the
- * system parts. The server's count includes no packaged one-shot unit, and the
- * report does not say which those are, so the split is left out when it would
- * not add up.
- */
+/** What the server takes into a baseline without signing it: where the system parts and the packaged jobs listen. */
+const isWatchedOnly = (row: FleetService): boolean => (row.system && !!row.signable) || row.signable_reason === "packaged_job";
+const isCovered = (row: FleetService): boolean => !row.system && !!row.signable && isUp(row);
+
+/** What signing the baseline of one node means, from a report read with the system parts. */
 export function baselinePlan(report: Pick<ServiceReport, "services" | "baselines">, nodeId: string): BaselinePlan | undefined {
   const baseline = report.baselines?.find((entry) => entry.node_id === nodeId);
   if (!baseline) return undefined;
-  const known = report.services.filter((row) => row.node_id === nodeId && row.observed_hash);
-  const covered = known.filter((row) => !row.system && isUp(row));
+  const own = report.services.filter((row) => row.node_id === nodeId);
+  const covered = own.filter(isCovered);
   const counts = new Map<string, number>();
   for (const row of covered) counts.set(row.supervisor, (counts.get(row.supervisor) ?? 0) + 1);
-  const listening = known.filter((row) => row.system || isUp(row));
   const reach = (entry: OpenService) => REACH_ORDER.indexOf(entry.listen[0]?.reach ?? "any");
   return {
     baseline,
+    rows: new Map(own.map((row) => [row.id, row])),
     covered,
-    byRuns: covered.length === baseline.services ? [...counts].map(([supervisor, count]) => ({ supervisor, count })).sort((a, b) => b.count - a.count) : [],
-    accepts: covered.filter((row) => row.balance === "drifted" || row.balance === "returned"),
-    open: listening
-      .filter((row) => !row.truncated)
+    byRuns: [...counts].map(([supervisor, count]) => ({ supervisor, count })).sort((a, b) => b.count - a.count),
+    accepts: covered.filter((row) => row.balance === "drifted"),
+    open: [...covered, ...own.filter(isWatchedOnly)]
       .map((row): OpenService => ({ row, listen: beyondMachine(row) }))
       .filter((entry) => entry.listen.length > 0)
       .sort((a, b) => Number(a.row.system) - Number(b.row.system) || reach(a) - reach(b) || serviceIdentity(a.row).name.localeCompare(serviceIdentity(b.row).name)),
-    cut: listening.filter((row) => row.truncated),
-    resting: known.filter((row) => !row.system && !isUp(row)).length,
-    shown: new Map([...covered, ...known.filter((row) => row.system)].map((row) => [row.id, row])),
+    resting: own.filter((row) => !row.system && row.signable && !isUp(row)).length,
   };
+}
+
+/** What a baseline would do with each row, in a form two plans can be compared by. */
+function treatment(plan: BaselinePlan): Map<string, string> {
+  const leftOut = new Map((plan.baseline.left_out ?? []).map((entry) => [entry.id, entry.reason]));
+  const out = new Map<string, string>();
+  for (const [id, row] of plan.rows) {
+    const reason = leftOut.get(id);
+    if (reason) out.set(id, `out ${reason}`);
+    else if (isCovered(row)) out.set(id, `sign ${row.observed_hash}`);
+    else if (isWatchedOnly(row) && beyondMachine(row).length) out.set(id, `watch ${row.ports.join()}`);
+  }
+  return out;
 }
 
 /** What is new, gone or different between two plans of one node. */
 export function planChanges(before: BaselinePlan, after: BaselinePlan): FleetService[] {
-  const rows: FleetService[] = [];
-  for (const [id, row] of after.shown) if (before.shown.get(id)?.observed_hash !== row.observed_hash) rows.push(row);
-  for (const [id, row] of before.shown) if (!after.shown.has(id)) rows.push(row);
-  return rows;
+  const [was, is] = [treatment(before), treatment(after)];
+  return [...new Set([...is.keys(), ...was.keys()])].filter((id) => was.get(id) !== is.get(id)).flatMap((id) => after.rows.get(id) ?? before.rows.get(id) ?? []);
 }
 
 /* ------------------------------------------------------------------ */

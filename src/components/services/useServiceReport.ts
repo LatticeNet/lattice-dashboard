@@ -18,6 +18,7 @@ import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { useAuthStore } from "@/stores/auth";
 
+import { withWithheld } from "./serviceBalanceModel";
 import { serviceListParams, systemCodec } from "./serviceRosterModel";
 
 export interface ServiceReportSource {
@@ -40,7 +41,7 @@ export function useServiceReport(options: { nodeId?: () => string | undefined; s
   const report = useAsyncData<ServiceReport>(
     (signal) => {
       if (!canRead) return Promise.reject(new ApiError(403, "capability_denied", "forbidden"));
-      return api.services.list({ node_id: options.nodeId?.(), system: showSystem.value ? 1 : undefined }, { signal });
+      return api.services.list({ node_id: options.nodeId?.(), system: showSystem.value ? 1 : undefined }, { signal }).then(withWithheld);
     },
     { pollInterval: canRead ? SERVICE_POLL_MS : 0 },
   );

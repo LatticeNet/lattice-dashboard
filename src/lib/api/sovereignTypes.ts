@@ -128,7 +128,7 @@ export interface ServiceDifference {
   observed: string | string[] | null;
 }
 
-/** The signature on a service, without the values it covers. */
+/** The signature on a service. */
 export interface ServiceDeclaration {
   name: string;
   note?: string;
@@ -136,9 +136,11 @@ export interface ServiceDeclaration {
   version: number;
   signed_by: string;
   signed_at: string;
+  /** What was signed. Left out for a session that may sign on the node and not read it. */
+  snapshot?: ServiceSnapshot;
 }
 
-/** The values a signature covers. `listen` is null when the agent had cut the list, so the ports are not compared. */
+/** The values a signature covers. `listen` is null only where the console describes a service whose port list was cut; the server signs none. */
 export interface ServiceSnapshot {
   supervisor: string;
   origin?: string;
@@ -148,20 +150,46 @@ export interface ServiceSnapshot {
   listen: string[] | null;
 }
 
+/** Exactly what a signature would store now. Its hash is the row's `observed_hash`. */
+export interface ServiceProposal extends ServiceSnapshot {
+  /** Fields that cannot be seen now, because the service does not run: they keep the value signed before. */
+  carried_over?: (ServiceField | (string & {}))[];
+  /** The signature that is there now. */
+  replaces?: { state: "declared" | "retired"; version: number };
+}
+
+/**
+ * Why a service cannot be compared or signed. Of these, `packaged_job` and
+ * `not_found` only stand in the way of a signature. "withheld" is the
+ * console's own (withWithheld): the server says it in the coverage.
+ */
+export type ServiceReason =
+  | "node_silent"
+  | "source_silent"
+  | "list_cut"
+  | "listen_cut"
+  | "field_missing"
+  | "not_listed_now"
+  | "no_units_listed"
+  | "image_by_id"
+  | "packaged_job"
+  | "not_found"
+  | "withheld";
+
 /** One service to sign, with the hash of the values the operator was shown. */
 export interface ServiceSignItem {
   id: string;
   observed_hash: string;
 }
 
-/** The answer for one ServiceSignItem. A 409 "changed" carries what runs now. */
+/** The answer for one ServiceSignItem. A 409 "changed" carries what a signature would store by now. */
 export interface ServiceSignResult {
   id: string;
   status: number;
   error?: string;
   declaration?: ServiceDeclaration;
   observed_hash?: string;
-  observed?: ServiceSnapshot;
+  proposed?: ServiceProposal;
 }
 
 /** The baseline of one node, and what a signature would accept now. */
@@ -172,9 +200,13 @@ export interface ServiceBaseline {
   signed_at?: string;
   /** Left out when nothing can be signed; `reason` then says why. */
   hash?: string;
-  reason?: "no_current_evidence" | "list_cut" | (string & {});
+  reason?: ServiceReason | (string & {});
   /** How many services a signature would cover. */
   services: number;
+  /** The ids of the retired services among them. */
+  reactivates?: string[];
+  /** The services it would not cover, because their ports are not known. */
+  left_out?: { id: string; reason: ServiceReason | (string & {}) }[];
 }
 
 /** An old workload record that has not become a signature yet. */
@@ -239,12 +271,18 @@ export interface FleetService {
   observed_at?: string;
   expires_at?: string;
   links: Array<{ rel: string; to: string }>;
-  /** Left out, with the four fields after it, by a server from before signing. */
+  /** Left out, with the fields after it, by a server from before signing. */
   balance?: ServiceBalance;
+  /** Why `balance` is "unknown". */
+  balance_reason?: ServiceReason | (string & {});
   /** The compared fields that differ; only when `balance` is "drifted". */
   drift?: ServiceDifference[];
   declaration?: ServiceDeclaration;
-  /** Names what a signature would accept now. Left out when there is nothing current to sign. */
+  signable?: boolean;
+  /** Why it cannot be signed. */
+  signable_reason?: ServiceReason | (string & {});
+  /** What a signature would store now, and its hash. Left out when it cannot be signed. */
+  proposed?: ServiceProposal;
   observed_hash?: string;
 }
 
@@ -274,12 +312,13 @@ export interface ServiceTotals extends Partial<SigningTotals> {
 
 /**
  * How the services compare with what was signed. The first four count every
- * signature, also on a part of the system, and `declared` also counts the
- * services nobody can compare right now. A service that is gone is in no other
- * number.
+ * signature, also on a part of the system. A service that is gone is in no
+ * other number.
  */
 export interface SigningTotals {
   declared: number;
+  /** The part of `declared` that cannot be compared right now. */
+  declared_unknown: number;
   drifted: number;
   gone: number;
   returned: number;

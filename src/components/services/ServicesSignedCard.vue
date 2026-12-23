@@ -2,10 +2,10 @@
 /**
  * Home's answer to "is everything still as I left it": what changed, is
  * missing, came back or opened a port nobody signed, each leading to its rows.
- * Nothing of that is one quiet line, which says that no change was found and
- * not that there is none: the totals do not count the services that cannot be
- * compared. A count that was not read is never a zero, and neither is a machine
- * that does not report.
+ * Nothing of that is one quiet line. It says plainly that nothing changed only
+ * when every signed service could be compared; otherwise it says how many could
+ * not, and leads to them. A count that was not read is never a zero, and
+ * neither is a machine that does not report.
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -42,6 +42,13 @@ const signed = computed(() => totals.value?.declared ?? 0);
 /** A retired service that runs again counts although nothing else is signed. */
 const unexpected = computed(() => props.incidents?.data.value && unexpectedServices(props.incidents.data.value).size);
 const counts = computed(() => (totals.value ? homeCounts(totals.value, unexpected.value, "services") : []));
+/** Signed, and nobody can say now whether they run as signed. */
+const notKnown = computed(() => totals.value?.declared_unknown ?? 0);
+const quiet = computed(() => {
+  const compared = signed.value - notKnown.value;
+  if (!notKnown.value) return t("fleet.services.signing.home.quiet", { n: formatCount(signed.value) }, signed.value);
+  return compared > 0 ? t("fleet.services.signing.home.quietCompared", { n: formatCount(compared) }, compared) : "";
+});
 const NOT_KNOWN = { path: LIST, query: { [serviceListParams("services").balance]: "unknown" } };
 const loud = computed(() => counts.value.some((entry) => entry.count > 0));
 const silent = computed(() => summarizeCoverage(props.report.data.value?.coverage ?? []).silent.length);
@@ -87,16 +94,16 @@ const notes = computed(() => {
           </RouterLink>
         </li>
       </ul>
-      <p v-else-if="totals && signed" class="text-sm text-muted-foreground" data-testid="home-services-quiet">
-        {{ t("fleet.services.signing.home.quiet", { n: formatCount(signed) }, signed) }}
-        {{ t("fleet.services.signing.home.comparable") }}
-        <RouterLink :to="NOT_KNOWN" class="rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring">{{ t("fleet.services.signing.home.showUnknown") }}</RouterLink>
-      </p>
-      <p v-else-if="totals" class="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground" data-testid="home-services-none">
+      <p v-else-if="quiet && signed" class="text-sm text-muted-foreground" data-testid="home-services-quiet">{{ quiet }}</p>
+      <p v-else-if="totals && !signed" class="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground" data-testid="home-services-none">
         {{ t("fleet.services.signing.home.none") }}
         <RouterLink :to="LIST" class="inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">{{ t("fleet.services.signing.home.open") }}</RouterLink>
       </p>
-      <p v-else-if="!report.error.value" class="text-sm text-muted-foreground">{{ t("fleet.services.signing.home.reading") }}</p>
+      <p v-else-if="!totals && !report.error.value" class="text-sm text-muted-foreground">{{ t("fleet.services.signing.home.reading") }}</p>
+      <p v-if="notKnown" class="text-sm text-muted-foreground" data-testid="home-services-unknown">
+        {{ t("fleet.services.signing.home.notCompared", { n: formatCount(notKnown) }, notKnown) }}
+        <RouterLink :to="NOT_KNOWN" class="rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring">{{ t("fleet.services.signing.home.showUnknown") }}</RouterLink>
+      </p>
       <p v-for="note in notes" :key="note" class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ note }}</p>
     </div>
   </section>

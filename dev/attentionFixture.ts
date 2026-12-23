@@ -121,9 +121,9 @@ function kinds(): Incident[] {
     }),
     service("service.crash_loop", "batch-1", "worker.service", 9 * DAY, { restarts: 140000, result: "exit-code" }),
     service("service.failed", "app-2", "legacy-importer", 26 * HOUR, { result: "exit status 137", affects: { status: "none", items: [] }, state: "acknowledged", acked_by: "operator", acked_at: ago(25 * HOUR) }, "container"),
-    service("service.failed", "home-nas", "1000/syncthing.service", 41 * MINUTE, { result: "exit-code" }, "systemd-user"),
+    service("service.failed", "host-1", "1000/syncthing.service", 41 * MINUTE, { result: "exit-code" }, "systemd-user"),
     // The same unit of another user: each mark leads to its own incident.
-    service("service.failed", "home-nas", "1001/syncthing.service", 40 * MINUTE, { result: "exit-code" }, "systemd-user"),
+    service("service.failed", "host-1", "1001/syncthing.service", 40 * MINUTE, { result: "exit-code" }, "systemd-user"),
     service("service.failed", "build-1", RUNNER, 14 * MINUTE, {
       result: "",
       owed_open: true,

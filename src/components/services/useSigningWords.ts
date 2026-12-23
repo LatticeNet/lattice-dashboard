@@ -4,11 +4,11 @@
  */
 import { useI18n } from "vue-i18n";
 
-import { ApiError, type FleetService, type ServiceDeclaration, type ServiceDifference, type ServiceSignResult, type ServiceSnapshot } from "@/lib/api";
+import { ApiError, isOrderNotSent, type FleetService, type ServiceDeclaration, type ServiceDifference, type ServiceProposal, type ServiceSignResult, type ServiceSnapshot } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth";
 
-import { VALUE_FIELDS, changesOf, firstListeners, knownRefusal, portsMinus, serviceIdentity, type ListenLine, type ServiceChange } from "./serviceBalanceModel";
+import { VALUE_FIELDS, changesOf, firstListeners, knownReason, knownRefusal, portsMinus, serviceIdentity, type ListenLine, type ServiceChange } from "./serviceBalanceModel";
 import { knownSupervisor, type PortReach } from "./serviceRosterModel";
 
 /** Who signs what the server took over from the old workload records. */
@@ -86,11 +86,15 @@ export function useSigningWords() {
   /** Every value of a snapshot in one line. Only ports can be left out, and then the line says how many. */
   function values(snapshot: ServiceSnapshot, limit = 4): string {
     const fields = VALUE_FIELDS.filter((key) => snapshot[key]).map((key) => (key === "enabled" ? t("fleet.services.signing.change.is", { field: field(key), value: snapshot.enabled! }) : value(key, snapshot[key]!)));
-    if (snapshot.listen === null) return [...fields, t("fleet.services.signing.values.portsCut")].join(t("fleet.services.listJoin"));
-    const { lines, more } = firstListeners(snapshot.listen, limit);
+    const { lines, more } = firstListeners(snapshot.listen ?? [], limit);
     const open = lines.length ? lines.map(listener) : [t("fleet.services.signing.bulk.noPorts")];
     const text = [...fields, ...open].join(t("fleet.services.listJoin"));
     return more > 0 ? t("fleet.services.signing.values.morePorts", { text, n: formatCount(more) }, more) : text;
+  }
+
+  /** Which of the values were not seen now, or "" when all of them were. */
+  function carried({ carried_over: kept = [] }: ServiceProposal): string {
+    return kept.length ? t("fleet.services.signing.values.carriedFields", { fields: kept.map(field).join(t("fleet.services.listJoin")) }) : "";
   }
 
   /** Who signed or retired it, and when. */
@@ -104,16 +108,36 @@ export function useSigningWords() {
 
   const isMe = (who: string | undefined): boolean => !!who && who === auth.principal?.actor_id;
 
+  /** Why a service cannot be compared or signed, as the second half of a sentence. A code from a newer server stands as it is. */
+  function because(code: string): string {
+    const known = knownReason(code);
+    return known ? t(`fleet.services.signing.reason.${known}`) : code;
+  }
+
+  /** Why nobody can say whether a signed service still runs as signed; undefined for one that was compared. */
+  function notKnown(row: FleetService): string | undefined {
+    if (row.balance !== "unknown") return undefined;
+    if (row.balance_reason === "withheld") return t("orders.withheld.services");
+    return row.balance_reason ? t("fleet.services.signing.notKnown", { reason: because(row.balance_reason) }) : t("fleet.services.signing.balance.unknown");
+  }
+
   function refusal(result: ServiceSignResult): string {
     const known = knownRefusal(result.error);
-    return known ? t(`fleet.services.signing.refused.${known}`) : result.error || t("fleet.services.signing.refused.unanswered");
+    if (known) return t(`fleet.services.signing.refused.${known}`);
+    return result.error ? t("fleet.services.signing.blocked.reason", { reason: because(result.error) }) : t("fleet.services.signing.refused.unanswered");
   }
 
   /** What went wrong, in the console's words when the server gave a code it knows. */
   function reason(error: unknown): string {
     const known = error instanceof ApiError ? (error.isForbidden ? "forbidden" : knownRefusal(error.code)) : undefined;
     if (known) return t(`fleet.services.signing.refused.${known}`);
+    if (error instanceof ApiError && knownReason(error.code)) return because(error.code);
     return error instanceof Error ? error.message : String(error);
+  }
+
+  /** The line under a dialog whose request came to nothing. An order that never went out, because the second factor was not confirmed, says so itself. */
+  function failed(error: unknown): string {
+    return isOrderNotSent(error) ? error.message : t("fleet.services.signing.dialog.failed", { reason: reason(error) });
   }
 
   /** What tells the row from every other one on its machine, with the user in words. */
@@ -126,7 +150,7 @@ export function useSigningWords() {
   /** The same with the machine, for a control in a list of several machines. */
   const nameOnMachine = (row: FleetService): string => t("fleet.services.nameWithUser", { name: serviceName(row), user: row.node_name || row.node_id });
 
-  return { change, day, differences, field, isMe, listener, nameOnMachine, reason, refusal, serviceName, signature, value, values };
+  return { because, carried, change, day, differences, failed, field, isMe, listener, nameOnMachine, notKnown, reason, refusal, serviceName, signature, value, values };
 }
 
 export type SigningWords = ReturnType<typeof useSigningWords>;
