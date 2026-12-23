@@ -13,11 +13,18 @@
  *   store-1   a list cut short by the agent
  *   edge-13, edge-14   never reported (an agent older than v0.3.13)
  *
+ * And what the query fields read: programs, `enabled` (yes, no, and static,
+ * which is neither), a few restarts on a running unit, an image on a registry
+ * with a port, and nginx outside the edge machines. The machines carry a tag
+ * after their role, a place and a provider (machineFacts); the last ten have
+ * no node record, so `tag:` does not know them.
+ *
  * `?services=` picks the shape: prod (default), empty (machines report,
  * nothing but system parts runs), never (no machine has reported), many
  * (the rows three times over, for paging), healthy (nothing broken, every
  * machine reports).
  */
+import { REACH_ORDER, parseListener, reachOfHost } from "@/components/services/serviceRosterModel";
 import type { FleetService, ServiceCoverage, ServiceReport, ServiceTotals } from "@/lib/api/index";
 
 const NOW = Date.now();
@@ -58,6 +65,18 @@ export interface FixtureMachine {
   name: string;
 }
 
+/** What a node record says about a machine, by the role in its name. Invented. */
+const PLACES = {
+  edge: { country: "DE", region: "Hesse", city: "Frankfurt", provider: "Example Cloud" },
+  relay: { country: "SG", region: "Singapore", city: "Singapore", provider: "Example Transit" },
+  app: { country: "NL", region: "North Holland", city: "Amsterdam", provider: "Example Cloud" },
+} as const;
+
+export function machineFacts(name: string): { tags: string[]; group?: string; geo: { country: string; region: string; city: string; provider: string } } {
+  const role = name.split("-")[0]!;
+  return { tags: [role, ...(role === "edge" || role === "relay" ? ["public"] : ["internal"])], group: role === "edge" ? "grp_front" : role === "app" ? "grp_apps" : undefined, geo: PLACES[role as keyof typeof PLACES] ?? PLACES.app };
+}
+
 export const MACHINES: FixtureMachine[] = MACHINE_NAMES.map((name, index) => ({ id: `node_${String(index + 1).padStart(3, "0")}`, name }));
 
 const NEVER = new Set(SERVICE_SHAPE === "healthy" ? [] : ["edge-13", "edge-14"]);
@@ -69,7 +88,7 @@ const DOCKER = new Set(["app-1", "app-2", "app-3", "app-4", "store-1", "home-nas
 type Draft = Partial<FleetService> & { name: string };
 
 function unit(name: string, over: Partial<FleetService> = {}): Draft {
-  return { name, unit: name, supervisor: "systemd", origin: "local", local_name: name, ...over };
+  return { name, unit: name, supervisor: "systemd", origin: "local", local_name: name, exe: name.replace(/(@.*)?\.service$/, ""), enabled: "enabled", ...over };
 }
 
 function known(name: string, title: string, kind: string, category: string, over: Partial<FleetService> = {}): Draft {
@@ -77,7 +96,7 @@ function known(name: string, title: string, kind: string, category: string, over
 }
 
 const agent = () => known("lattice-agent.service", "Lattice agent", "lattice-agent", "lattice", { since: ago(41 * DAY), ownership: "declared", workload_id: "wl_agent" });
-const sshd = () => known("ssh.service", "OpenSSH server", "sshd", "access", { origin: "package", ports: ["tcp/0.0.0.0:22", "tcp/[::]:22"], since: ago(63 * DAY) });
+const sshd = () => known("ssh.service", "OpenSSH server", "sshd", "access", { origin: "package", exe: "sshd", ports: ["tcp/0.0.0.0:22", "tcp/[::]:22"], since: ago(63 * DAY) });
 const nezha = () => known("nezha-agent.service", "Nezha agent", "nezha-agent", "monitoring", { since: ago(19 * DAY) });
 
 /** Operating-system parts every machine has; left out unless the read asks for them. */
@@ -107,7 +126,7 @@ function servicesOf(machine: string): Draft[] {
       ...(n === 3
         ? [
             // A one-shot unit that failed: no process, and nothing restarts it.
-            known("certbot-renew.service", "Certbot renewal", "certbot", "web", { health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY) }),
+            known("certbot-renew.service", "Certbot renewal", "certbot", "web", { health: "failed", active: "failed", sub: "failed", result: "exit-code", exit_code: 203, since: ago(2 * DAY), enabled: "static", exe: "certbot" }),
             { name: "python3", title: "python3", supervisor: "process", exe: "python3", count: 3, ports: ["tcp/0.0.0.0:8000"], since: ago(96 * DAY), local_name: "0/python3" },
           ]
         : []),
@@ -118,7 +137,7 @@ function servicesOf(machine: string): Draft[] {
     return [
       ...base,
       nezha(),
-      known("realm.service", "realm relay", "realm", "proxy", { ports: [`tcp/0.0.0.0:${20000 + n}`, `tcp/0.0.0.0:${21000 + n}`], since: ago(8 * DAY) }),
+      known("realm.service", "realm relay", "realm", "proxy", { restarts: n === 4 ? 12 : undefined, ports: [`tcp/0.0.0.0:${20000 + n}`, `tcp/0.0.0.0:${21000 + n}`], since: ago(8 * DAY) }),
       known("frps.service", "frp server", "frps", "network", { ports: ["tcp/0.0.0.0:7000", "tcp/127.0.0.1:7500"], udp_high: ["udp/0.0.0.0:51820"], since: ago(8 * DAY) }),
       ...(n === 2
         ? [
@@ -153,6 +172,8 @@ function servicesOf(machine: string): Draft[] {
             { name: "legacy-importer", supervisor: "container", image: "registry.example.org/tools/legacy-importer:7", local_name: "legacy-importer", health: "failed", active: "failed", sub: "exited", result: "exit-code", exit_code: 137 } as Draft,
           ]
         : []),
+      ...(n === 1 ? [known("nginx.service", "nginx", "nginx", "web", { origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443"], since: ago(5 * HOUR) })] : []),
+      ...(n === 5 ? [{ name: "importer", supervisor: "container", image: "registry.example.org:5000/tools/importer:7", local_name: "importer", ports: ["tcp/127.0.0.1:7001"], since: ago(20 * MINUTE) } as Draft] : []),
       ...(n === 4 ? [known("forgejo.service", "Forgejo", "forgejo", "app", { ports: ["tcp/127.0.0.1:3000", "tcp/0.0.0.0:2222"], since: ago(20 * DAY) })] : []),
     ];
   }
@@ -249,7 +270,10 @@ function finish(machine: FixtureMachine, draft: Draft): FleetService {
     // An expired fact: the server clears the state and the ports with it.
     return { ...service, health: "unknown", active: undefined, sub: undefined, result: undefined, since: undefined, restarts: undefined, exit_code: undefined, ports: [], exposure: "unknown" };
   }
-  return service;
+  // As exposureOf does on the server: the widest address decides.
+  const reaches = service.ports.map((port) => reachOfHost(parseListener(port)?.host ?? ""));
+  const widest = REACH_ORDER.find((reach) => reaches.includes(reach));
+  return { ...service, exposure: widest === "any" ? "public" : (widest ?? "none") };
 }
 
 function coverageOf(machines: FixtureMachine[], services: FleetService[]): ServiceCoverage[] {
