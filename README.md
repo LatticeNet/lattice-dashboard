@@ -90,3 +90,8 @@ Sign-On.
 Operator-facing interaction contracts for Nodes, Groups, Fleet Map, Network
 Guard inputs, Network Policy, Approvals, and official vpn-core plugin pages are
 documented in [OPERATIONS_UI_GUIDE.md](./OPERATIONS_UI_GUIDE.md).
+
+The code is under the MIT License (LICENSE). The submarine cable data in
+`src/lib/map/data/submarine-cables.json` comes from OpenStreetMap and is under
+the Open Database License 1.0; [docs/map-data.md](./docs/map-data.md) has the
+sources and licenses of the map's data files.
