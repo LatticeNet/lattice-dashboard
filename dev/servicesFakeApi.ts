@@ -32,6 +32,7 @@
  *   ?server=old             a server from before signing: the old list, query and Home card, and no word about signatures
  *   ?signed=mix|none|all    every balance (default), nothing signed, or everything signed and as it was
  *   ?records=none           without the old records above the list
+ *   ?records=many           an old record for every service; with &services=many more than one request signs
  *   ?records=taken          someone else decides on a record just before it is removed from the list: 404
  *   ?sign=conflict          the service changes just before it is signed: 409, new values in the dialog
  *   ?sign=settling          on a changed service: the change goes back and a port opens in one report: 409, and the button is off

@@ -658,7 +658,7 @@ function openBulkAgain(rows: FleetService[]): void {
 /** The services of the old records that can be signed, in the same dialog as a selection. */
 function openOldRecords(records: FleetService[]): void {
   rememberOpener();
-  bulkRows.value = records.slice(0, MAX_SIGNED);
+  bulkRows.value = records;
   bulkOpen.value = true;
 }
 function keepFirst(): void {

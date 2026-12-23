@@ -51,7 +51,7 @@ const MONO: ReadonlySet<string> = new Set(["image", "exe"]);
         </div>
         <span v-else>{{ t("fleet.services.signing.dialog.portsNone") }}</span>
         <p v-if="isCarried('listen')" class="text-xs text-muted-foreground" data-carried="listen">{{ t("fleet.services.signing.values.carried") }}</p>
-        <div v-if="seenOnce.length" class="mt-1 max-h-32 overflow-y-auto text-muted-foreground" data-seen-once>
+        <div v-if="seenOnce.length" class="mt-1 max-h-32 overflow-y-auto overscroll-contain rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground" tabindex="0" role="group" :aria-label="t('fleet.services.signing.values.seenOnceList')" data-seen-once>
           <p v-for="line in seenOnce" :key="line.address" class="tabular [overflow-wrap:anywhere]">{{ t("fleet.services.signing.values.seenOnce", { at: words.listener(line) }) }}</p>
         </div>
       </dd>

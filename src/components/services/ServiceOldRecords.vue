@@ -16,7 +16,7 @@ import { formatCount } from "@/lib/format";
 
 import { Button } from "@/components/ui/button";
 
-import { oldRecords } from "./serviceBalanceModel";
+import { MAX_SIGNED, oldRecords } from "./serviceBalanceModel";
 import { useSigningWords } from "./useSigningWords";
 
 const props = defineProps<{
@@ -34,6 +34,8 @@ const NAMED = 5;
 const records = computed(() => oldRecords(props.report));
 const count = computed(() => records.value.ready.length + records.value.waiting.length);
 const asks = computed(() => props.maySign && records.value.ready.length > 0);
+/** More than one request signs: the button takes the first ones and says so. */
+const more = computed(() => records.value.ready.length > MAX_SIGNED);
 const machineNames = computed(() => new Map(props.report.coverage.map((entry) => [entry.node_id, entry.node_name] as const)));
 const ready = computed(() => {
   const names = records.value.ready.map(props.fleet ? words.nameOnMachine : words.serviceName);
@@ -51,13 +53,14 @@ function recordName(record: { name: string; node_id: string }): string {
       <div class="min-w-0 flex-[1_1_16rem]">
         <p class="font-medium text-foreground">{{ t(asks ? "fleet.services.signing.records.ask" : "fleet.services.signing.records.tell", { n: formatCount(count) }, count) }}</p>
         <p v-if="ready" class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ ready }}</p>
+        <p v-if="asks && more" class="text-xs text-muted-foreground" data-testid="service-old-records-limit">{{ t("fleet.services.signing.records.limit", { max: formatCount(MAX_SIGNED) }) }}</p>
       </div>
-      <Button v-if="asks" size="sm" variant="outline" type="button" class="pointer-coarse:h-11" data-testid="service-old-records-sign" @click="emit('sign', records.ready)">
+      <Button v-if="asks" size="sm" variant="outline" type="button" class="pointer-coarse:h-11" data-testid="service-old-records-sign" @click="emit('sign', records.ready.slice(0, MAX_SIGNED))">
         <PenLine aria-hidden="true" />
-        {{ t("fleet.services.signing.records.look", { n: formatCount(records.ready.length) }, records.ready.length) }}
+        {{ more ? t("fleet.services.signing.records.lookFirst", { max: formatCount(MAX_SIGNED) }) : t("fleet.services.signing.records.look", { n: formatCount(records.ready.length) }, records.ready.length) }}
       </Button>
     </div>
-    <ul v-if="records.waiting.length" class="max-h-40 space-y-1 overflow-y-auto text-xs text-muted-foreground" data-testid="service-old-records-waiting">
+    <ul v-if="records.waiting.length" class="max-h-40 space-y-1 overflow-y-auto overscroll-contain rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring text-xs text-muted-foreground" tabindex="0" :aria-label="t('fleet.services.signing.records.waitingList')" data-testid="service-old-records-waiting">
       <li v-for="{ record, reason, removable } in records.waiting" :key="record.record_id" class="[overflow-wrap:anywhere]">
         <span class="text-foreground">{{ recordName(record) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.recordReason(reason) }}
         <button

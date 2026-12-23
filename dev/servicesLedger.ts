@@ -300,10 +300,13 @@ const RECORDS: PendingWorkload[] = [
   { record_id: "wl_knock", node_id: "node_009", name: "Port knocking", service_id: id(9, "systemd/knockd.service"), reason: "not_running" },
   { record_id: "wl_old_blog", node_id: "node_023", name: "Old blog", reason: "no_match" },
 ];
+/** `?records=many`: one for every service that can be signed. With `&services=many` that is more than one request takes. */
+const manyRecords = (nodes: ReadonlySet<string>): PendingWorkload[] =>
+  [...nodes].flatMap((node) => rowsOn(node).filter((row) => !row.system && !refusalOf(row) && !ledger.has(row.id)).map((row): PendingWorkload => ({ record_id: `wl_${row.id}`, node_id: node, name: row.title, service_id: row.id, reason: "needs_signature" })));
 /** An operator decided on its service (signed, retired, removed) or dismissed the record, by either id. Such a record never comes back. */
 const decided = new Set<string>();
 export const pendingRecords = (nodes: ReadonlySet<string>): PendingWorkload[] =>
-  SIGNED === "all" || PARAMS.get("records") === "none" ? [] : RECORDS.filter((record) => nodes.has(record.node_id) && !decided.has(record.service_id ?? "") && !decided.has(record.record_id));
+  SIGNED === "all" || PARAMS.get("records") === "none" ? [] : [...RECORDS, ...(PARAMS.get("records") === "many" ? manyRecords(nodes) : [])].filter((record) => nodes.has(record.node_id) && !decided.has(record.service_id ?? "") && !decided.has(record.record_id));
 /** The old records of the workloads tab: the ones that wait and the databases that are signed. */
 export const oldRecords = (): { id: string; name: string; node: string; unit: string }[] => [
   ...RECORDS.map((record) => ({ id: record.record_id, name: record.name, node: record.node_id, unit: record.service_id?.slice(record.service_id.lastIndexOf("/") + 1) ?? "blog.service" })),

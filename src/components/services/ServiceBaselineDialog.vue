@@ -268,7 +268,7 @@ function onCloseAutoFocus(event: Event): void {
             <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
             <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
               <p>{{ t("fleet.services.signing.baseline.leftOut", { n: formatCount(leftOut.length) }, leftOut.length) }}</p>
-              <ul class="max-h-40 space-y-0.5 overflow-y-auto">
+              <ul class="max-h-40 space-y-0.5 overflow-y-auto overscroll-contain rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.baseline.leftOutList')">
                 <li v-for="entry in leftOut" :key="entry.id"><span class="font-medium">{{ nameOf(entry.id) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.because(entry.reason) }}</li>
               </ul>
             </div>
