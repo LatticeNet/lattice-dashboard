@@ -548,9 +548,10 @@ language, which takes both.
   dialog names every port beyond the machine that the baseline stores, because
   that is what it compares with. Ports that are open and not stored, such as one
   seen once, stand apart, and it says that nothing listens only when there is
-  none of either. It names what is left out with the reason,
-  also a service that does not run and was never signed, and the retired services
-  it signs again. It is set on the node page, in a row's menu, or in the header of
+  none of either. It names what is left out with the reason, also a service that
+  does not run and was never signed or one that is not listed now, and the retired
+  services it signs again. What was signed about a service that is left out stays,
+  and the dialog says so. It is set on the node page, in a row's menu, or in the header of
   a machine when the list is grouped by machine. A baseline can be removed also
   while its machine is silent.
 - The tab, the first chip and the share of signed services count the same rows:

@@ -31,9 +31,11 @@
  * The answers to a baseline, `?baseline=`: `conflict` (409 once, with a new
  * port on the machine), `fail` (502), `none` (no machine has one). A machine
  * whose lists are old, cut or withheld cannot get one: node_012, node_034 and
- * node_031. On node_003 a job and a
- * port seen once are open and not covered. On node_032 two services are left out, on node_009 one that does
- * not run, on node_020 it brings back a retired one, and node_012 has one from before it went silent.
+ * node_031. On node_003 a job and a port seen once are open and not covered. On
+ * node_032 two services are left out, on node_009 one that does not run, and on
+ * node_018, which has a baseline, a system part that is not listed now and has no
+ * row. On node_020 it brings back a retired one, and node_012 has one from before
+ * it went silent. With `?signed=all` every one of these is a renewal.
  */
 import { differencesOf } from "@/components/services/serviceBalanceModel";
 import { ApiError } from "@/lib/api/client";
@@ -271,14 +273,18 @@ export function weigh(rows: readonly FleetService[], machines: readonly FixtureM
   return [...rows.filter((row) => names.has(row.node_id)).map((row) => weighRow(row, reasonOf)), ...absent];
 }
 
+/** A part of the system that the baseline of its machine knows and the current list does not have. */
+const UNLISTED = { node: "node_018", id: id(18, "systemd/fwupd.service") };
+
 /** Everything a baseline of these rows would sign, and what it leaves out. */
-function offer(rows: readonly FleetService[]): { hash: string; services: FleetService[]; left_out: NonNullable<ServiceBaseline["left_out"]> } {
+function offer(nodeId: string, rows: readonly FleetService[]): { hash: string; services: FleetService[]; left_out: NonNullable<ServiceBaseline["left_out"]> } {
   const left_out = rows.flatMap((row) => {
     const refusal = refusalOf(row);
     const rests = !refusal && !up(row) && (!row.system || row.enabled === "enabled") && !ledger.has(row.id);
     const reason = refusal === "packaged_job" ? undefined : (refusal ?? (rests ? "not_running" : undefined));
     return reason ? [{ id: row.id, reason }] : [];
   });
+  if (nodeId === UNLISTED.node && baselines.has(nodeId)) left_out.push({ id: UNLISTED.id, reason: "not_listed_now" });
   const services = rows.filter((row) => !refusalOf(row) && !row.system && up(row));
   return { hash: hashOf([services.map(hashOn), left_out]), services, left_out };
 }
@@ -288,7 +294,7 @@ export function baselineOf(machine: FixtureMachine, rows: readonly FleetService[
   const own = rows.filter((row) => row.node_id === machine.id && row.signable_reason !== "not_found");
   const reason = reasonOf(machine.id, "units") ?? (own.some(inContainers) ? reasonOf(machine.id, "containers") : undefined);
   if (reason) return { ...base, reason, services: 0 };
-  const { hash, services, left_out } = offer(own);
+  const { hash, services, left_out } = offer(machine.id, own);
   const reactivates = services.filter((row) => row.ownership === "retired").map((row) => row.id);
   return { ...base, hash, services: services.length, ...(reactivates.length && { reactivates }), ...(left_out.length && { left_out }) };
 }
@@ -393,7 +399,7 @@ export function signBaseline(nodeId: string, hash: string): { node_id: string; s
   const rows = rowsOn(nodeId);
   const first = rows.find((row) => !row.system && !refusalOf(row) && up(row));
   if (BASELINE === "conflict" && first) bump(first);
-  const now = offer(rows);
+  const now = offer(nodeId, rows);
   if (now.hash !== hash) throw new ApiError(409, "changed", "the baseline was not signed", undefined, { error: { code: "changed" } });
   for (const row of now.services) put(row.id, propose(row));
   baselines.set(nodeId, { signed_by: me, signed_at: new Date().toISOString() });

@@ -121,7 +121,7 @@ const runs = computed(() =>
     .join(t("fleet.services.listJoin")),
 );
 const accepts = computed(() => (plan.value?.accepts ?? []).map(words.serviceName).join(t("fleet.services.listJoin")));
-/** The name of a service the server lists by its id. */
+/** The name of a service the server lists by its id. One that is not listed now has no row. */
 function nameOf(id: string): string {
   const row = plan.value?.rows.get(id);
   return row ? words.serviceName(row) : id.slice(id.lastIndexOf("/") + 1);
@@ -269,7 +269,7 @@ function onCloseAutoFocus(event: Event): void {
             <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
               <p>{{ t("fleet.services.signing.baseline.leftOut", { n: formatCount(leftOut.length) }, leftOut.length) }}</p>
               <ul class="max-h-40 space-y-0.5 overflow-y-auto overscroll-contain rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" :aria-label="t('fleet.services.signing.baseline.leftOutList')">
-                <li v-for="entry in leftOut" :key="entry.id"><span class="font-medium">{{ nameOf(entry.id) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.because(entry.reason) }}</li>
+                <li v-for="entry in leftOut" :key="entry.id" data-testid="service-baseline-left-out-item"><span class="font-medium">{{ nameOf(entry.id) }}</span>{{ t("fleet.services.signing.colon") }}{{ words.because(entry.reason) }}</li>
               </ul>
             </div>
           </div>

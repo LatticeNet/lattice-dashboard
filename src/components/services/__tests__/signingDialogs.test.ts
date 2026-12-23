@@ -273,9 +273,22 @@ test("a baseline that leaves something out does not say that it signs everything
     return text;
   };
   assert.match(await say(0, "en"), /Everything on this machine is as it should be/);
-  assert.match(await say(1, "en"), /Not every service on this machine can be included now.*1 service is left out, so its ports/);
-  assert.match(await say(1, "zh-CN"), /不能全部纳入.*有 1 个服务不包括在内，它的端口/);
-  assert.match(await say(2, "zh-CN"), /有 2 个服务不包括在内，它们的端口/);
+  assert.match(await say(1, "en"), /Not every service on this machine can be included now.*1 service is not included\. What was signed about it before stays as it is\./);
+  assert.match(await say(1, "zh-CN"), /不能全部纳入.*有 1 个服务不包括在内。以前登记过的内容保持不变。/);
+  assert.match(await say(2, "en"), /2 services are not included\. What was signed about them before stays as it is\./);
+  assert.match(await say(2, "zh-CN"), /有 2 个服务不包括在内。以前登记过的内容保持不变。/);
+});
+
+test("a system part that is left out and not listed now has no row: it is named by its id, with the reason in words", async () => {
+  const left_out = [{ id: "service:n1/systemd/fwupd.service", reason: "not_listed_now" }];
+  for (const [locale, said] of [["en", /^fwupd\.service: it is not listed right now/], ["zh-CN", /^fwupd\.service：现在的上报里没有它/]] as const) {
+    clearGetCache();
+    const dialog = await showBaseline([unsigned("web")], { signed_by: "me", signed_at: "2026-12-20T08:00:00Z", left_out }, locale);
+    const [item] = dialog.all("service-baseline-left-out-item");
+    assert.match(textOf(item!), said);
+    dialog.unmount();
+    page = undefined;
+  }
 });
 
 /* ------------------------------ lists ------------------------------ */
