@@ -152,6 +152,11 @@ export default {
         neverNodeTitle: "这台机器还没有上报服务",
         never: "agent 从 v{version} 起上报机器上运行的服务，升级 agent 后这里才有内容。",
       },
+      linked: {
+        missing: "这个链接指向的服务已不在列表里。",
+        certificate: "没有看到这里有服务在用这张证书，而 Lattice 看不到所有用途。",
+        dismiss: "关闭这条说明",
+      },
       register: {
         action: "登记此服务",
         title: "登记 {name}？",

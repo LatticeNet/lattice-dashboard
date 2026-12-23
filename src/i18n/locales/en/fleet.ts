@@ -153,6 +153,11 @@ export default {
         neverNodeTitle: "This machine has not reported its services",
         never: "Machines report what runs on them from agent v{version}. Update the agent to fill this list.",
       },
+      linked: {
+        missing: "The service this link leads to is not in this list any more.",
+        certificate: "No service here was seen using this certificate, and Lattice cannot see every use.",
+        dismiss: "Close this note",
+      },
       register: {
         action: "Register this service",
         title: "Register {name}?",

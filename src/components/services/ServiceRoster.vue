@@ -14,15 +14,19 @@
  * itself. Search, state, category and grouping are filtered here and kept in
  * the address under the state key; system parts are asked from the server.
  *
+ * A link can name one row (`<state key>.row`): the
+ * list then opens whatever hides it, scrolls to it and marks it for a moment.
+ *
  * Registering a row only stores a record of it. Nothing on the machine
  * changes, and the dialog where the operator decides says so.
  */
-import { computed, ref, type Component } from "vue";
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { BookmarkPlus, CircleHelp, CircleX, Globe, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
 
 import { api, type FleetService, type ServiceHealth } from "@/lib/api";
+import { rowSelector } from "@/composables/routeOpenModel";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
 import { formatAge, formatCount } from "@/lib/format";
@@ -62,8 +66,10 @@ import {
   narrowServices,
   realName,
   registerRequest,
+  revealStep,
   serviceGroupSummary,
   serviceListParams,
+  serviceRowCodec,
   serviceSearchCodec,
   serviceState,
   serviceUser,
@@ -149,6 +155,78 @@ function categoryLabel(value: string): string {
   const key = `fleet.services.category.names.${value}`;
   return te(key) ? t(key) : value;
 }
+
+/* --------------------------- a row opened by link --------------------------- */
+
+const MARKED_MS = 6_000;
+const linkedRow = bindQueryParam(owned, params.row, serviceRowCodec);
+const table = shallowRef<{ revealRow: (key: string) => boolean } | null>(null);
+const markedRow = ref<string | null>(null);
+/** Why the row a link names is not here. */
+const linkNote = ref<"missing" | "certificate" | null>(null);
+/** Whether this link turned the system parts on, and whether the read that has them is still out. */
+let systemParts: "untouched" | "asked" | "read" = "untouched";
+let askedAt: number | undefined;
+let shownLink = "";
+let unmark: ReturnType<typeof setTimeout> | undefined;
+onScopeDispose(() => clearTimeout(unmark));
+
+/** The key leaves the address with the mark, so changing layers and coming back does not jump to the row again. */
+function endLink(): void {
+  clearTimeout(unmark);
+  markedRow.value = null;
+  linkedRow.value = "";
+}
+
+function closeLinkNote(): void {
+  linkNote.value = null;
+  endLink();
+  root.value?.querySelector<HTMLElement>("[data-testid=service-search]")?.focus();
+}
+
+async function showLinkedRow(id: string): Promise<void> {
+  await nextTick(); // the table has the rows now
+  if (!table.value?.revealRow(id)) return;
+  await nextTick(); // and the page the row is on
+  const row = root.value?.querySelector<HTMLElement>(rowSelector(id));
+  if (!row) return;
+  markedRow.value = id;
+  row.tabIndex = -1;
+  row.scrollIntoView({ block: "center" });
+  row.focus({ preventScroll: true });
+  clearTimeout(unmark);
+  unmark = setTimeout(endLink, MARKED_MS);
+}
+
+watch(
+  [linkedRow, report.data, showSystem, filter],
+  ([id]) => {
+    if (!id || id === shownLink) {
+      if (!id) {
+        shownLink = "";
+        systemParts = "untouched";
+      }
+      return;
+    }
+    if (systemParts === "asked" && report.lastUpdated.value !== askedAt) systemParts = "read";
+    const step = revealStep(id, { report: report.data.value, current: systemParts !== "asked", showSystem: showSystem.value, filter: filter.value });
+    if (step === "showSystem") {
+      systemParts = "asked";
+      askedAt = report.lastUpdated.value;
+      showSystem.value = true;
+    } else if (step === "clearFilters") clearFilters();
+    else if (step === "mark") {
+      shownLink = id;
+      linkNote.value = null;
+      void showLinkedRow(id);
+    } else if (step === "missing") {
+      shownLink = id;
+      linkNote.value = id.startsWith("cert:") ? "certificate" : "missing";
+      if (systemParts === "read") showSystem.value = false;
+    }
+  },
+  { immediate: true, flush: "post" },
+);
 
 /* ---------------------------------- cells --------------------------------- */
 
@@ -397,7 +475,12 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
 </script>
 
 <template>
-  <section ref="root" class="space-y-3" :aria-label="t('fleet.services.label')" data-testid="service-roster">
+  <section
+    ref="root"
+    class="space-y-3 [&_tr[data-active]>td]:shadow-[inset_0_2px_0_var(--ring),inset_0_-2px_0_var(--ring)]"
+    :aria-label="t('fleet.services.label')"
+    data-testid="service-roster"
+  >
     <template v-if="hasData">
       <!-- What is broken, and whether the list is whole. The counts are the state filter. -->
       <div class="space-y-2">
@@ -509,8 +592,23 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
       </p>
     </template>
 
+    <p v-if="linkNote" class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground" role="status" data-testid="service-link-note">
+      <CircleHelp class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span class="min-w-0 flex-1">{{ t(`fleet.services.linked.${linkNote}`) }}</span>
+      <button
+        type="button"
+        class="touch-target rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        :aria-label="t('fleet.services.linked.dismiss')"
+        @click="closeLinkNote"
+      >
+        <X class="size-4" aria-hidden="true" />
+      </button>
+    </p>
+
     <DataTable
+      ref="table"
       v-model:collapsed-groups="collapsedGroups"
+      :active-row-id="markedRow"
       :state-key="source.stateKey"
       :columns="columns"
       :rows="rows"
