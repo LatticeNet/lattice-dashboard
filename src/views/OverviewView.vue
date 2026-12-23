@@ -611,7 +611,7 @@ function changeLabel(action: string): string | null {
             >
               <FleetMap :nodes="nodes" compact />
             </RouterLink>
-            <div v-else class="grid aspect-[2/1] place-items-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+            <div v-else class="grid aspect-[1000/557] place-items-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
               {{ $t(`overview.read.${stateOf(can.nodes, fleet)}`) }}
             </div>
           </div>

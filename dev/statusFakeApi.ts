@@ -330,6 +330,8 @@ function groupsList() {
 }
 
 export const api = {
+  // A server from before GET /api/services: the map says so.
+  services: { list: () => delay(undefined).then(() => { throw new ApiError(404, "not_found", "404 page not found"); }) },
   auth: {
     me: () => delay(principal),
   },

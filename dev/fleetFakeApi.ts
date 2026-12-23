@@ -52,6 +52,12 @@
  * `?machinesHidden=<node ids>` leaves them out of every machines read (no
  * inventory:read on those nodes) while the node list still has them.
  *
+ * `?map=full|unplaced|pacific` swaps in the 44 generic machines of
+ * dev/mapFixture.ts with their lines, services and latency, for the Map page;
+ * `?services=old` answers its services read 404. `?fail=services,edges` and
+ * `?deny=chains` fail or refuse its reads. Without `?map=` there is no service
+ * list and no topology, as on a server from before both.
+ *
  * Only the calls these pages make are implemented; anything else is missing
  * from `api` and fails loudly.
  */
@@ -88,6 +94,8 @@ import { lineChains } from "./topologyFixture";
 import { M2B, REPLANS, beaconShape, runsBeaconClient } from "./beaconShapes";
 import { appliedBeaconApproval, beaconReplansFor, beaconViewFor, planBeacon, rotateBeacon } from "./beaconFixture";
 import { FLEET_MESH_ID, GOLDEN, MIGRATED, PATHS_SHAPE, goldenMonitors, goldenNodes, goldenPaths, goldenPlan, goldenSeries, operatorChecks, pathsFor, resultsFor, saveSettings, seriesFor as pathSeriesFor, settingsFor } from "./pathsFixture";
+import { MAP_GROUPS, MAP_NODES, MAP_SHAPE, SERVICES_OLD, TOPOLOGY_OLD, mapChains, mapEdges, mapPaths } from "./mapFixture";
+import { serviceReport } from "./servicesFixture";
 import { nodeHistory } from "./systemFixture";
 import { nodeNetworkFor } from "./nodeNetworkFixture";
 import { SEED_LEFT_TARGET, definitionView, fleetMeshOf, planDefinition, runsOf, seedDefinitions } from "./definitionsFixture";
@@ -197,7 +205,7 @@ const principal: Principal = {
 
 // cd-hs-sh joins only on latency renders; every node, it included, carries
 // the keepalive state and loop health the incidents fixture gives it.
-let nodes = [...NODES, ...(SOURCE_NODE ? [SOURCE_NODE] : []), ...manyNodes(), ...EXTRA_NODES].map((node, index) => {
+let nodes = (MAP_SHAPE ? MAP_NODES : [...NODES, ...(SOURCE_NODE ? [SOURCE_NODE] : []), ...manyNodes(), ...EXTRA_NODES]).map((node, index) => {
   // A node whose beacon binds a private address (NAT) reports that address as its primary interface's.
   const bind = M2B ? beaconShape(node.name).bind : undefined;
   const shaped = { ...node, ...(bind ? { internal_ip: bind } : {}), ...keepaliveNodeState(node), ...probeFacts(node) };
@@ -677,7 +685,7 @@ export const api = {
     releases: () => delay({ latest: "0.3.9", releases: [] }),
   },
   groups: {
-    list: () => answer("groups", () => ({ groups: GROUPS.map((g) => ({ ...g })), ungrouped: ungrouped() })),
+    list: () => answer("groups", () => ({ groups: (MAP_SHAPE ? MAP_GROUPS : GROUPS).map((g) => ({ ...g })), ungrouped: ungrouped() })),
     preview: (selector: { members?: string[] }) => delay({ node_ids: selector.members ?? [], count: selector.members?.length ?? 0 }),
     // Design 32 D3: the check definitions that name the group, as a source set or a target set.
     usedBy: (id: string) =>
@@ -845,7 +853,9 @@ export const api = {
     results: (id: string) =>
       answer("monitors", () => ({ results: GOLDEN ? [] : PARAMS.has("paths") ? resultsFor(pathPlan(), monitors, id) : monitorResults(id) }), Number(PARAMS.get("resultsMs")) || LATENCY_MS),
     paths: (window: MonitorWindow) =>
-      GOLDEN
+      MAP_SHAPE
+        ? answer("paths", () => mapPaths(window))
+        :       GOLDEN
         ? answer("paths", () => goldenPaths(window) ?? notGolden(`the paths read for window ${window}`))
         : pathsOld()
           ? missingRoute("/api/monitors/paths")
@@ -1042,7 +1052,12 @@ export const api = {
   },
   // Monitoring's Topology reads the relay to exit routes (dev/topologyFixture.ts).
   proxy: {
-    lineChains: () => answer("chains", () => ({ chains: GOLDEN ? [] : lineChains() })),
+    lineChains: () => answer("chains", () => ({ chains: GOLDEN ? [] : MAP_SHAPE ? mapChains() : lineChains() })),
+    topologyEdges: () => (MAP_SHAPE && !TOPOLOGY_OLD ? answer("edges", () => ({ edges: mapEdges() })) : missingRoute("/api/network/lines/topology")),
+  },
+  services: {
+    list: (query: { node_id?: string; system?: 1 } = {}) =>
+      !MAP_SHAPE || SERVICES_OLD ? missingRoute("/api/services") : answer("services", () => serviceReport(query, (id) => nodes.some((node) => node.id === id))),
   },
   plugins: {
     // vpn-core is installed in production; the node sheet links to its Lines.
