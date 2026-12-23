@@ -11,7 +11,8 @@
  *             re-sent once when nobody acknowledges them, never held by
  *             quiet hours, and what a channel's fallback carries
  *   warning   monitor.down, agent.stalled, path.degraded, service.failed,
- *             service.crash_loop, cert.renewal_failing (and every other event)
+ *             service.crash_loop, cert.renewal_failing, ledger.drift,
+ *             exposure.unexpected (and every other event)
  *             never re-sent; quiet hours hold them
  *
  * A recovery has the severity of the incident it closes. A record can be worse
@@ -36,6 +37,9 @@ export const INCIDENT_KIND_TABLE = {
   "service.failed": { severity: "warning", recovery: "service.fixed" },
   "service.crash_loop": { severity: "warning", recovery: "service.stable" },
   "cert.renewal_failing": { severity: "warning", recovery: "cert.renewed" },
+  // Design 35 S3: a service that is not what was signed, and a port nobody signed on a node with a baseline.
+  "ledger.drift": { severity: "warning", recovery: "ledger.balanced" },
+  "exposure.unexpected": { severity: "warning", recovery: "exposure.closed" },
 } as const satisfies Record<string, { severity: Severity; recovery: string }>;
 
 /**

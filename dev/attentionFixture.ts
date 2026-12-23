@@ -80,6 +80,10 @@ function service(kind: "service.failed" | "service.crash_loop", machine: string,
   });
 }
 
+function signature(kind: "ledger.drift" | "exposure.unexpected", machine: string, local: string, age: number, over: Partial<Incident>, supervisor = "systemd"): Incident {
+  return open(kind, machine, age, { subject: `${local} on ${machine}`, subject_kind: "service", subject_id: unit(machine, local, supervisor), ...over });
+}
+
 function certificate(machine: string, name: string, age: number, over: Partial<Incident>): Incident {
   return open("cert.renewal_failing", machine, age, {
     subject: `Certificate ${name} on ${machine}`,
@@ -147,6 +151,11 @@ function kinds(): Incident[] {
     certificate("db-1", "db.example.org", 31 * DAY, { advice: "renewal_failed", days_left: -2 }),
     service("service.failed", "db-2", "redis-server.service", 5 * MINUTE, { advice: "disk_full", detail: "redis-server.service on db-2 failed: the disk that holds its data is full." }),
     service("service.failed", "edge-07", "gone.service", 8 * MINUTE, { affects: named(capability("print jobs", "cups")) }),
+    signature("ledger.drift", "app-1", "shop/web", 2 * HOUR, { advice: "drifted", result: "listen,image" }, "compose"),
+    signature("ledger.drift", "edge-05", "status-page.service", 31 * MINUTE, { advice: "service_gone" }),
+    signature("ledger.drift", "relay-6", "realm.service", 50 * MINUTE, { advice: "service_returned" }),
+    // relay-4 has a baseline, and nobody signed this service.
+    signature("exposure.unexpected", "relay-4", "frps.service", 12 * MINUTE, { advice: "port_unexpected", result: "tcp/0.0.0.0:7000" }),
     service("service.failed", "app-1", "docker.service", 5 * HOUR, { state: "resolved", resolved_at: ago(4 * HOUR), notified: "resolved", notified_at: ago(4 * HOUR), affects: named(capability("containers on this machine", "docker")) }),
   ];
 }

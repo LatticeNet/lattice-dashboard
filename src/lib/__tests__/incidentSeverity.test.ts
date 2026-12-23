@@ -18,7 +18,7 @@ import {
 // service.down are critical, monitor.down and agent.stalled warnings; design 29
 // D13 adds path.degraded as a warning, recovered by path.recovered. Design 35
 // S2 adds a missing protection as critical, and services and certificates as
-// warnings.
+// warnings; S3 adds what differs from a signature, and a port nobody signed.
 test("the table mirrors the server's incident kinds", () => {
   assert.deepEqual(INCIDENT_KINDS, [
     "node.offline",
@@ -30,9 +30,11 @@ test("the table mirrors the server's incident kinds", () => {
     "service.failed",
     "service.crash_loop",
     "cert.renewal_failing",
+    "ledger.drift",
+    "exposure.unexpected",
   ]);
   assert.deepEqual(ESCALATING_KINDS, ["node.offline", "service.down", "control.lost"]);
-  assert.deepEqual(HELD_KINDS, ["monitor.down", "agent.stalled", "path.degraded", "service.failed", "service.crash_loop"]);
+  assert.deepEqual(HELD_KINDS, ["monitor.down", "agent.stalled", "path.degraded", "service.failed", "service.crash_loop", "ledger.drift", "exposure.unexpected"]);
   assert.deepEqual(RAISED_KINDS, ["cert.renewal_failing"]);
 });
 
@@ -49,7 +51,7 @@ test("a recovery takes its incident's severity, and other events are warnings", 
   assert.equal(eventSeverity("monitor.recovered"), "warning");
   assert.equal(eventSeverity("agent.recovered"), "warning");
   assert.equal(eventSeverity("control.restored"), "critical");
-  for (const recovery of ["service.fixed", "service.stable", "cert.renewed"]) assert.equal(eventSeverity(recovery), "warning");
+  for (const recovery of ["service.fixed", "service.stable", "cert.renewed", "ledger.balanced", "exposure.closed"]) assert.equal(eventSeverity(recovery), "warning");
   assert.equal(eventSeverity("ssh.compromise_suspected"), "critical");
   assert.equal(eventSeverity("inventory.renewal"), "warning");
 });
