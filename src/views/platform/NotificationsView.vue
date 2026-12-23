@@ -45,7 +45,7 @@ import {
 import { useAuthStore } from "@/stores/auth";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { CRITICAL_ALERT_EVENTS, CRITICAL_NON_INCIDENT_EVENTS, ESCALATING_KINDS, eventKey, ruleIncidentReach, ruleRoutes } from "@/lib/incidentSeverity";
+import { CRITICAL_ALERT_EVENTS, CRITICAL_NON_INCIDENT_EVENTS, ESCALATING_KINDS, eventKey, ruleIncidentReach, ruleRoutes, type IncidentKind } from "@/lib/incidentSeverity";
 import {
   buildConfig as buildConfigFor,
   channelDeleteImpact as channelDeleteImpactFor,
@@ -85,6 +85,7 @@ import {
   type SentOutcomeFilter,
 } from "./notifySentModel";
 import {
+  catalogueMatch,
   eventOptionGroups,
   notifyLabel,
   notifyTone,
@@ -1041,8 +1042,12 @@ function knownTimeZone(zone: string): boolean {
     return false;
   }
 }
+/** Whether this server's catalogue has an incident kind; one from before design 35 S2 opens fewer. */
+function serverOpens(kind: IncidentKind): boolean {
+  return catalogueMatch(kind, catalogue.value).kind === "exact";
+}
 /** What this rule's events mean for incidents (lib/incidentSeverity): which it re-sends and which quiet hours hold. */
-const ruleReach = computed(() => ruleIncidentReach(parseRuleEvents(ruleEvents.value)));
+const ruleReach = computed(() => ruleIncidentReach(parseRuleEvents(ruleEvents.value), serverOpens));
 /** Escalation only ever re-sends a critical incident; a rule that routes none has nothing to re-send. */
 const ruleCanEscalate = computed(() => ruleReach.value.critical.length > 0);
 /** Critical events this rule routes, which quiet hours never hold. */
@@ -2131,7 +2136,7 @@ async function confirmDeleteRule(): Promise<void> {
                 <p>{{ $t('platform.notifications.incidents.escalateReach', { list: phraseList(ruleReach.critical.map(eventPhrase)) }) }}</p>
                 <p v-if="ruleReach.warning.length">{{ $t('platform.notifications.incidents.escalateWarnings', { list: phraseList(ruleReach.warning.map(eventPhrase)) }) }}</p>
               </template>
-              <p v-else>{{ $t('platform.notifications.incidents.escalateNone', { list: phraseList(ESCALATING_KINDS.map(eventPhrase)) }) }}</p>
+              <p v-else>{{ $t('platform.notifications.incidents.escalateNone', { list: phraseList(ESCALATING_KINDS.filter(serverOpens).map(eventPhrase)) }) }}</p>
             </div>
             <p v-if="ruleIncidentErrorList.includes('after')" class="text-xs text-destructive">
               {{ $t('platform.notifications.incidents.errors.after', { min: ESCALATE_MIN_MINUTES, max: ESCALATE_MAX_MINUTES }) }}

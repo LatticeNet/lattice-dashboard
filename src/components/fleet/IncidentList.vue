@@ -5,7 +5,12 @@
  * and the two things an operator does about it.
  *
  *   (!) sing-box down on DMIT-4                      14 min   [Acknowledge] [Snooze v] [Open]
+ *       Affects proxy connections.
  *       Paged 14:02 · not acknowledged
+ *
+ * The middle line is there when the server says what the incident is about
+ * on its node (attentionModel): who depends on it, then one sentence on what
+ * is wrong. Open then leads to that thing rather than to the node.
  *
  * The phone line is the row's signature: it says what the phone currently
  * believes (paged, held by a window or a snooze, recovery sent), composed
@@ -20,7 +25,7 @@ import { AlertTriangle, BellOff, Check, Clock, Info, OctagonAlert, CircleCheck, 
 
 import type { Incident } from "@/lib/api";
 import type { IncidentFocusRequest } from "@/composables/useIncidentActions";
-import { formatAge } from "@/lib/format";
+import { formatAge, formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { incidentSeverity } from "@/lib/incidentSeverity";
 import { undoSlot } from "@/lib/actionHold";
@@ -34,6 +39,7 @@ import {
   phoneState,
   type IncidentTone,
 } from "@/views/fleet/incidentsModel";
+import { affectsNames, attentionAdvice, attentionClaim, attentionTarget, readAttention, type Attention } from "@/views/fleet/attentionModel";
 import { encodePathKey } from "@/views/fleet/pathsModel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -230,11 +236,18 @@ function subject(incident: Incident): string {
  * The row's claim. A node incident's subject is the node's name; a failing
  * monitor's subject is the server's English "<monitor> on <node>", so it is
  * composed here from the two names when both are known (a certificate watch
- * has no node and keeps the server's subject, which names its target).
+ * has no node and keeps the server's subject, which names its target). A
+ * service, certificate or protection is named when this caller may read it.
  */
-function claim(incident: Incident): string {
+function claim(incident: Incident, attention: Attention | undefined): string {
   const kind = knownKind(incident.kind);
   if (!kind) return incident.title || incident.kind;
+  const named = attention && attentionClaim(incident, attention);
+  if (named) {
+    const user = attention.uid === undefined ? "" : attention.uid === "0" ? "root" : t("fleet.services.user", { uid: attention.uid });
+    const name = user ? t("fleet.services.nameWithUser", { name: attention.name, user }) : attention.name;
+    return t(`fleet.keepalive.${named.key}`, { ...named.params, name, node: nodeName(incident) || incident.node_id || "" }, Number(named.params?.n ?? 1));
+  }
   if (kind === "monitor.down") {
     const monitor = incident.monitor_id ? props.monitorNames.get(incident.monitor_id) : undefined;
     const node = nodeName(incident);
@@ -251,6 +264,32 @@ function claim(incident: Incident): string {
     return t("fleet.keepalive.claim.path_degraded", { subject: subject(incident) });
   }
   return t(`fleet.keepalive.claim.${kind.replace(".", "_")}`, { subject: nodeName(incident) || subject(incident) });
+}
+
+/** Who depends on it. Empty when the server did not say, which is not the same as "not known". */
+function affectsLine(attention: Attention): string {
+  const affects = attention.affects;
+  if (!affects) return "";
+  if (affects.status !== "named") return t(`fleet.keepalive.affects.${affects.status}`);
+  const { shown, more } = affectsNames(affects);
+  const names = shown.map((item) => (item.key ? t(`fleet.keepalive.${item.key}`) : item.name)).join(t("fleet.keepalive.affects.join"));
+  return more > 0 ? t("fleet.keepalive.affects.more", { names, n: more }) : t("fleet.keepalive.affects.named", { names });
+}
+
+function adviceLine(incident: Incident, attention: Attention): string {
+  const advice = attentionAdvice(incident, attention);
+  if (!advice) return "";
+  if ("text" in advice) return advice.text;
+  const reason = advice.reason;
+  const why = !reason
+    ? ""
+    : reason.kind === "exitCode"
+      ? t("fleet.services.state.exitCode", { code: reason.code })
+      : reason.kind === "result"
+        ? t(`fleet.services.state.result.${reason.result}`)
+        : reason.text;
+  const n = advice.params?.n;
+  return t(`fleet.keepalive.${advice.key}`, { n: typeof n === "number" ? formatCount(n) : "", reason: why });
 }
 
 /**
@@ -279,6 +318,8 @@ function phoneStateLine(incident: Incident): string {
       return t(state.by === "window" ? "fleet.keepalive.phone.windowEnded" : "fleet.keepalive.phone.holdLifted");
     case "owed":
       return t("fleet.keepalive.phone.owed");
+    case "unrouted":
+      return t("fleet.keepalive.phone.unrouted");
     case "paged": {
       const parts = [t("fleet.keepalive.phone.paged", { time: clock(state.at) })];
       if (state.escalatedAt) parts.push(t("fleet.keepalive.phone.escalated", { time: clock(state.escalatedAt) }));
@@ -303,7 +344,9 @@ function ageLine(incident: Incident): string {
   return incident.state === "resolved" ? t("fleet.keepalive.row.lasted", { age: age(ms) }) : age(ms);
 }
 
-function openTarget(incident: Incident): RouteLocationRaw | undefined {
+function openTarget(incident: Incident, attention: Attention | undefined): RouteLocationRaw | undefined {
+  const target = attention && attentionTarget(attention, incident.node_id);
+  if (target) return target;
   if (incident.kind === "monitor.down" && incident.monitor_id) return { name: "monitoring", query: { view: "checks", open: incident.monitor_id } };
   // A degraded path opens its path sheet: by its pair when its check reaches a node (design 32 R1), by the check otherwise.
   if (incident.kind === "path.degraded" && incident.monitor_id) {
@@ -317,6 +360,9 @@ function openTarget(incident: Incident): RouteLocationRaw | undefined {
 
 const rows = computed(() =>
   props.incidents.map((incident) => {
+    const attention = readAttention(incident);
+    // What a resolved incident affected and what to do about it is over.
+    const current = incident.state === "resolved" ? undefined : attention;
     const tone = incidentTone(incident, props.now);
     const snoozed = isSnoozed(incident, props.now);
     const phone = phoneState(incident, props.now);
@@ -332,14 +378,16 @@ const rows = computed(() =>
       incident,
       tone,
       icon: iconFor(incident),
-      claim: claim(incident),
+      claim: claim(incident, attention),
+      affects: current ? affectsLine(current) : "",
+      advice: current ? adviceLine(incident, current) : "",
       severity: t(`fleet.keepalive.severity.${incidentSeverity(incident)}`),
       age: ageLine(incident),
       phone: phoneLine(incident),
       badges,
       actions: incidentActions(incident, props.now, props.canAdmin),
       undo: props.canAdmin ? undoSlot(incident.id, incident.state, { undoable: props.undoable, undone: props.undone, settling: props.settling }) : null,
-      open: openTarget(incident),
+      open: openTarget(incident, attention),
       busy: props.busy.has(incident.id),
     };
   }),
@@ -364,6 +412,10 @@ const rows = computed(() =>
             <span class="sr-only">{{ $t('fleet.keepalive.severityLead', { severity: row.severity }) }}</span>
             <span class="min-w-0 break-words">{{ row.claim }}</span>
             <span v-if="row.age" class="font-mono text-xs text-muted-foreground tabular">{{ row.age }}</span>
+          </p>
+          <p v-if="row.affects || row.advice" class="mt-0.5 break-words text-xs text-muted-foreground" data-testid="incident-about">
+            <span v-if="row.affects" class="text-foreground">{{ row.affects }}</span>
+            {{ row.advice }}
           </p>
           <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
             <span class="break-words">{{ row.phone }}</span>

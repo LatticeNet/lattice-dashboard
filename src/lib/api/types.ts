@@ -389,7 +389,7 @@ export interface Incident {
   /** "pending:<key>" for a derived pending incident. */
   id: string;
   key: string;
-  /** The open event type: node.offline, service.down, monitor.down, agent.stalled. */
+  /** The open event type (lib/incidentSeverity). */
   kind: string;
   recovery_kind?: string;
   severity: IncidentSeverity | string;
@@ -429,6 +429,35 @@ export interface Incident {
   maintenance_id?: string;
   /** When a pending incident opens if its condition holds. */
   opens_at?: string;
+  /**
+   * What the incident is about on its node, who depends on it and what is
+   * wrong with it. Left out by a server from before design 35 S2, for the
+   * kinds that have no such subject, and for a caller who may not read it.
+   * Read them through views/fleet/attentionModel only.
+   */
+  subject_kind?: "service" | "certificate" | "control" | (string & {});
+  subject_id?: string;
+  affects?: IncidentAffects;
+  advice?: string;
+  /** systemd's word for how the service ended, or "exit status N". */
+  result?: string;
+  /** Rounded to two digits by the agent. */
+  restarts?: number;
+  /** Whole days until the certificate expires; negative once it has. */
+  days_left?: number;
+}
+
+/** Who depends on the subject of an incident. */
+export interface IncidentAffects {
+  status: "named" | "none" | "unknown" | (string & {});
+  items: IncidentAffected[];
+}
+
+export interface IncidentAffected {
+  kind: "hostname" | "service" | "capability" | (string & {});
+  name: string;
+  /** The entity it leads to: a service, a certificate, or a catalogue kind for a capability. */
+  id: string;
 }
 
 export interface IncidentListResponse {

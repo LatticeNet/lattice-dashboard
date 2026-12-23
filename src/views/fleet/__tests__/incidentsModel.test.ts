@@ -106,6 +106,8 @@ test("the phone line says what was sent, what is owed and why a message is held"
   assert.deepEqual(phoneState(incident({ owed_open: true, snoozed_until: ahead(20) }), NOW), { key: "held", reason: "snoozed", until: NOW + 20 * 60_000 });
   assert.deepEqual(phoneState(incident({ owed_open: true, flapping: true, suppressed: "flapping (3 reopenings)" }), NOW), { key: "held", reason: "flapping" });
   assert.deepEqual(phoneState(incident({ owed_open: true }), NOW), { key: "owed" });
+  // No rule routes the kind: nothing was sent, and the next check will not send it either.
+  assert.deepEqual(phoneState(incident({ owed_open: true, suppressed: "waiting for an enabled rule that routes this event type", suppressed_at: ago(7) }), NOW), { key: "unrouted" });
   // Held before, nothing holding it now: the window ended (or another hold lifted) and the next check sends it.
   const windowHold = `held by maintenance window "kernel upgrade" until ${ahead(10)}`;
   assert.deepEqual(phoneState(incident({ owed_open: true, suppressed: windowHold, suppressed_at: ago(7) }), NOW), { key: "released", by: "window" });

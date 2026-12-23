@@ -262,6 +262,8 @@ export type PhoneState =
   /** A message was held and nothing holds it any more: the next check sends it. */
   | { key: "released"; by: "window" | "hold" }
   | { key: "owed" }
+  /** No enabled rule routes this kind, so the message waits for one. */
+  | { key: "unrouted" }
   | { key: "paged"; at: number; escalatedAt?: number; unacknowledged: boolean; noEscalate: boolean }
   | { key: "recoveryOwed" }
   | { key: "recoveryHeld" }
@@ -270,6 +272,8 @@ export type PhoneState =
 
 /** How lattice-server's incidentOpenHold begins the reason it records for a window's hold. */
 const WINDOW_HOLD_REASON = "held by maintenance window";
+/** The reason lattice-server records while no rule routes the kind (incidentUnrouted). */
+const UNROUTED_REASON = "waiting for an enabled rule that routes this event type";
 
 function earliest(values: Record<string, string> | undefined): number | undefined {
   let out: number | undefined;
@@ -297,7 +301,8 @@ export function phoneState(incident: Incident, now: number): PhoneState {
       return { key: "held", reason: "snoozed", until: Number.isNaN(until) ? undefined : until };
     }
     if (incident.flapping && incident.suppressed) return { key: "held", reason: "flapping" };
-    // The server holds an open message only for a window, a snooze or
+    if (incident.suppressed === UNROUTED_REASON) return { key: "unrouted" };
+    // The server otherwise holds an open message only for a window, a snooze or
     // flapping (incidentOpenHold). Held before and none of them now means
     // the hold lifted, most often a window that ended: the next check sends it.
     if (incident.suppressed && incident.suppressed_at) return { key: "released", by: incident.suppressed.startsWith(WINDOW_HOLD_REASON) ? "window" : "hold" };

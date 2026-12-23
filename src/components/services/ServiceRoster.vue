@@ -14,7 +14,8 @@
  * itself. Search, state, category and grouping are filtered here and kept in
  * the address under the state key; system parts are asked from the server.
  *
- * A link can name one row (`<state key>.row`): the
+ * A row that an open incident is about says so in words beside its name and
+ * leads to the incident. A link can name one row (`<state key>.row`): the
  * list then opens whatever hides it, scrolls to it and marks it for a moment.
  *
  * Registering a row only stores a record of it. Nothing on the machine
@@ -25,7 +26,8 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { BookmarkPlus, CircleHelp, CircleX, Globe, Network, RotateCw, Search, Server, X } from "lucide-vue-next";
 
-import { api, type FleetService, type ServiceHealth } from "@/lib/api";
+import { api, type FleetService, type Incident, type ServiceHealth } from "@/lib/api";
+import { useAsyncData } from "@/composables/useAsyncData";
 import { rowSelector } from "@/composables/routeOpenModel";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
@@ -33,6 +35,7 @@ import { formatAge, formatCount } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
+import { serviceMarks, type ServiceMark } from "@/views/fleet/attentionModel";
 
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -81,7 +84,7 @@ import {
   type PortSummary,
   type ServiceState,
 } from "./serviceRosterModel";
-import { useServiceReport, type ServiceReportSource } from "./useServiceReport";
+import { SERVICE_POLL_MS, useServiceReport, type ServiceReportSource } from "./useServiceReport";
 
 const props = defineProps<{
   /** One node's services. Left out, the fleet's, with a machine column and grouping. */
@@ -154,6 +157,20 @@ function clearFilters(): void {
 function categoryLabel(value: string): string {
   const key = `fleet.services.category.names.${value}`;
   return te(key) ? t(key) : value;
+}
+
+/* -------------------------------- incidents -------------------------------- */
+
+const canReadIncidents = auth.can("monitor:read");
+const incidents = useAsyncData<Incident[]>(
+  (signal) => api.incidents.list({ state: "open,acknowledged", node_id: props.nodeId }, { signal }).then((answer) => answer.incidents ?? []),
+  { immediate: canReadIncidents, pollInterval: canReadIncidents ? SERVICE_POLL_MS : 0 },
+);
+const marks = computed(() => serviceMarks(incidents.data.value ?? []));
+
+function markLabel(mark: ServiceMark): string {
+  if (mark.about === "certificate") return t("fleet.services.incident.certificate");
+  return mark.acknowledged ? t("fleet.services.incident.acknowledged") : t("fleet.services.incident.open");
 }
 
 /* --------------------------- a row opened by link --------------------------- */
@@ -678,6 +695,17 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
               </span>
             </p>
             <p v-if="view(row).realName" class="truncate font-mono text-xs text-muted-foreground" :title="view(row).realName">{{ view(row).realName }}</p>
+            <!-- Beside the name and not in the state column, which is off screen on a phone. -->
+            <RouterLink
+              v-for="mark in marks.get(row.id) ?? []"
+              :key="mark.incidentId"
+              :to="mark.to"
+              class="flex w-fit items-center rounded-sm py-0.5 text-xs font-medium text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              :aria-label="t('fleet.services.incident.label', { mark: markLabel(mark), name: view(row).name })"
+              data-testid="service-incident"
+            >
+              {{ markLabel(mark) }}
+            </RouterLink>
           </div>
         </div>
       </template>
