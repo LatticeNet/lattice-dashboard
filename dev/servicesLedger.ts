@@ -6,7 +6,8 @@
  * `?signed=` picks what is signed when the page opens:
  *
  *   mix    (default) every balance: ok on every machine, changed (one field and
- *          several, a port that moved, a thousand ports, a failed service),
+ *          several, a port that moved, a thousand ports, a failed service, and
+ *          on app-4 a port in one report only, which cannot be accepted yet),
  *          missing (three, one with a long name), back again (two), not known
  *          with every reason that a machine here can have, and withheld (two on
  *          node_031). knockd.service on node_007 does not run: signing it again
@@ -28,8 +29,8 @@
  * The answers to a baseline, `?baseline=`: `conflict` (409 once, with a new
  * port on the machine), `fail` (502), `none` (no machine has one). A machine
  * whose lists are old, cut or withheld cannot get one: node_012, node_034 and
- * node_031. On node_032 two services are left out, on node_020 it brings back a
- * retired one, and node_012 has one from before it went silent.
+ * node_031. On node_032 two services are left out, on node_009 one that does
+ * not run, on node_020 it brings back a retired one, and node_012 has one from before it went silent.
  */
 import { differencesOf } from "@/components/services/serviceBalanceModel";
 import { ApiError } from "@/lib/api/client";
@@ -52,6 +53,8 @@ const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
 type Signed = ServiceDeclaration & { snapshot: ServiceSnapshot; revision: number };
 const ledger = new Map<string, Signed>();
+/** The revision at which the signature of a service was removed. */
+const removed = new Map<string, number>();
 const baselines = new Map<string, { signed_by: string; signed_at: string }>();
 
 const hashes = new Map<string, string>();
@@ -64,12 +67,12 @@ function hashOf(value: unknown): string {
 }
 
 /** Why the list of one source of a node says nothing whole and current; undefined when it does. */
-export type SourceReason = (nodeId: string, source: ServiceCoverage["source"]) => "node_silent" | "source_silent" | "list_cut" | undefined;
+export type SourceReason = (nodeId: string, source: ServiceCoverage["source"]) => "node_silent" | "source_silent" | "list_cut" | "withheld" | undefined;
 
 const up = (row: FleetService) => row.health === "running" && row.active !== "activating";
-/** Ports that only the latest report has: on app-1, and on edge-03. */
-const SEEN_ONCE = new Set(["tcp/0.0.0.0:18090", "udp/0.0.0.0:47123"]);
-/** Started a moment ago, without a port yet. */
+/** Ports that only the latest report has: on app-1, app-4 and edge-03. */
+const SEEN_ONCE = new Set(["tcp/0.0.0.0:18090", "tcp/0.0.0.0:18091", "udp/0.0.0.0:47123"]);
+/** Which ports it has cannot be told yet: here, because it started a moment ago. */
 const isStarting = (row: FleetService) => row.name === "gitea-runner.service";
 const isJob = (row: FleetService) => row.name === "certbot-renew.service";
 const inContainers = (row: FleetService) => row.supervisor === "compose" || row.supervisor === "container";
@@ -79,18 +82,23 @@ const observed = ({ supervisor, origin, enabled, exe, image, ports }: FleetServi
 function gapOf(row: FleetService): ServiceReason | undefined {
   // Only app-3 has a source that went quiet by itself.
   if (row.health === "unknown") return inContainers(row) && row.node_name !== "edge-12" ? "source_silent" : "node_silent";
-  if (row.truncated) return "listen_cut";
-  return isStarting(row) ? "starting" : undefined;
+  return row.truncated ? "listen_cut" : undefined;
 }
+/** Why the service cannot be signed. "starting" is no reason against a comparison. */
+const refusalOf = (row: FleetService): ServiceReason | undefined => gapOf(row) ?? (isJob(row) ? "packaged_job" : isStarting(row) ? "starting" : undefined);
 
 /** What a signature would store: values that cannot be seen, because the service does not run, stay as they were signed. */
 function propose(row: FleetService): ServiceProposal {
-  const next: ServiceProposal = observed(row);
+  const next: ServiceProposal = { ...observed(row), listen: row.ports.filter((port) => !SEEN_ONCE.has(port)) };
   const once = row.ports.filter((port) => SEEN_ONCE.has(port));
-  if (once.length) Object.assign(next, { listen: row.ports.filter((port) => !SEEN_ONCE.has(port)), seen_once: once });
+  if (once.length && up(row)) next.seen_once = once;
   const prior = ledger.get(row.id);
-  if (!prior) return next;
-  next.replaces = { state: prior.state, revision: prior.revision };
+  if (!prior) {
+    const revision = removed.get(row.id);
+    if (revision) next.replaces = { state: "undeclared", revision };
+    return next;
+  }
+  next.replaces = { state: prior.state, version: prior.version, revision: prior.revision };
   const kept: ServiceProposal["carried_over"] = [];
   for (const field of ["exe", "image"] as const) {
     if (next[field] || !prior.snapshot[field]) continue;
@@ -104,7 +112,10 @@ function propose(row: FleetService): ServiceProposal {
   if (kept.length) next.carried_over = kept;
   return next;
 }
-const hashOn = (row: FleetService) => hashOf([row.id, propose(row)]);
+/** A port seen once is shown and not part of the hash. */
+const hashOn = (row: FleetService) => hashOf([row.id, { ...propose(row), seen_once: undefined }]);
+/** What a row shows of a signature: the revision is only in `replaces`. */
+const viewOf = ({ revision: _revision, ...declaration }: Signed): ServiceDeclaration => declaration;
 
 let revisions = 0;
 function put(id: string, snapshot: ServiceSnapshot, over: Partial<ServiceDeclaration> = {}): Signed {
@@ -171,12 +182,13 @@ function seedRows(rows: readonly FleetService[]): void {
   const as = (days: number, over: Partial<ServiceDeclaration> = {}) => ({ signed_at: ago(days), ...over });
   for (const row of rows) {
     if (SIGNED === "all") {
-      if (!row.system && !gapOf(row) && !isJob(row)) put(row.id, observed(row), as(20));
+      if (!row.system && !refusalOf(row)) put(row.id, observed(row), as(20));
     } else if (CHANGED[row.id]) put(row.id, { ...observed(row), ...CHANGED[row.id] }, as(30, { note: row.name === "proxy-pool.service" ? "Pool for the nightly checks.\nAsk before closing ports." : undefined }));
     else if (row.name === "lattice-agent.service" || row.id === id(1, "systemd/cron.service")) put(row.id, observed(row), as(60));
     else if (row.workload_id?.startsWith("wl_pg_")) put(row.id, observed(row), as(3, { name: "Main database" }));
     else if (row.id === id(20, "systemd/realm.service")) put(row.id, observed(row), as(8, { state: "retired", note: "Moved to relay-7." }));
     else if (row.id === id(3, "process/0/python3")) put(row.id, observed(row), as(400, { state: "retired", signed_by: "second-operator" }));
+    else if (row.name === "forgejo.service") put(row.id, observed(row), as(11));
     // Its port list is cut now, so nothing can be said about the ports.
     else if (row.id === id(32, "systemd/log-collector.service")) put(row.id, { ...observed(row), listen: ["tcp/0.0.0.0:514"] }, as(5));
     // Its container source is quiet, and the other one here runs on a machine whose list is cut.
@@ -192,17 +204,17 @@ function seedRows(rows: readonly FleetService[]): void {
 
 function weighRow(row: FleetService, reasonOf: SourceReason): FleetService {
   const out: FleetService = { ...row, balance: "undeclared" };
-  const refusal = gapOf(row) ?? (isJob(row) ? "packaged_job" : undefined);
+  const refusal = refusalOf(row);
   if (refusal) Object.assign(out, { signable: false, signable_reason: refusal });
   else Object.assign(out, { signable: true, proposed: propose(row), observed_hash: hashOn(row) });
   const signed = ledger.get(row.id);
   if (!signed) return out;
-  out.declaration = { ...signed };
+  out.declaration = viewOf(signed);
   out.ownership = signed.state === "retired" ? "retired" : "declared";
   const doubt = (reasonOf(row.node_id, inContainers(row) ? "containers" : "units") === "list_cut" ? "list_cut" : undefined) ?? gapOf(row);
   if (doubt) return { ...out, balance: "unknown", balance_reason: doubt };
   if (signed.state === "retired") return { ...out, balance: row.health === "running" || row.health === "flapping" ? "returned" : "ok" };
-  const now = { ...observed(row), listen: row.ports.filter((port) => !SEEN_ONCE.has(port)) };
+  const now = observed(row);
   const byId = !!now.image && !!signed.snapshot.image && now.image !== signed.snapshot.image && now.image.startsWith("sha256:") !== signed.snapshot.image.startsWith("sha256:");
   const drift = differencesOf(signed.snapshot, now).filter(({ field, declared, observed: runs }) => {
     if (field === "listen") return up(row);
@@ -243,8 +255,8 @@ export function weigh(rows: readonly FleetService[], machines: readonly FixtureM
         balance: reason ? "unknown" : "gone",
         balance_reason: reason,
         signable: false,
-        signable_reason: "not_found",
-        declaration: { ...signed },
+        signable_reason: reason === "withheld" ? "withheld" : "not_found",
+        declaration: viewOf(signed),
         observed_at: reason ? undefined : new Date(Date.now() - 40_000).toISOString(),
         expires_at: reason ? undefined : new Date(Date.now() + 3_000_000).toISOString(),
         links: [],
@@ -257,8 +269,13 @@ export function weigh(rows: readonly FleetService[], machines: readonly FixtureM
 
 /** Everything a baseline of these rows would sign, and what it leaves out. */
 function offer(rows: readonly FleetService[]): { hash: string; services: FleetService[]; left_out: NonNullable<ServiceBaseline["left_out"]> } {
-  const left_out = rows.flatMap((row) => { const reason = gapOf(row); return reason ? [{ id: row.id, reason }] : []; });
-  const services = rows.filter((row) => !gapOf(row) && !row.system && !isJob(row) && up(row));
+  const left_out = rows.flatMap((row) => {
+    const refusal = refusalOf(row);
+    const rests = !refusal && !up(row) && (!row.system || row.enabled === "enabled") && !ledger.has(row.id);
+    const reason = refusal === "packaged_job" ? undefined : (refusal ?? (rests ? "not_running" : undefined));
+    return reason ? [{ id: row.id, reason: reason as string }] : [];
+  });
+  const services = rows.filter((row) => !refusalOf(row) && !row.system && up(row));
   return { hash: hashOf([services.map(hashOn), left_out]), services, left_out };
 }
 
@@ -308,8 +325,8 @@ export function declare(items: readonly ServiceSignItem[], note?: string): { res
     const row = rowOf(item.id);
     const refuse = (status: number, error: string): ServiceSignResult => ({ id: item.id, status, error });
     if (!row) return refuse(404, "not_found");
-    const gap = gapOf(row);
-    if (gap) return refuse(409, gap);
+    const refusal = refusalOf(row);
+    if (refusal) return refuse(409, refusal);
     if (SIGN === "refused") return refuse(409, "packaged_job");
     if (SIGN === "partial" && several && index % 5 === 3) return refuse(409, "packaged_job");
     if (SIGN === "partial" && several && index % 5 === 4) return refuse(404, "not_found");
@@ -322,7 +339,7 @@ export function declare(items: readonly ServiceSignItem[], note?: string): { res
     const hash = hashOn(row);
     if (hash !== item.observed_hash) return { ...refuse(409, "changed"), observed_hash: hash, proposed: propose(row) };
     const prior = ledger.get(row.id);
-    return { id: item.id, status: 200, declaration: put(row.id, propose(row), { note: note ?? (prior?.state === "declared" ? prior.note : undefined) }) };
+    return { id: item.id, status: 200, declaration: viewOf(put(row.id, propose(row), { note: note ?? (prior?.state === "declared" ? prior.note : undefined) })) };
   });
   const status = results.every((result) => result.status === results[0]!.status) ? results[0]!.status : 207;
   if (status >= 400) throw new ApiError(status, results[0]!.error!, "no service was declared", undefined, { results, error: { code: results[0]!.error } });
@@ -338,7 +355,7 @@ function signedOrThrow(key: string): Signed {
 export function retire(key: string, note: string): { id: string; declaration: ServiceDeclaration } {
   if (SIGN === "fail") throw new ApiError(502, "bad_gateway", "retire service: upstream timed out after 10s", "req-harness-2");
   const { snapshot } = signedOrThrow(key);
-  return { id: key, declaration: put(key, snapshot, { state: "retired", note }) };
+  return { id: key, declaration: viewOf(put(key, snapshot, { state: "retired", note })) };
 }
 
 export function undeclare(key: string): { ok: boolean } {
@@ -346,13 +363,14 @@ export function undeclare(key: string): { ok: boolean } {
   signedOrThrow(key);
   decided.add(key);
   ledger.delete(key);
+  removed.set(key, (revisions += 1));
   return { ok: true };
 }
 
 export function signBaseline(nodeId: string, hash: string): { node_id: string; services: number; signed: number } {
   if (BASELINE === "fail") throw new ApiError(502, "bad_gateway", "sign baseline: upstream timed out after 10s", "req-harness-4");
   const rows = rowsOn(nodeId);
-  const first = rows.find((row) => !row.system && !gapOf(row) && up(row));
+  const first = rows.find((row) => !row.system && !refusalOf(row) && up(row));
   if (BASELINE === "conflict" && first) bump(first);
   const now = offer(rows);
   if (now.hash !== hash) throw new ApiError(409, "changed", "the baseline was not signed", undefined, { error: { code: "changed" } });

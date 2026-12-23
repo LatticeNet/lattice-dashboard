@@ -165,7 +165,15 @@ const overlay: Record<string, Namespace> = {
       const withheld = [...new Map(report.coverage.filter((entry) => withholds(entry.node_id, "services")).map((entry) => [entry.node_id, entry])).values()];
       return {
         ...report,
-        services: report.services.filter((service) => !withholds(service.node_id, "services")),
+        // As the server answers: only what was signed there is left, and nothing is said about it.
+        services: report.services
+          .filter((service) => !withholds(service.node_id, "services") || service.declaration)
+          .map((service) =>
+            withholds(service.node_id, "services")
+              ? { ...service, health: "unknown" as const, ports: [], exposure: "unknown" as const, balance: "unknown" as const, balance_reason: "withheld", drift: undefined, signable: false, signable_reason: "withheld", proposed: undefined, observed_hash: undefined }
+              : service,
+          ),
+        baselines: report.baselines?.map((entry) => (withholds(entry.node_id, "services") ? { ...entry, hash: undefined, reason: "withheld", services: 0, left_out: undefined, reactivates: undefined } : entry)),
         coverage: [...kept, ...withheld.map((entry) => ({ node_id: entry.node_id, node_name: entry.node_name, source: "service-collector", status: "withheld" as const }))] as ServiceReport["coverage"],
       };
     },

@@ -46,27 +46,6 @@ export function signingOf(report: ServiceReport | undefined): SigningReport | un
   return report && Array.isArray(report.baselines) && typeof report.totals.declared === "number" ? (report as SigningReport) : undefined;
 }
 
-/**
- * The report with a machine's own word about itself. The server says in the
- * coverage that a machine withholds its services, and calls what was signed
- * there not known, as on a silent machine. Its services are neither missing nor
- * changed, nothing there can be signed, and it cannot get a baseline.
- */
-export function withWithheld(report: ServiceReport): ServiceReport {
-  const machines = new Set(report.coverage.filter((entry) => entry.status === "withheld").map((entry) => entry.node_id));
-  if (!machines.size) return report;
-  return {
-    ...report,
-    services: report.services.map((row): FleetService =>
-      machines.has(row.node_id) && row.declaration
-        ? { ...row, balance: "unknown", balance_reason: "withheld", drift: undefined, signable: false, signable_reason: "withheld", proposed: undefined, observed_hash: undefined }
-        : row,
-    ),
-    pending: report.pending?.map((record) => (machines.has(record.node_id) ? { ...record, reason: "withheld" } : record)),
-    baselines: report.baselines?.map((entry) => (machines.has(entry.node_id) ? { ...entry, hash: undefined, reason: "withheld" } : entry)),
-  };
-}
-
 /** The codes of ServiceReason, each of which has a sentence. */
 export const REASONS = [
   "node_silent",
@@ -303,6 +282,11 @@ export function signatureMoved({ proposed }: FleetService, next: ServiceProposal
   return next.replaces?.revision !== proposed?.replaces?.revision || next.replaces?.state !== proposed?.replaces?.state;
 }
 
+/** Whether signing the row as it is replaces values that were signed before. */
+export function acceptsChange(service: FleetService): boolean {
+  return service.declaration?.state === "declared" && !!service.proposed && signatureChanges(service, service.proposed).length > 0;
+}
+
 /** What storing `next` changes of what the row says was signed. Empty when that signature is no longer the one that is replaced. */
 export function signatureChanges(service: FleetService, next: ServiceProposal): ServiceDifference[] {
   const signed = service.declaration?.snapshot;
@@ -340,6 +324,8 @@ export type SignBlock = "signed" | "gone" | (string & {});
 export function signBlock(service: FleetService): SignBlock | undefined {
   if (isGone(service)) return "gone";
   if (!service.signable || !service.proposed || !service.observed_hash) return service.signable_reason || "not_found";
+  // All that differs is a port in one report, which no signature stores: accepting it would change nothing.
+  if (service.balance === "drifted" && service.proposed.seen_once?.length && !acceptsChange(service)) return "starting";
   return service.balance === "ok" && service.declaration?.state === "declared" ? "signed" : undefined;
 }
 
@@ -359,8 +345,10 @@ export interface RowAction {
 export function rowActions(service: FleetService): RowAction[] {
   const actions: RowAction[] = [];
   const block = signBlock(service);
-  if (!service.declaration || !block) actions.push({ action: signAction(service), blocked: block });
-  else if (block !== "gone") actions.push({ action: "view" });
+  // A signed service whose line already says why nothing is known needs no second reason.
+  const explained = block === "signed" || block === "gone" || service.balance === "unknown";
+  if (!service.declaration || !block || !explained) actions.push({ action: signAction(service), blocked: block });
+  if (service.declaration && block && block !== "gone") actions.push({ action: "view" });
   if (service.declaration?.state === "declared") actions.push({ action: "retire" });
   if (service.declaration) actions.push({ action: "undeclare" });
   return actions;
@@ -485,8 +473,9 @@ function isUp(service: FleetService): boolean {
   return service.health === "running" && service.active !== "activating";
 }
 
-/** Of what gets signed, or, for a job, of what it reports. */
-const beyondMachine = (row: FleetService): ListenLine[] => listenLines(row.proposed?.listen ?? row.ports).filter((line) => line.reach !== "local");
+/** The ports a baseline goes by: those that get signed, never ones kept from the last signature, or, for a job, those it reports. */
+const portsInUse = (row: FleetService): readonly string[] => (row.proposed?.carried_over?.includes("listen") ? row.ports : (row.proposed?.listen ?? row.ports));
+const beyondMachine = (row: FleetService): ListenLine[] => listenLines(portsInUse(row)).filter((line) => line.reach !== "local");
 
 /** What the server takes into a baseline without signing it: where the system parts and the packaged jobs listen. */
 const isWatchedOnly = (row: FleetService): boolean => (row.system && !!row.signable) || row.signable_reason === "packaged_job";
@@ -506,7 +495,7 @@ export function baselinePlan(report: Pick<ServiceReport, "services" | "baselines
     rows: new Map(own.map((row) => [row.id, row])),
     covered,
     byRuns: [...counts].map(([supervisor, count]) => ({ supervisor, count })).sort((a, b) => b.count - a.count),
-    accepts: covered.filter((row) => row.balance === "drifted"),
+    accepts: covered.filter(acceptsChange),
     open: [...covered, ...own.filter(isWatchedOnly)]
       .map((row): OpenService => ({ row, listen: beyondMachine(row) }))
       .filter((entry) => entry.listen.length > 0)
@@ -523,7 +512,7 @@ function treatment(plan: BaselinePlan): Map<string, string> {
     const reason = leftOut.get(id);
     if (reason) out.set(id, `out ${reason}`);
     else if (isCovered(row)) out.set(id, `sign ${row.observed_hash}`);
-    else if (isWatchedOnly(row) && beyondMachine(row).length) out.set(id, `watch ${(row.proposed?.listen ?? row.ports).join()}`);
+    else if (isWatchedOnly(row) && beyondMachine(row).length) out.set(id, `watch ${portsInUse(row).join()}`);
   }
   return out;
 }

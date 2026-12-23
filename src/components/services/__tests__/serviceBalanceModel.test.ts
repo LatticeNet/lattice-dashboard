@@ -4,8 +4,9 @@ import { test } from "node:test";
 import enFleet from "../../../i18n/locales/en/fleet.ts";
 import zhFleet from "../../../i18n/locales/zh-CN/fleet.ts";
 import { orderRows, selectAll, selectedInOrder, selectionCounts, selectionState } from "../../common/tableRowsModel.ts";
-import type { FleetService, ServiceBaseline, ServiceCoverage, ServiceDeclaration, ServiceProposal, ServiceReport, ServiceSnapshot, ServiceTotals, SigningTotals } from "../../../lib/api/sovereignTypes.ts";
+import type { FleetService, ServiceBaseline, ServiceDeclaration, ServiceProposal, ServiceReport, ServiceSnapshot, ServiceTotals, SigningTotals } from "../../../lib/api/sovereignTypes.ts";
 import {
+  acceptsChange,
   MAX_SIGNED,
   REASONS,
   REFUSALS,
@@ -32,7 +33,6 @@ import {
   snapshotOf,
   sortResults,
   unexpectedPorts,
-  withWithheld,
 } from "../serviceBalanceModel.ts";
 
 const declared: ServiceDeclaration = { name: "web", state: "declared", version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z" };
@@ -146,7 +146,7 @@ test("a short line says how many port entries it leaves out", () => {
 });
 
 const running: ServiceSnapshot = { supervisor: "systemd", origin: "local", enabled: "enabled", exe: "worker", listen: ["tcp/0.0.0.0:80"] };
-const replaces = { state: "declared", revision: 4 } as const;
+const replaces = { state: "declared", version: 1, revision: 4 } as const;
 
 test("signing a stopped service changes only what can be seen, and names what is kept", () => {
   // Signed while it ran on port 80; stopped and disabled since. The server keeps its program and port.
@@ -164,7 +164,7 @@ test("what a signature changes includes what the comparison skipped", () => {
 test("a signature that someone replaced meanwhile is not compared as if it were still there", () => {
   const row = svc({ balance: "drifted", declaration: { ...declared, snapshot: running }, proposed: { ...running, exe: "worker2", replaces } });
   assert.equal(signatureMoved(row, row.proposed!), false);
-  for (const next of [{ state: "retired", revision: 5 }, { state: "declared", revision: 6 }, undefined] as const) {
+  for (const next of [{ state: "retired", version: 2, revision: 5 }, { state: "declared", version: 2, revision: 6 }, { state: "undeclared", revision: 5 }] as const) {
     const answer: ServiceProposal = { ...running, exe: "worker2", replaces: next };
     assert.equal(signatureMoved(row, answer), true);
     assert.deepEqual(signatureChanges(row, answer), []);
@@ -197,6 +197,8 @@ test("each row offers what applies to it", () => {
     ["back again", { balance: "returned", declaration: retired }, ["signAgain", "undeclare"], "signAgain"],
     ["retired and at rest", { balance: "ok", health: "stopped", declaration: retired }, ["signAgain", "undeclare"], "signAgain"],
     ["silent", { balance: "unknown", balance_reason: "node_silent", signable_reason: "node_silent", declaration: declared, health: "unknown" }, ["view", "retire", "undeclare"], "view"],
+    ["withheld", { balance: "unknown", balance_reason: "withheld", signable_reason: "withheld", declaration: declared, health: "unknown" }, ["view", "retire", "undeclare"], "view"],
+    ["changed, and settling", { balance: "drifted", signable_reason: "starting", declaration: declared }, ["accept:starting", "view", "retire", "undeclare"], "view"],
     ["on a list that is cut", { balance: "unknown", balance_reason: "list_cut", declaration: declared }, ["signAgain", "retire", "undeclare"], "signAgain"],
   ];
   for (const [label, over, actions, main] of cases) {
@@ -206,24 +208,15 @@ test("each row offers what applies to it", () => {
   }
 });
 
-test("a machine that withholds its services has none missing, none changed, nothing to sign and no baseline", () => {
-  const coverage = (node_id: string, status: ServiceCoverage["status"]): ServiceCoverage => ({ node_id, node_name: node_id, source: "units", status, services: 0 });
-  const quiet = { declaration: declared, health: "unknown", balance: "unknown", balance_reason: "node_silent", signable_reason: "not_found" } as const;
-  const rows = [svc({ ...quiet }), svc({ ...quiet, node_id: "n2" }), svc({ node_id: "n3", balance: "gone", declaration: declared })];
-  const report: ServiceReport = {
-    services: rows,
-    coverage: [coverage("n1", "withheld"), coverage("n2", "stale"), coverage("n3", "fresh")],
-    totals: oldTotals,
-    baselines: [{ node_id: "n1", node_name: "n1", reason: "node_silent", services: 0, signed_at: "2026-12-01T00:00:00Z" }, { node_id: "n3", node_name: "n3", hash: "h", services: 2 }],
-  };
-  const told = withWithheld(report);
-  assert.deepEqual(told.services.map((row) => [row.balance, row.balance_reason, signBlock(row)]), [["unknown", "withheld", "withheld"], ["unknown", "node_silent", "not_found"], ["gone", undefined, "gone"]]);
-  assert.deepEqual(told.baselines!.map((entry) => [entry.hash, entry.reason, entry.signed_at]), [[undefined, "withheld", "2026-12-01T00:00:00Z"], ["h", undefined, undefined]]);
-  // Whatever a server says of such a machine, it is not a finding.
-  const wrong = withWithheld({ ...report, services: [svc({ balance: "gone", declaration: declared }), svc({ balance: "drifted", declaration: declared, drift: [{ field: "exe", declared: "a", observed: "b" }] })] });
-  assert.deepEqual(wrong.services.map((row) => [row.balance, row.drift]), [["unknown", undefined], ["unknown", undefined]]);
-  const open = { ...report, coverage: [coverage("n1", "never")] };
-  assert.equal(withWithheld(open), open, "the same report when no machine withholds anything");
+test("a change that only one report shows cannot be accepted yet, and is not called accepted", () => {
+  const snapshot: ServiceSnapshot = { supervisor: "systemd", listen: ["tcp/0.0.0.0:80"] };
+  const drift = [{ field: "listen", declared: ["tcp/0.0.0.0:80"], observed: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:4000"] }];
+  const proposed: ServiceProposal = { ...snapshot, seen_once: ["tcp/0.0.0.0:4000"], replaces: { state: "declared", version: 1, revision: 4 } };
+  const row = svc({ balance: "drifted", declaration: { ...declared, snapshot }, drift, proposed });
+  assert.deepEqual([signBlock(row), mainAction(row, true), acceptsChange(row)], ["starting", "view", false]);
+  assert.deepEqual(actionsOf(row), ["accept:starting", "view", "retire", "undeclare"]);
+  const more = { ...row, proposed: { ...proposed, exe: "web" } };
+  assert.deepEqual([signBlock(more), acceptsChange(more)], [undefined, true], "what else changed can be accepted");
 });
 
 /* ------------------------------- several ----------------------------- */
@@ -314,7 +307,7 @@ test("old records open the signing of exactly the services that can be signed, a
 
 const base: ServiceBaseline = { node_id: "n1", node_name: "edge-1", hash: "hash-1", services: 3 };
 const web = svc({ id: "web", title: "web", ports: ["tcp/0.0.0.0:443", "tcp/127.0.0.1:9000"], observed_hash: "w1" });
-const db = svc({ id: "db", title: "db", ports: ["tcp/10.0.0.4:5432"], balance: "drifted", declaration: declared, observed_hash: "d1" });
+const db = svc({ id: "db", title: "db", ports: ["tcp/10.0.0.4:5432"], balance: "drifted", declaration: { ...declared, snapshot: { supervisor: "systemd", listen: [] } }, observed_hash: "d1" });
 const quiet = svc({ id: "quiet", title: "quiet", ports: ["tcp/127.0.0.1:1"], supervisor: "compose", observed_hash: "q1" });
 const stopped = svc({ id: "stopped", health: "stopped", observed_hash: "s1" });
 const resolver = svc({ id: "resolver", title: "resolver", system: true, ports: ["udp/0.0.0.0:5353"], observed_hash: "r1" });

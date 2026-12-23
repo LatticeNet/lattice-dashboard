@@ -52,7 +52,8 @@ test("plumbing that is broken is named before what works", () => {
 
 test("a signed service that is on no list of its machine is not one the machine provides", () => {
   const gone = service("edge", "old app", "app", { health: "stopped", balance: "gone", signable_reason: "not_found" });
-  const services = [...report.services, gone];
+  const withheld = service("edge", "kept back", "app", { health: "unknown", balance: "unknown", balance_reason: "withheld", signable_reason: "withheld" });
+  const services = [...report.services, gone, withheld];
   assert.equal(servicesByMachine({ ...report, services }).get("edge")!.total, 8);
   assert.equal(serviceTotals({ ...report, services }, new Set(["edge"])).total, 8);
 });

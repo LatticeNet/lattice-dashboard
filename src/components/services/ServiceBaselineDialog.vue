@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { baselinePlan, planChanges, withWithheld, type BaselinePlan } from "./serviceBalanceModel";
+import { baselinePlan, planChanges, type BaselinePlan } from "./serviceBalanceModel";
 import ServiceSignEntry from "./ServiceSignEntry.vue";
 import { knownSupervisor } from "./serviceRosterModel";
 import { useSigningWords } from "./useSigningWords";
@@ -65,7 +65,7 @@ async function read(): Promise<void> {
   if (!nodeId) return;
   reading.value = true;
   try {
-    const next = baselinePlan(withWithheld(await api.services.list({ node_id: nodeId, system: 1 }, { fresh: true })), nodeId);
+    const next = baselinePlan(await api.services.list({ node_id: nodeId, system: 1 }, { fresh: true }), nodeId);
     if (mine !== readNo) return;
     plan.value = next;
     if (!next) readFailure.value = t("fleet.services.signing.baseline.readFailed", { reason: words.because("not_found") });

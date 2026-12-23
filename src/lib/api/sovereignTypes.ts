@@ -156,14 +156,13 @@ export interface ServiceProposal extends ServiceSnapshot {
   carried_over?: (ServiceField | (string & {}))[];
   /** Listeners that only the latest report has. They are not stored: `listen` has what two reports in a row have, or what is carried over. */
   seen_once?: string[];
-  /** The signature that is there now. Its revision never repeats for a service, also after the signature was removed. */
-  replaces?: { state: "declared" | "retired"; revision: number };
+  /** The signature that is there now, or the removal of the last one, which has no version. The revision never repeats for a service. */
+  replaces?: { state: "declared" | "retired" | "undeclared"; version?: number; revision: number };
 }
 
 /**
  * Why a service cannot be compared or signed. Of these, `packaged_job`,
- * `not_found` and `starting` only stand in the way of a signature. "withheld" is the
- * console's own (withWithheld): the server says it in the coverage.
+ * `not_found` and `starting` only stand in the way of a signature.
  */
 export type ServiceReason =
   | "node_silent"

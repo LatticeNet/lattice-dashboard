@@ -53,9 +53,9 @@ export function hasState(service: Pick<FleetService, "balance" | "balance_reason
   return !isGone(service) && service.balance_reason !== "withheld";
 }
 
-/** False for a signed service that is on no list of its machine: the server then has no report of it to sign. */
+/** False for a signed service that is on no list of its machine, also when the machine withholds its list. */
 export function isListed(service: Pick<FleetService, "signable_reason">): boolean {
-  return service.signable_reason !== "not_found";
+  return service.signable_reason !== "not_found" && service.signable_reason !== "withheld";
 }
 
 const BROKEN = 2; // failed and flapping lead HEALTH_ORDER

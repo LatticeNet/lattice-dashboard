@@ -20,7 +20,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 
-import { resultsInError, signItems, sortResults, type FailedSignature } from "./serviceBalanceModel";
+import { acceptsChange, resultsInError, signItems, sortResults, type FailedSignature } from "./serviceBalanceModel";
 import ServiceSignEntry from "./ServiceSignEntry.vue";
 import { useSigningWords } from "./useSigningWords";
 
@@ -50,7 +50,7 @@ watch(
   { immediate: true },
 );
 
-const accepted = computed(() => props.rows.filter((row) => row.balance === "drifted").length);
+const accepted = computed(() => props.rows.filter(acceptsChange).length);
 const retries = computed(() => (failed.value ?? []).flatMap((entry) => entry.retry ?? []));
 
 async function send(rows: readonly FleetService[], items: ServiceSignItem[]): Promise<void> {

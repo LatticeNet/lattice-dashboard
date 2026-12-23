@@ -8,7 +8,7 @@ import { ApiError, isOrderNotSent, type FleetService, type ServiceDeclaration, t
 import { formatCount } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth";
 
-import { VALUE_FIELDS, changesOf, firstListeners, knownReason, knownRefusal, portsMinus, serviceIdentity, type ListenLine, type ServiceChange } from "./serviceBalanceModel";
+import { VALUE_FIELDS, changesOf, firstListeners, knownReason, knownRefusal, portsMinus, serviceIdentity, type ListenLine, type ServiceChange, type SignBlock } from "./serviceBalanceModel";
 import { knownSupervisor, type PortReach } from "./serviceRosterModel";
 
 export function useSigningWords() {
@@ -121,8 +121,7 @@ export function useSigningWords() {
   /** Why an old workload record waits, as the second half of a sentence. */
   function recordReason(reason: string): string {
     const known = `fleet.services.signing.records.pending.${reason}`;
-    if (te(known)) return t(known);
-    return reason === "gone" ? because("not_found") : because(reason);
+    return te(known) ? t(known) : because(reason);
   }
 
   /** Why nobody can say whether a signed service still runs as signed; undefined for one that was compared. */
@@ -130,6 +129,11 @@ export function useSigningWords() {
     if (row.balance !== "unknown") return undefined;
     if (row.balance_reason === "withheld") return t("orders.withheld.services");
     return row.balance_reason ? t("fleet.services.signing.notKnown", { reason: because(row.balance_reason) }) : t("fleet.services.signing.balance.unknown");
+  }
+
+  /** Why a row is not offered for signing. */
+  function blocked(block: SignBlock): string {
+    return block === "signed" || block === "gone" ? t(`fleet.services.signing.blocked.${block}`) : t("fleet.services.signing.blocked.reason", { reason: because(block) });
   }
 
   function refusal(result: ServiceSignResult): string {
@@ -161,7 +165,7 @@ export function useSigningWords() {
   /** The same with the machine, for a control in a list of several machines. */
   const nameOnMachine = (row: FleetService): string => t("fleet.services.nameWithUser", { name: serviceName(row), user: row.node_name || row.node_id });
 
-  return { because, carried, change, day, differences, failed, field, isMe, listener, nameOnMachine, notKnown, reason, recordReason, refusal, seenOnce, serviceName, signature, value, values };
+  return { because, blocked, carried, change, day, differences, failed, field, isMe, listener, nameOnMachine, notKnown, reason, recordReason, refusal, seenOnce, serviceName, signature, value, values };
 }
 
 export type SigningWords = ReturnType<typeof useSigningWords>;

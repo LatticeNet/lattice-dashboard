@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-import { MAX_NOTE, differencesOf, isSigned, resultsInError, signatureChanges, signatureMoved, snapshotOf, type LedgerAction } from "./serviceBalanceModel";
+import { MAX_NOTE, differencesOf, isSigned, resultsInError, signatureChanges, signBlock, signatureMoved, snapshotOf, type LedgerAction } from "./serviceBalanceModel";
 import { healthOf, isGone } from "./serviceRosterModel";
 import ServiceDifferences from "./ServiceDifferences.vue";
 import ServiceSnapshotList from "./ServiceSnapshotList.vue";
@@ -123,6 +123,12 @@ const about = computed(() => {
 });
 
 const unknown = computed(() => (props.row && words.notKnown(props.row)) ?? "");
+
+/** Only looked at, with a difference: why there is nothing to accept yet. */
+const notYet = computed(() => {
+  const block = props.action === "view" && props.row && !unknown.value ? signBlock(props.row) : undefined;
+  return block && block !== "signed" && block !== "gone" ? words.blocked(block) : "";
+});
 
 const tooLong = computed(() => note.value.trim().length > MAX_NOTE);
 
@@ -227,10 +233,11 @@ function onCloseAutoFocus(event: Event): void {
         </section>
       </div>
 
-      <div v-if="row.declaration || unknown" class="space-y-1 text-sm text-muted-foreground">
+      <div v-if="row.declaration || unknown || notYet" class="space-y-1 text-sm text-muted-foreground">
         <p v-if="row.declaration && !moved">{{ words.signature(row.declaration) }}</p>
         <p v-if="row.declaration?.note && !moved" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: row.declaration.note }) }}</p>
         <p v-if="unknown">{{ unknown }}</p>
+        <p v-if="notYet" data-testid="service-review-not-yet">{{ notYet }}</p>
       </div>
 
       <div v-if="action !== 'view'" class="space-y-1.5">

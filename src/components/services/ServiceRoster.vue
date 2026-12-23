@@ -68,7 +68,6 @@ import {
   signBlock,
   signingOf,
   type LedgerAction,
-  type SignBlock,
 } from "./serviceBalanceModel";
 import ServiceBaselineDialog from "./ServiceBaselineDialog.vue";
 import ServiceBulkSignDialog from "./ServiceBulkSignDialog.vue";
@@ -491,11 +490,6 @@ function baselineLabel(row: Pick<FleetService, "node_id" | "node_name">): string
   return t(baselines.value.get(row.node_id)?.signed_at ? "fleet.services.signing.baseline.changeFor" : "fleet.services.signing.baseline.setFor", { machine });
 }
 
-/** Why a row is not offered for signing. */
-function blockText(block: SignBlock): string {
-  return block === "signed" || block === "gone" ? t(`fleet.services.signing.blocked.${block}`) : t("fleet.services.signing.blocked.reason", { reason: words.because(block) });
-}
-
 /** A machine that does not report its services by its own setting. It cannot get a baseline; one it has can be removed. */
 const withheldNodes = computed(() => new Set(coverage.value.withheld.map((machine) => machine.nodeId)));
 const noBaseline = (nodeId: string): boolean => withheldNodes.value.has(nodeId) && !baselines.value.get(nodeId)?.signed_at;
@@ -506,7 +500,7 @@ function menuItems(row: FleetService): RowMenuItem[] {
     label: t(`fleet.services.signing.action.${action}`),
     icon: ACTION_ICON[action],
     disabled: !!blocked,
-    reason: blocked && blockText(blocked),
+    reason: blocked && words.blocked(blocked),
     run: () => (action === "undeclare" ? askUndeclare(row) : review(row, action)),
   }));
   if (!signBlock(row) && !selecting.value) {
@@ -984,7 +978,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
             </p>
             <p v-if="view(row).realName" class="truncate font-mono text-xs text-muted-foreground" :title="view(row).realName">{{ view(row).realName }}</p>
             <ServiceStateCell class="md:hidden" :row="row" :view="view(row)" :name="controlName(row)" narrow @review="review(row)" />
-            <p v-if="selecting && signBlock(row)" class="whitespace-normal text-xs text-muted-foreground" data-testid="service-sign-block">{{ blockText(signBlock(row)!) }}</p>
+            <p v-if="selecting && signBlock(row)" class="whitespace-normal text-xs text-muted-foreground" data-testid="service-sign-block">{{ words.blocked(signBlock(row)!) }}</p>
             <!-- Beside the name and not in the state column, which is off screen on a phone. -->
             <RouterLink
               v-for="mark in marks.get(row.id) ?? []"

@@ -175,7 +175,7 @@ function servicesOf(machine: string): Draft[] {
       ...base,
       nezha(),
       known("docker.service", "Docker", "docker", "containers", { origin: "package", since: ago(40 * DAY) }),
-      compose("shop", "web", n === 6 ? `sha256:${"4f".repeat(32)}` : "ghcr.io/example/shop-web:2026.12.3", { ports: n === 1 ? ["tcp/0.0.0.0:8080", "tcp/0.0.0.0:18090"] : ["tcp/0.0.0.0:8080"] }),
+      compose("shop", "web", n === 6 ? `sha256:${"4f".repeat(32)}` : "ghcr.io/example/shop-web:2026.12.3", { ports: n === 1 && SERVICE_SHAPE !== "healthy" ? ["tcp/0.0.0.0:8080", "tcp/0.0.0.0:18090"] : ["tcp/0.0.0.0:8080"] }),
       compose("shop", "db", "postgres:16", { title: "PostgreSQL", kind: "postgres", category: "database", ports: ["tcp/127.0.0.1:5432"] }),
       ...(n === 2
         ? [
@@ -186,7 +186,7 @@ function servicesOf(machine: string): Draft[] {
         : []),
       ...(n === 1 ? [known("nginx.service", "nginx", "nginx", "web", { origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443"], since: ago(5 * HOUR) })] : []),
       ...(n === 5 ? [{ name: "importer", supervisor: "container", image: "registry.example.org:5000/tools/importer:7", local_name: "importer", ports: ["tcp/127.0.0.1:7001"], since: ago(20 * MINUTE) } as Draft] : []),
-      ...(n === 4 ? [known("forgejo.service", "Forgejo", "forgejo", "app", { ports: ["tcp/127.0.0.1:3000", "tcp/0.0.0.0:2222"], since: ago(20 * DAY) })] : []),
+      ...(n === 4 ? [known("forgejo.service", "Forgejo", "forgejo", "app", { ports: ["tcp/127.0.0.1:3000", "tcp/0.0.0.0:2222", ...(SERVICE_SHAPE === "healthy" ? [] : ["tcp/0.0.0.0:18091"])], since: ago(20 * DAY) })] : []),
     ];
   }
   if (role === "db") {
@@ -333,7 +333,7 @@ function coverageOf(machines: FixtureMachine[], services: FleetService[]): Servi
   return out;
 }
 
-/** Why the list of one source says nothing current, as the server words it. A withheld one is a silent node to it. */
+/** Why the list of one source says nothing current, as the server words it. */
 function sourceReason(coverage: readonly ServiceCoverage[]): SourceReason {
   return (nodeId, source) => {
     const own = coverage.filter((entry) => entry.node_id === nodeId);
@@ -341,6 +341,7 @@ function sourceReason(coverage: readonly ServiceCoverage[]): SourceReason {
     // A machine without Docker has no row for it.
     if (status === "fresh" || (!status && own.some((entry) => entry.status === "fresh"))) return undefined;
     if (status === "partial") return "list_cut";
+    if (own.some((entry) => entry.status === "withheld")) return "withheld";
     return own.some((entry) => entry.status === "fresh" || entry.status === "partial") ? "source_silent" : "node_silent";
   };
 }
