@@ -2,7 +2,8 @@
  * A link to a row that a filter hides and that sits on the table's second
  * page, driven through a real memory router. The table stands in as DataTable
  * mirrors its page: a watcher that writes the page into the query the router
- * has confirmed, and one that reads it back.
+ * has confirmed, and one that reads it back. The query field is the real one:
+ * its text, the schema and the pause before the address is written.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,10 +12,12 @@ import { computed, effectScope, ref, shallowRef, watch } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { bindQueryParam } from "../../../composables/useQueryParam.ts";
+import { useListQuery, useQueryText } from "../../../composables/useListQuery.ts";
 import { ownRoute } from "../../../composables/useOwnedRoute.ts";
 import type { FleetService, ServiceReport } from "../../../lib/api/sovereignTypes.ts";
 import { pageOfIndex } from "../../common/tableGroupModel.ts";
 import { categoryCodec, filterServices, healthFilterCodec, serviceRowCodec, serviceSearchCodec, systemCodec } from "../serviceRosterModel.ts";
+import { serviceQuerySchema } from "../serviceQuery.ts";
 import { useLinkedRow } from "../useLinkedRow.ts";
 
 const PAGE_SIZE = 100;
@@ -39,12 +42,13 @@ async function open(query: string, rows: FleetService[], options: { restoreFilte
   const page = ref(Number(route.value.query.page ?? 1));
   const scope = effectScope();
   const link = scope.run(() => {
-    const text = bindQueryParam(owned, "q", serviceSearchCodec);
+    const search = bindQueryParam(owned, "q", serviceSearchCodec);
+    const text = useQueryText(search);
+    const query = useListQuery(computed(() => report.data.value?.services ?? []), serviceQuerySchema({ fleet: {} }), text);
     const health = bindQueryParam(owned, "health", healthFilterCodec);
     const category = bindQueryParam(owned, "category", categoryCodec);
     const showSystem = bindQueryParam(owned, "system", systemCodec);
-    const filter = computed(() => ({ text: text.value, health: health.value, category: category.value }));
-    const visible = computed(() => filterServices(report.data.value?.services ?? [], filter.value));
+    const visible = computed(() => filterServices(query.rows.value, { health: health.value, category: category.value }));
 
     watch(page, (value) => {
       if (String(value) === (route.value.query.page ?? "1")) return;
@@ -59,9 +63,11 @@ async function open(query: string, rows: FleetService[], options: { restoreFilte
       id: bindQueryParam(owned, "row", serviceRowCodec),
       report,
       showSystem,
-      filter,
+      rows: visible,
+      unread: query.stale,
       clearFilters: () => {
         text.value = "";
+        search.value = "";
         health.value = "all";
         category.value = "";
       },
@@ -97,6 +103,23 @@ test("a filtered link to a row on the second page removes the filter for good, t
   assert.equal(list.navigations(), after);
   assert.equal(list.shown.length, 1);
   list.stop();
+});
+
+test("a link reaches its row through any query: one that hides it, one that sorts, one that does not read", async () => {
+  for (const [q, left] of [
+    ["name:=s7.service", undefined],
+    ["-is:loose -name:s120", undefined],
+    // It hides nothing, so it stays, and the row is found where the sort put it.
+    ["sort:-name", "sort:-name"],
+    ["stauts:failed", undefined],
+    ["(name:s1", undefined],
+  ] as const) {
+    const list = await open(`row=${FAR}&q=${encodeURIComponent(q)}`, ROWS);
+    assert.deepEqual(list.shown.map((entry) => [entry.id, entry.visible]), [[FAR, true]], q);
+    assert.equal(list.route.value.query.q, left, q);
+    assert.equal(list.route.value.query.row, FAR, q);
+    list.stop();
+  }
 });
 
 test("an old page number in the address does not bring the filter back", async () => {

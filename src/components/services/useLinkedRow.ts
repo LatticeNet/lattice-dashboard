@@ -8,13 +8,13 @@
  * a filter was still on its way cancelled the removal, and the filter came
  * back and hid the row.
  */
-import { ref, watch, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 
-import type { ServiceReport } from "@/lib/api/sovereignTypes";
+import type { FleetService, ServiceReport } from "@/lib/api/sovereignTypes";
 import type { AsyncData } from "@/composables/useAsyncData";
 import type { OwnedRoute } from "@/composables/useOwnedRoute";
 
-import { revealStep, type ServiceFilter } from "@/components/services/serviceRosterModel";
+import { revealStep } from "@/components/services/serviceRosterModel";
 
 /** Another write can cancel a removal, so it is tried again, but a filter that keeps coming back wins. */
 const CLEAR_TRIES = 3;
@@ -25,11 +25,20 @@ export function useLinkedRow(options: {
   id: Readonly<Ref<string>>;
   report: Pick<AsyncData<ServiceReport>, "data" | "lastUpdated">;
   showSystem: Ref<boolean>;
-  filter: Readonly<Ref<ServiceFilter>>;
+  /** The rows on screen: what the query and the filters keep. */
+  rows: Readonly<Ref<readonly FleetService[]>>;
+  /** The query's text does not read, so the rows are dimmed and none can take focus. */
+  unread: Readonly<Ref<boolean>>;
   clearFilters: () => void;
   show: (id: string) => void;
 }) {
-  const { owned, id, report, showSystem, filter } = options;
+  const { owned, id, report, showSystem, rows, unread } = options;
+  /** A new function whenever what is on screen changes. */
+  const keeps = computed(() => {
+    const onScreen = new Set(rows.value);
+    const hidesAll = unread.value;
+    return (row: FleetService) => !hidesAll && onScreen.has(row);
+  });
   /** Why the row is not here. */
   const note = ref<"missing" | "certificate" | null>(null);
   /** Whether this link turned the system parts on, and whether the read that has them is still out. */
@@ -39,7 +48,7 @@ export function useLinkedRow(options: {
   let done = "";
 
   watch(
-    [id, report.data, showSystem, filter, () => owned.settled()],
+    [id, report.data, showSystem, keeps, () => owned.settled()],
     ([linked, , , , settled]) => {
       if (!linked) {
         done = "";
@@ -49,7 +58,7 @@ export function useLinkedRow(options: {
       }
       if (linked === done || !settled) return;
       if (systemParts === "asked" && report.lastUpdated.value !== askedAt) systemParts = "read";
-      const step = revealStep(linked, { report: report.data.value, current: systemParts !== "asked", showSystem: showSystem.value, filter: filter.value });
+      const step = revealStep(linked, { report: report.data.value, current: systemParts !== "asked", showSystem: showSystem.value, keeps: keeps.value });
       if (step === "wait") return;
       if (step === "showSystem") {
         systemParts = "asked";
