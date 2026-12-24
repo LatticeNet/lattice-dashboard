@@ -14,6 +14,9 @@
  * shifts, the error with the offending characters marked, and the
  * operator's recent queries for this page.
  *
+ * The menu ends with "Search everywhere", which opens the command palette with
+ * the same text: what is not in this list may be on another page.
+ *
  * Keys. Nothing in the menu is marked until the operator arrows into it, so
  * Enter and Tab keep their usual meaning: Enter keeps the query (and shows
  * any error at once), Tab moves on. ArrowDown opens the menu (on an empty
@@ -25,9 +28,10 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
-import { CircleHelp, History, Search, X } from "lucide-vue-next";
+import { CircleHelp, Command, History, Search, X } from "lucide-vue-next";
 
 import type { ListQueryState } from "@/composables/useListQuery";
+import { openPalette, paletteIsHere } from "@/composables/usePaletteRequest";
 import { completeQuery, type Completion } from "@/lib/query/complete";
 import type { FieldType, QueryFieldInfo } from "@/lib/query/engine";
 import { cn } from "@/lib/utils";
@@ -147,7 +151,8 @@ interface MenuItem {
   insert: string;
   start: number;
   end: number;
-  kind: Completion["kind"] | "recent";
+  /** "everywhere" opens the command palette and changes nothing here. */
+  kind: Completion["kind"] | "recent" | "everywhere";
   hint?: string;
   type?: FieldType;
 }
@@ -176,6 +181,7 @@ function refresh(withRecent = false): void {
       // A value, flag or sort key already typed in full has nothing left to complete.
       .filter((item) => !(item.insert.trimEnd().toLowerCase() === typed && text.slice(caret, result.end) === ""))
       .map((item, i) => ({ key: `${item.kind}-${i}-${item.label}`, ...item, start: result.start, end: result.end }));
+    if (paletteIsHere.value) items.value.push({ key: "everywhere", label: text.trim(), insert: "", start: 0, end: 0, kind: "everywhere" });
   }
   active.value = -1;
   open.value = items.value.length > 0;
@@ -187,6 +193,13 @@ function close(): void {
 }
 
 async function accept(item: MenuItem): Promise<void> {
+  if (item.kind === "everywhere") {
+    close();
+    // The palette gives the focus back to where it was, so it has to be here also after a press with the mouse.
+    input.value?.focus();
+    openPalette(props.modelValue.trim());
+    return;
+  }
   const text = props.modelValue;
   const next = item.kind === "recent" ? item.insert : text.slice(0, item.start) + item.insert + text.slice(item.end);
   const caret = item.kind === "recent" ? next.length : item.start + item.insert.length;
@@ -304,7 +317,7 @@ const TYPE_KEY: Record<FieldType, string> = {
 };
 
 function hintText(item: { hint?: string; type?: FieldType; kind: MenuItem["kind"] }): string {
-  if (item.kind === "recent" || item.kind === "value") return "";
+  if (item.kind === "recent" || item.kind === "value" || item.kind === "everywhere") return "";
   if (item.hint && te(item.hint)) return t(item.hint);
   if (item.kind === "flag") return t("common.listQuery.menu.flags");
   if (item.kind === "sort") return t("common.listQuery.menu.sort");
@@ -559,13 +572,20 @@ defineExpose({ focus: () => input.value?.focus() });
           role="option"
           :aria-selected="index === active"
           :class="cn(
-            'flex h-8 cursor-pointer items-center gap-3 rounded-sm px-2 text-xs',
+            'flex min-h-8 cursor-pointer items-center gap-3 rounded-sm px-2 text-xs pointer-coarse:min-h-11',
+            item.kind === 'everywhere' && items.length > 1 && 'relative mt-1 before:absolute before:inset-x-0 before:-top-0.5 before:border-t before:border-border',
             index === active ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-muted/60',
           )"
           @mousedown.prevent="accept(item)"
         >
           <History v-if="item.kind === 'recent'" aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
-          <span class="min-w-0 truncate font-mono">{{ item.label }}</span>
+          <template v-if="item.kind === 'everywhere'">
+            <Command aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
+            <i18n-t keypath="common.listQuery.menu.everywhere" tag="span" class="min-w-0 truncate" scope="global">
+              <template #query><span class="font-mono">{{ item.label }}</span></template>
+            </i18n-t>
+          </template>
+          <span v-else class="min-w-0 truncate font-mono">{{ item.label }}</span>
           <span v-if="hintText(item)" class="ms-auto min-w-0 truncate text-[11px] text-muted-foreground">{{ hintText(item) }}</span>
         </li>
       </ul>
