@@ -209,6 +209,7 @@ export default {
       title: "Signed",
       never: "Nobody signed it, so nothing can be said to have changed.",
       ok: "No difference from the signed values was found.",
+      retired: "It was retired, and nothing shows that it runs. What it is now is not compared with what was signed.",
       gone: "The machine no longer has it.",
       returned: "It was retired, and it runs.",
       showValues: "Show what was signed",

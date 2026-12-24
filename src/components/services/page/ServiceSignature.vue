@@ -30,6 +30,8 @@ const verdict = computed(() => {
   const { balance } = props.service;
   if (!balance) return t("servicePage.signed.noSignatures");
   if (balance === "undeclared" || !signed.value) return t("servicePage.signed.never");
+  // The server compares nothing with a signature that was retired, so there is no "no difference" to tell.
+  if (balance === "ok" && signed.value.state === "retired") return t("servicePage.signed.retired");
   if (balance === "unknown") return words.notKnown(props.service) ?? "";
   if (balance === "ok" || balance === "gone" || balance === "returned") return t(`servicePage.signed.${balance}`);
   return "";

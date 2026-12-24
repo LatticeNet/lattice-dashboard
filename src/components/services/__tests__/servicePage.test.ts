@@ -422,6 +422,12 @@ test("signing from the section sends the hash of the row on the page", async () 
   assert.deepEqual(bodies.map((body) => body.items), [[{ id: BARK, observed_hash: "h1" }]]);
 });
 
+test("a retired and stopped service is not said to match what was signed", async () => {
+  await open(item({ service: bark({ balance: "ok", ownership: "retired", health: "stopped", active: "inactive", exe: "something-else", declaration: { ...signed, state: "retired" } }) }));
+  assert.equal(textOf(page!.all("service-signed-verdict")[0]!), "It was retired, and nothing shows that it runs. What it is now is not compared with what was signed.");
+  assert.doesNotMatch(page!.text(), /No difference/);
+});
+
 test("an account that may not sign reads the same and has no action", async () => {
   useAuthStore().principal = { actor_id: "me", scopes: ["node:read"], server_allowlist: [], csrf_token: "" };
   await open(item({ service: drifted }));
