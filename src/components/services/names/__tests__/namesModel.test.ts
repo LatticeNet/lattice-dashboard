@@ -6,7 +6,7 @@ import { applyQuery, compileQuery } from "@/lib/query/engine";
 import en from "@/i18n/locales/en/names";
 import zh from "@/i18n/locales/zh-CN/names";
 
-import { IMPORT_PARTS, NAME_CLASSES, OFF_CODES, PART_PROBLEMS, REFUSED_CODES, accessesOf, allOld, classCounts, classOf, destinations, drawnWays, importNotes, isImportBusy, nameEntries, onlyService, zoneCount } from "../namesModel";
+import { IMPORT_PARTS, NAME_CLASSES, OFF_CODES, PART_PROBLEMS, REFUSED_CODES, SCOPES, accessesOf, allOld, classCounts, classOf, destinations, drawnWays, importNotes, isImportBusy, nameEntries, onlyService, zoneCount } from "../namesModel";
 import { NAMES_SCHEMA, NAME_QUERY_EXAMPLES, NAME_QUERY_SAMPLES } from "../namesQuery";
 
 const AT = "2026-12-24T09:20:02Z";
@@ -123,6 +123,8 @@ test("every code of the import and every end has a sentence in both languages", 
   for (const [locale, { names }] of Object.entries({ en, zh })) {
     const has = (group: object, codes: readonly string[]) => codes.forEach((code) => assert.equal(typeof (group as Record<string, unknown>)[code], "string", `${locale}: ${code}`));
     has(names.class, NAME_CLASSES);
+    has(names.partly.nowhere, SCOPES);
+    has(names.partly.not_known, SCOPES);
     has(names.import.off, OFF_CODES);
     has(names.import.refused, REFUSED_CODES);
     has(names.import.part, IMPORT_PARTS.flatMap((entry) => [entry, `${entry}Bare`]));

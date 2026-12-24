@@ -131,7 +131,23 @@ function longNames(): NameRow[] {
     row("*.example.org", { proxied: true, end: "machine", reason: "no_rule", hops: [edge()] }),
     row("answered.example.org", { proxied: true, wildcard: "*.example.org", hops: [edge(), nginx(), bark()] }),
     row("chain.example.org", { type: "CNAME", content: "step-1.example.net", hops: [...chain, edge(), nginx(), bark()] }),
+    ...mixedNames(),
     ...realNames(),
+  ];
+}
+
+/** Names that work for a part of their requests: by path, by record, and where nothing tells the parts apart. */
+function mixedNames(): NameRow[] {
+  const works = [edge(), nginx(), bark()];
+  return [
+    row("mixed-rest.example.org", { ...viaTunnel, url_path: "^/api", hops: [tunnel(), edge({ port: 7001 }), bark({ ...cloudflare() })] }),
+    row("mixed-rest.example.org", { ...viaTunnel, end: "nowhere", reason: "tunnel_answers", hops: [tunnel()] }),
+    row("mixed-types.example.org", { hops: works }),
+    row("mixed-types.example.org", { type: "AAAA", content: "2001:db8::10", end: "not_known", reason: "front_not_listening", hops: [edge()] }),
+    row("mixed-records.example.org", { hops: works }),
+    row("mixed-records.example.org", { content: "198.51.100.7", end: "nowhere", reason: "address_released", was: { node_id: "node_009", label: "edge-09", until: ago(23 * DAY) } }),
+    row("mixed-targets.example.org", { hops: works }),
+    row("mixed-targets.example.org", { end: "not_known", reason: "port_shared", hops: [edge(), nginx()] }),
   ];
 }
 

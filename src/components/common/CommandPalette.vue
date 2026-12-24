@@ -38,6 +38,7 @@ import { localNameOf } from "@/components/services/serviceRosterModel";
 import { serviceRowTarget } from "@/views/fleet/attentionModel";
 import { destinations, nameEntries as groupNames, onlyService, type NameEntry } from "@/components/services/names/namesModel";
 import { mayReadNames, nameRowTarget, readNames } from "@/components/services/names/namesRoutes";
+import { endText } from "@/components/services/names/namesWords";
 import { PALETTE_NAMES, nameHits, nameListOf } from "./paletteNames";
 import { PALETTE_SERVICES, isPortQuery, serviceHits, serviceListOf } from "./paletteServices";
 import {
@@ -375,7 +376,7 @@ function placeOf(entry: NameEntry): string {
         ? place.machine.label
         : place.end === "outside" && place.outside
           ? place.outside
-          : t(`names.end.${place.end === "nowhere" ? "nowhere" : "not_known"}`);
+          : endText(t, place);
   return others.length ? `${where} · ${t("names.morePlaces", { n: others.length }, others.length)}` : where;
 }
 

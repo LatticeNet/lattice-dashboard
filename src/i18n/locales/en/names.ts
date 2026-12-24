@@ -10,6 +10,9 @@ export default {
     waysOf: "Ways of {name}",
     contentHidden: ". This account may not see what it says.",
     urlPath: "Only requests whose path matches",
+    exceptPaths: "All requests except those to {what}",
+    sharedRequests: "Only some of these requests go this way.",
+    wayLabel: "{path}: {which}",
     missing: "{name} is not in this list.",
     dismiss: "Close the note",
     columns: { name: "Name", end: "Leads to", access: "Cloudflare Access" },
@@ -27,6 +30,23 @@ export default {
       not_known: "Not known",
       machine: "Ends at a machine",
       outside: "Leads outside your machines",
+    },
+    // Of a name that also ends otherwise: which requests or which record it is about.
+    partly: {
+      nowhere: {
+        paths: "Requests to {what} lead nowhere",
+        except: "All requests except those to {what} lead nowhere",
+        types: "Its {what} record leads nowhere | Its {what} records lead nowhere",
+        records: "Its record {what} leads nowhere | Its records {what} lead nowhere",
+        some: "Some requests lead nowhere",
+      },
+      not_known: {
+        paths: "Where requests to {what} lead is not known",
+        except: "Where all requests except those to {what} lead is not known",
+        types: "Where its {what} record leads is not known | Where its {what} records lead is not known",
+        records: "Where its record {what} leads is not known | Where its records {what} lead is not known",
+        some: "Where some requests lead is not known",
+      },
     },
     import: {
       title: "What was read from Cloudflare",

@@ -12,7 +12,9 @@ import type { clearGetCache as ClearGetCache } from "@/lib/api/client";
 import type { useAuthStore as UseAuth } from "@/stores/auth";
 import { textOf, viewMounter, type Mounted, type TestNode } from "@/testing/mountView";
 
+import type * as Model from "../namesModel";
 import type * as Routes from "../namesRoutes";
+import type * as Words from "../namesWords";
 
 const view = await viewMounter();
 const { useAuthStore } = await view.load<{ useAuthStore: typeof UseAuth }>("/src/stores/auth.ts");
@@ -243,6 +245,68 @@ test("the reasons of the review have sentences, and are not known", async () => 
     assert.match(text, reasons[String(row.props["data-row-key"]).split(".")[0] as keyof typeof reasons]);
     assert.doesNotMatch(text, /given by the server/);
   }
+});
+
+const stuck = (over: Partial<NameRow> = {}): NameRow => push({ end: "nowhere", reason: "nobody_listens", service_id: undefined, path: push().path.slice(0, 2), ...over });
+const tunnelled = { type: "CNAME", content: "t1.cfargotunnel.com" };
+/** Names that work for a part of their requests, and what the first line says of the other part. */
+const MIXED: Record<string, [ways: NameRow[], en: string, zh: string]> = {
+  "a rule by path leads nowhere": [[push(tunnelled), stuck({ ...tunnelled, url_path: "^/api" })], "Requests to ^/api lead nowhere", "匹配 ^/api 的请求没有去处"],
+  "one of two rules by path does": [[push({ ...tunnelled, url_path: "^/app" }), stuck({ ...tunnelled, url_path: "^/api" }), push(tunnelled)], "Requests to ^/api lead nowhere", "匹配 ^/api 的请求没有去处"],
+  "two rules by path do": [[push(tunnelled), stuck({ ...tunnelled, url_path: "^/a" }), stuck({ ...tunnelled, url_path: "^/b" })], "Requests to ^/a, ^/b lead nowhere", "匹配 ^/a、^/b 的请求没有去处"],
+  "everything but a path does": [[push({ ...tunnelled, url_path: "^/api" }), stuck(tunnelled)], "All requests except those to ^/api lead nowhere", "除匹配 ^/api 的以外，所有请求都没有去处"],
+  "a rule by path is not known": [[push(tunnelled), stuck({ ...tunnelled, url_path: "^/api", end: "not_known", reason: "port_shared" })], "Where requests to ^/api lead is not known", "匹配 ^/api 的请求去向未知"],
+  "the AAAA record does": [[push(), stuck({ type: "AAAA", content: "2001:db8::10" })], "Its AAAA record leads nowhere", "它的 AAAA 记录没有去处"],
+  "the AAAA record is not known": [[push(), stuck({ type: "AAAA", content: "2001:db8::10", end: "not_known", reason: "front_not_listening" })], "Where its AAAA record leads is not known", "它的 AAAA 记录去向未知"],
+  "one of two A records does": [[push(), stuck({ content: "198.51.100.7" })], "Its record A 198.51.100.7 leads nowhere", "它的记录 A 198.51.100.7 没有去处"],
+  "one target of a front is not known": [[push(), stuck({ end: "not_known", reason: "port_shared" })], "Where some requests lead is not known", "部分请求去向未知"],
+  "one target of a front leads nowhere": [[push(), stuck()], "Some requests lead nowhere", "部分请求没有去处"],
+};
+
+test("a name that also works never says bare that it leads nowhere or is not known", async () => {
+  const { i18n } = await view.load<{ i18n: { global: { t: Parameters<typeof Words.endText>[0]; locale: { value: string } } } }>("/src/i18n/index.ts");
+  const { endText } = await view.load<typeof Words>("/src/components/services/names/namesWords.ts");
+  const { destinations } = await view.load<typeof Model>("/src/components/services/names/namesModel.ts");
+  for (const [what, [ways, en, zh]] of Object.entries(MIXED)) {
+    for (const [locale, sentence] of [["en", en], ["zh-CN", zh]] as const) {
+      names = [200, report(ways)];
+      await open(undefined, locale);
+      assert.deepEqual(find(rows()[0]!, (node) => node.props["data-testid"] === "name-end").map(textOf), [sentence], `${what}: ${locale}`);
+      assert.match(textOf(rows()[0]!), /Bark/, "and where the others go");
+      // The palette says it with the same words.
+      assert.equal(endText(i18n.global.t, destinations({ ways })[0]!), sentence);
+      const chip = find(page!.root, (node) => node.props["data-class"] === ways.find((way) => way.end !== "service")!.end)[0]!;
+      assert.match(textOf(chip), / 1$/, "the filter counts it");
+    }
+  }
+});
+
+test("a name with no other end says it bare, however many ways it has", async () => {
+  names = [200, report([stuck({ ...tunnelled, url_path: "^/api" }), stuck({ ...tunnelled, reason: "tunnel_no_rule" })])];
+  await open();
+  assert.deepEqual(find(rows()[0]!, (node) => node.props["data-testid"] === "name-end").map(textOf), ["Leads nowhere"]);
+});
+
+test("the open row says above each path which requests it is for, spoken as well", async () => {
+  const opened = async (ways: NameRow[]) => {
+    names = [200, report(ways)];
+    await open();
+    await page!.press("name-toggle");
+    const [first] = page!.all("name-ways");
+    const inside = (testid: string) => find(first!, (node) => node.props["data-testid"] === testid);
+    return { records: inside("name-record").map(textOf), labels: inside("service-path").map((node) => String(node.props["aria-label"])) };
+  };
+  const rest = await opened(MIXED["everything but a path does"]![0]);
+  assert.match(rest.records[0]!, /Only requests whose path matches \^\/api$/);
+  assert.match(rest.records[1]!, /All requests except those to \^\/api$/);
+  assert.equal(new Set(rest.labels).size, 2, rest.labels.join());
+  assert.match(rest.labels[1]!, /^Path from push\.example\.org: CNAME record t1\.cfargotunnel\.com; All requests except those to \^\/api$/);
+  const targets = await opened(MIXED["one target of a front is not known"]![0]);
+  for (const record of targets.records) assert.match(record, /Only some of these requests go this way\.$/);
+  const records = await opened(MIXED["the AAAA record does"]![0]);
+  assert.match(records.labels[1]!, /: AAAA record 2001:db8::10$/);
+  const alone = await opened([push()]);
+  assert.deepEqual(alone.labels, ["Path from push.example.org"]);
 });
 
 test("two reasons why a name is not known stand under one not known", async () => {

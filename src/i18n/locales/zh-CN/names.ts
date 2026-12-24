@@ -9,6 +9,9 @@ export default {
     waysOf: "{name} 的路径",
     contentHidden: "，此账号无权查看它的内容。",
     urlPath: "只针对路径匹配此表达式的请求",
+    exceptPaths: "除匹配 {what} 以外的所有请求",
+    sharedRequests: "这些请求中只有一部分走这条路。",
+    wayLabel: "{path}：{which}",
     missing: "列表里没有 {name}。",
     dismiss: "关闭提示",
     columns: { name: "域名", end: "通向", access: "Cloudflare Access" },
@@ -26,6 +29,23 @@ export default {
       not_known: "未知",
       machine: "到一台机器为止",
       outside: "通向你的机器之外",
+    },
+    // 用于还有其他去向的域名：说明指的是哪些请求或哪条记录。
+    partly: {
+      nowhere: {
+        paths: "匹配 {what} 的请求没有去处",
+        except: "除匹配 {what} 的以外，所有请求都没有去处",
+        types: "它的 {what} 记录没有去处 | 它的 {what} 记录没有去处",
+        records: "它的记录 {what} 没有去处 | 它的记录 {what} 没有去处",
+        some: "部分请求没有去处",
+      },
+      not_known: {
+        paths: "匹配 {what} 的请求去向未知",
+        except: "除匹配 {what} 的以外，所有请求去向未知",
+        types: "它的 {what} 记录去向未知 | 它的 {what} 记录去向未知",
+        records: "它的记录 {what} 去向未知 | 它的记录 {what} 去向未知",
+        some: "部分请求去向未知",
+      },
     },
     import: {
       title: "从 Cloudflare 读取的内容",

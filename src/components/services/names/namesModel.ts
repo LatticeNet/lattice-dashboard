@@ -79,10 +79,25 @@ export interface Cause {
   was?: NameRow["was"];
 }
 
+/**
+ * What an end is about when the name has other ends: requests by their path,
+ * all requests but some, records by their type, records by what they say, or
+ * only "some" when nothing the server sends tells the ways apart.
+ */
+export interface Scope {
+  kind: "paths" | "except" | "types" | "records" | "some";
+  what: string[];
+  /** How many records, for the plural. */
+  n: number;
+}
+export const SCOPES = ["paths", "except", "types", "records", "some"] as const satisfies readonly Scope["kind"][];
+
 export interface Destination {
   key: string;
   end: string;
   class: NameClass;
+  /** For "nowhere" and "not known" of a name that also ends otherwise. */
+  scope?: Scope;
   /** Each reason once; none for a service. */
   causes: Cause[];
   service?: { id: string; label: string };
@@ -95,6 +110,23 @@ export interface Destination {
 
 /** "Nowhere" and "not known" are no places: a name has each of them once, with every reason. */
 const PLACELESS: readonly string[] = ["nowhere", "not_known"];
+
+const recordOf = (way: NameRow): string => `${way.type} ${way.content}`;
+const distinct = (ways: readonly NameRow[], of: (way: NameRow) => string): string[] => [...new Set(ways.map(of))];
+const apart = (some: readonly string[], others: readonly string[]): boolean => !some.some((one) => others.includes(one));
+
+function scopeOf(mine: readonly NameRow[], others: readonly NameRow[]): Scope {
+  const n = distinct(mine, recordOf).length;
+  const paths = distinct(mine, (way) => way.url_path ?? "");
+  const otherPaths = distinct(others, (way) => way.url_path ?? "");
+  // Rules by path belong to one record. The one without a path takes what the others leave.
+  if (distinct([...mine, ...others], recordOf).length === 1 && apart(paths, otherPaths)) return paths.includes("") ? { kind: "except", what: otherPaths, n } : { kind: "paths", what: paths, n };
+  const types = distinct(mine, (way) => way.type);
+  if (apart(types, distinct(others, (way) => way.type))) return { kind: "types", what: types, n };
+  const records = distinct(mine, recordOf);
+  if (mine.every((way) => way.content) && apart(records, distinct(others, recordOf))) return { kind: "records", what: records, n };
+  return { kind: "some", what: [], n };
+}
 
 /** Where a name ends, each place once, the first to look at in front. */
 export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
@@ -123,6 +155,10 @@ export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
       doubts,
     });
   }
+  for (const place of found.values()) {
+    const others = entry.ways.filter((way) => way.end !== place.end);
+    if (PLACELESS.includes(place.end) && others.length) place.scope = scopeOf(entry.ways.filter((way) => way.end === place.end), others);
+  }
   return [...found.values()].sort((a, b) => classRank(a.class) - classRank(b.class));
 }
 
@@ -139,6 +175,10 @@ export function accessesOf(entry: Pick<NameEntry, "ways">): NameAccess[] {
 
 export interface DrawnWay extends DrawnPath {
   row: NameRow;
+  /** Other rules of the same record take the requests to these paths. */
+  except: string[];
+  /** The same requests also end otherwise, and nothing tells which of them. */
+  shared: boolean;
 }
 
 /** Every way of a name as the path of a service's page draws one, with Access on its first step. */
@@ -148,7 +188,10 @@ export function drawnWays(entry: Pick<NameEntry, "ways">): DrawnWay[] {
     const drawn = drawPath({ name: row.name, end: row.end, reason: row.reason, doubt: row.doubt, hops: first ? [{ ...first, access: row.access }, ...rest] : [] }, key);
     const end = drawn.steps[drawn.steps.length - 1];
     if (row.was && end?.kind === "end") end.was = row.was;
-    return { ...drawn, row };
+    const same = entry.ways.filter((way) => recordOf(way) === recordOf(row));
+    const except = row.url_path ? [] : distinct(same, (way) => way.url_path ?? "").filter(Boolean);
+    const shared = same.some((way) => (way.url_path ?? "") === (row.url_path ?? "") && way.end !== row.end);
+    return { ...drawn, row, except, shared };
   });
 }
 
