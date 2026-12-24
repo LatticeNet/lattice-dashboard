@@ -319,7 +319,7 @@ const serviceEntries = computed<Entry[]>(() => {
       payload: { type: "go", to: servicePath(service.id) ?? serviceRowTarget(service.node_id, service.id), icon: AppWindow },
     };
   });
-  if (hits.length > 1) {
+  if (hits.length > PALETTE_SERVICES) {
     entries.push({
       key: "service:list",
       group: "service",

@@ -5,7 +5,7 @@
  *
  *   Bark                                        [See and accept the change] [...]
  *   bark-server.service on edge-02
- *   observed 40s ago · Running for 41d · signed 23 Dec
+ *   Running for 41d · signed 23 Dec · reported 40s ago
  *   ! open incidents, one line each
  *   HOW IT IS REACHED      the path, which is the page's lead
  *   WHAT IT REACHES
@@ -27,6 +27,7 @@
 import { computed, nextTick, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useNow } from "@vueuse/core";
 import { Archive, Diff, FileText, List, PenLine, RefreshCw, SearchX, Trash2, TriangleAlert, Undo2 } from "lucide-vue-next";
 
 import { ApiError, api, type FleetService, type ServiceItem } from "@/lib/api";
@@ -137,7 +138,12 @@ const ownName = computed(() => {
   return own.toLowerCase() === name.value.toLowerCase() ? "" : own;
 });
 
-const proof = useProof(read);
+/** The header has one age, the machine's report. The page's own is said only when a read failed or is late. */
+const readProof = useProof(read);
+const proof = computed(() => (readProof.value.state === "observed" || readProof.value.state === "refreshing" ? { ...readProof.value, state: "idle" as const } : readProof.value));
+/** That age runs on between two reads: nothing beside it says how old the answer is. */
+const clock = useNow({ interval: 1000 });
+const { age: ageByNow } = useServicePageWords(computed(() => now.value + Math.max(0, clock.value.getTime() - (read.lastUpdated.value ?? Infinity))));
 /** The worst that is true of the machine's report: every section below rests on it. */
 const reportNote = computed((): string => {
   const { silent, cut, withheld } = summarizeCoverage(item.value ? coverageRows(item.value) : []);
@@ -167,7 +173,7 @@ const segments = computed((): ProofSegment[] => {
   if (signed?.state === "declared" && !offBalance(current)) out.push({ key: "signed", text: t("fleet.services.signing.line.goneSigned", { date: signing.day(signed.signed_at) }) });
   else if (current.balance === "undeclared") out.push({ key: "signed", text: t("fleet.services.signing.balance.undeclared") });
   // Of a service that is gone, that is when its machine sent the list without it, and the line above says so.
-  const age = isGone(current) || view.health === "unknown" ? "" : words.age(current.observed_at);
+  const age = isGone(current) || view.health === "unknown" ? "" : ageByNow(current.observed_at);
   if (age) out.push({ key: "reported", text: t("servicePage.reported", { age }) });
   return out;
 });
@@ -262,7 +268,8 @@ async function confirmUndeclare(): Promise<void> {
   <div ref="root" class="@container/service-page px-4 py-6 [overflow-anchor:none] sm:px-6" data-testid="service-page" :data-service="service?.id">
     <template v-if="item && service">
       <div class="space-y-6">
-        <PageHeader :title="name" class="[&_h1]:[overflow-wrap:anywhere]">
+        <!-- A long title wraps beside the actions, which stay at the top right. Only where it would have less than 12rem do they take the next line. -->
+        <PageHeader :title="name" class="items-start [&>div]:ms-auto [&_h1]:min-w-48 [&_h1]:basis-0 [&_h1]:[overflow-wrap:anywhere]">
           <template #actions>
             <Button v-if="main !== 'view'" :variant="asksDecision(service) ? 'default' : 'outline'" size="sm" type="button" data-testid="service-main-action" @click="review(main)">
               <component :is="ACTION_ICON[main]" aria-hidden="true" />

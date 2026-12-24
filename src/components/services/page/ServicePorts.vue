@@ -61,7 +61,8 @@ function ruleText(rule: ServiceFirewallRule): string {
   const any = rule.protocol === "any";
   const what = ports ? (any ? t("servicePage.ports.rulePorts", { ports }) : `${rule.protocol} ${ports}`) : any ? t("servicePage.ports.ruleAny") : t("servicePage.ports.ruleAll", { protocol: rule.protocol });
   const remote = rule.remote === "any" ? t("servicePage.ports.anywhere") : rule.remote === "withheld" ? t("servicePage.ports.withheld") : rule.remote;
-  return t("servicePage.ports.rule", { action, what, remote });
+  // Chinese sets a space beside an address or a protocol, and none between two of its own words.
+  return t("servicePage.ports.rule", { action, what, remote }).replace(/(\p{Script=Han}) (?=\p{Script=Han})/gu, "$1");
 }
 const ruleOrigin = (rule: ServiceFirewallRule): string => [rule.group ? t("servicePage.ports.group", { name: rule.group.name || rule.group.id }) : "", rule.comment ?? ""].filter(Boolean).join(t("fleet.services.listJoin"));
 

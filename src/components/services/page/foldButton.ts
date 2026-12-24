@@ -1,4 +1,4 @@
-/** The quiet button that unfolds the rest of a list, the same in every section of the page. */
+/** The quiet button that shows more of a section: the rest of a list, or what was signed. Its text stands on the edge of the column. */
 export const FOLD_BUTTON =
   "inline-flex min-h-6 items-center gap-1 rounded-sm text-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 /** A link inside the page's text. */

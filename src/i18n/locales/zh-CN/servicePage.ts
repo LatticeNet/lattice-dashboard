@@ -156,7 +156,7 @@ export default {
       restUnknown: "没有规则匹配时如何处理未知。",
       allow: "允许",
       deny: "拒绝",
-      rule: "{action} {what}，来自{remote}",
+      rule: "{action} {what}，来自 {remote}",
       ruleAll: "全部 {protocol} 端口",
       ruleAny: "全部连接",
       rulePorts: "tcp 和 udp {ports}",

@@ -176,6 +176,14 @@ test("one request fills the page, and the path says for each step where it was l
   assert.match(page!.text(), /Not visible: a firewall of the provider/);
 });
 
+test("the header has one age, when the machine reported", async () => {
+  await open();
+  const line = textOf(page!.all("proof-line")[0]!);
+  assert.match(line, /reported 4\ds ago/);
+  assert.equal(line.match(/ago/g)?.length, 1, line);
+  assert.doesNotMatch(line, /observed/);
+});
+
 test("nothing on a path is drawn as proven", async () => {
   await open();
   const classes = JSON.stringify(page!.all("service-path"), (key, value: unknown) => (key === "parent" ? undefined : value));
@@ -423,7 +431,9 @@ test("a later read that fails keeps what is known, and the next one that lands g
   assert.equal(steps().length, 4);
   assert.equal(page!.all("service-failed").length, 0);
   assert.equal(page!.all("service-gone").length, 0);
+  assert.match(textOf(page!.all("proof-line")[0]!), /last good .*upstream timed out/);
   await read(item());
+  assert.doesNotMatch(textOf(page!.all("proof-line")[0]!), /last good/);
   assert.equal(sent.length, 3);
   assert.equal(steps().length, 4);
 });
@@ -440,6 +450,17 @@ test("a service that vanished stays readable, says so, and is not asked for ever
   await page!.pressLabel("Read again");
   assert.equal(sent.length, 3);
   assert.equal(page!.all("service-gone").length, 0);
+});
+
+test("a rule in Chinese has a space beside an address and none between its own words", async () => {
+  const port = "tcp/0.0.0.0:443";
+  const rules = [
+    { action: "deny" as const, protocol: "any", remote: "203.0.113.0/24" },
+    { action: "allow" as const, protocol: "tcp", ports: ["443"], remote: "any" },
+    { action: "allow" as const, protocol: "tcp", remote: "withheld" },
+  ];
+  await open(item({ service: bark({ ports: [port] }), firewall: { state: "ok", managed: true, default: "drop", listeners: [{ listen: port, applies: "yes", rules }] } }), "zh-CN");
+  assert.deepEqual(page!.all("service-rule").map(textOf), ["拒绝全部连接，来自 203.0.113.0/24", "允许 tcp 443，来自任何地址", "允许全部 tcp 端口，来自此账号无权查看的来源"]);
 });
 
 test("the page is whole in Chinese", async () => {

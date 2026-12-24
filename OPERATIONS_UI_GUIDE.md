@@ -508,7 +508,9 @@ read hides every row.
 
 `/services/<node>/<supervisor>/<name>` answers what a service is, how it is
 reached, what protects it, what it costs and whether it is as it was signed. One
-request fills the page, and it reads itself again every half minute.
+request fills the page, and it reads itself again every half minute. The header
+says when the machine reported; how old the page itself is shows only when a read
+failed or is late.
 
 - **The path leads.** Each way from outside to the service is a line with a
   station for each step, and each step says where it was learned from: seen, from

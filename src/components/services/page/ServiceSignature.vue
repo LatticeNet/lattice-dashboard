@@ -11,6 +11,7 @@ import { signBlock, type LedgerAction } from "../serviceBalanceModel";
 import ServiceDifferences from "../ServiceDifferences.vue";
 import { useSigningWords } from "../useSigningWords";
 import PageSection from "./PageSection.vue";
+import { FOLD_BUTTON } from "./foldButton";
 
 const props = defineProps<{
   service: FleetService;
@@ -54,9 +55,9 @@ const block = computed(() => {
     <p v-if="signed" class="text-muted-foreground">{{ words.signature(signed) }}</p>
     <p v-if="signed?.note" class="max-w-prose whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: signed.note }) }}</p>
     <p v-if="block" class="text-muted-foreground" data-testid="service-signed-block">{{ block }}</p>
-    <div v-if="service.balance" class="flex flex-wrap gap-2 pt-1">
+    <div v-if="service.balance" class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
       <Button v-if="action && action !== 'view'" variant="outline" size="sm" type="button" data-testid="service-signed-act" @click="emit('review', action)">{{ t(`fleet.services.signing.action.${action}`) }}</Button>
-      <Button variant="ghost" size="sm" type="button" data-testid="service-signed-values" @click="emit('review', 'view')">{{ t(signed ? "servicePage.signed.showValues" : "servicePage.signed.showNow") }}</Button>
+      <button type="button" :class="FOLD_BUTTON" data-testid="service-signed-values" @click="emit('review', 'view')">{{ t(signed ? "servicePage.signed.showValues" : "servicePage.signed.showNow") }}</button>
     </div>
   </PageSection>
 </template>
