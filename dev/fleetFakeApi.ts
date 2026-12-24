@@ -62,7 +62,7 @@
  * from `api` and fails loudly.
  */
 import { ApiError, reportUnauthorized } from "@/lib/api/client";
-import type { AuditEvent, BeaconPlanRequest, CheckDefinition, CheckDefinitionSave, CheckDefinitionView, LatencyProbeConfig, LatencyWindow, MachineProfileInput, MachineView, MaintenanceWindowInput, MonitorCreateInput, MonitorHeader, MonitorUpdateInput, MonitorView, MonitorWindow, PathSeriesQuery, PathsResponse, Principal } from "@/lib/api/index";
+import type { AuditEvent, BeaconPlanRequest, CheckDefinition, CheckDefinitionSave, CheckDefinitionView, LatencyProbeConfig, LatencyWindow, MachineProfileInput, MachineView, MaintenanceWindowInput, MonitorCreateInput, MonitorHeader, MonitorUpdateInput, MonitorView, MonitorWindow, PathSeriesQuery, PathsResponse, PlacementNode, PlacementQuery, PlacementReachabilityToken, PlacementReport, Principal } from "@/lib/api/index";
 import { canonicalHeaderName, monitorOrigin } from "@/views/fleet/checkRulesModel";
 import { formatDay } from "@/views/fleet/inventoryEditorModel";
 import { nextReminder } from "@/views/fleet/reminderModel";
@@ -1058,6 +1058,98 @@ export const api = {
   services: {
     list: (query: { node_id?: string; system?: 1 } = {}) =>
       !MAP_SHAPE || SERVICES_OLD ? missingRoute("/api/services") : answer("services", () => serviceReport(query, (id) => nodes.some((node) => node.id === id))),
+  },
+  placement: {
+    list: (query: PlacementQuery = {}) => {
+      if (PARAMS.get("placementServer") === "old") return missingRoute("/api/placement");
+      return answer("placement", (): PlacementReport => {
+        const window = query.window === "7d" ? "7d" : "24h";
+        const basis = window === "7d" ? "sustained_7d" : "sustained_24h";
+        const machineByNode = new Map(MACHINES.map((m) => [m.node_id, m]));
+        const reqReach = (typeof query.reachability === "string" ? query.reachability.split(",") : (query.reachability ?? [])).filter(Boolean) as PlacementReachabilityToken[];
+        const rows: PlacementNode[] = nodes.filter(enrolled).map((n, idx) => {
+          const m = machineByNode.get(n.id);
+          const reasons: string[] = [];
+          if (n.disabled) reasons.push("disabled");
+          if (n.agent_level === "private") reasons.push("private_level");
+          if (n.agent_level === "observe") reasons.push("observe_level");
+          if (!n.online && n.status === "offline") reasons.push("offline");
+          if (n.status === "never_reported") reasons.push("never_reported");
+          if (n.agent_runtime && (n.agent_runtime.no_exec || !n.agent_runtime.allow_exec)) reasons.push("no_exec");
+          else if (!n.agent_runtime) reasons.push("no_exec");
+          const platform = (n.host_facts?.platform || n.host_facts?.os || "").toLowerCase();
+          if (platform && !platform.includes("linux") && !platform.includes("debian") && !platform.includes("ubuntu")) reasons.push("unsupported_os");
+          const memTotal = n.metrics?.memory_total ?? 0;
+          const cpuTotal = n.host_facts?.cpu_cores ?? 0;
+          if (!memTotal || !cpuTotal) reasons.push("metrics_missing");
+          const freeMem = Math.max(0, memTotal - (n.metrics?.memory_used ?? 0));
+          const freeCpu = Math.max(0, Number((cpuTotal * (1 - Math.min(100, (n.metrics?.cpu_percent ?? 0)) / 100)).toFixed(1)));
+          const freeDisk = Math.max(0, (n.metrics?.disk_total ?? 0) - (n.metrics?.disk_used ?? 0));
+          const arch = n.host_facts?.arch ?? "";
+          const region = m?.region || n.geo?.region || n.geo?.country || "";
+          const reach = {
+            mode: n.public_ip ? "direct" : "nat_port_mapped",
+            public_v4: Boolean(n.public_ip),
+            public_v6: Boolean(n.public_ipv6),
+            port_forward: !n.public_ip && idx % 2 === 0,
+            wireguard: idx % 3 !== 2,
+          };
+          if (query.arch && query.arch !== "all" && arch.toLowerCase() !== query.arch.toLowerCase()) reasons.push("arch_mismatch");
+          if (query.region && !region.toLowerCase().includes(query.region.toLowerCase())) reasons.push("region_mismatch");
+          for (const tok of reqReach) {
+            if (tok === "direct" && reach.mode !== "direct") reasons.push("reachability_mismatch");
+            else if (tok !== "direct" && !reach[tok]) reasons.push("reachability_mismatch");
+          }
+          if (query.min_mem_mb && freeMem < query.min_mem_mb * 1024 * 1024) reasons.push("insufficient_memory");
+          if (query.min_cpu_cores && freeCpu < query.min_cpu_cores) reasons.push("insufficient_cpu");
+          if (query.min_disk_gb && freeDisk < query.min_disk_gb * 1024 * 1024 * 1024) reasons.push("insufficient_disk");
+
+          const hasInventory = !DENY.has("machines") && !MACHINES_HIDDEN.has(n.id);
+          const limitBytes = m && idx % 2 === 0 ? (idx + 2) * 1024 * 1024 * 1024 * 1024 : 0;
+          const traffic = !hasInventory
+            ? { state: "refused", scope: "inventory:read" }
+            : limitBytes > 0
+              ? { state: "ok", limit_bytes: limitBytes, left_bytes: Math.max(0, Math.round(limitBytes * 0.72)), reset_day: 1 }
+              : { state: "none", reason: "not_entered" };
+          if (query.min_traffic_gb) {
+            if (traffic.state !== "ok") reasons.push("traffic_unknown");
+            else if ((traffic.left_bytes ?? 0) < query.min_traffic_gb * 1024 * 1024 * 1024) reasons.push("insufficient_traffic");
+          }
+
+          const cost = !hasInventory
+            ? { state: "refused", scope: "inventory:read" }
+            : m?.price_cents && m.price_cents > 0
+              ? { state: "ok", monthly_cents: m.price_cents, currency: m.currency ?? "USD", next_renewal: m.next_renewal }
+              : { state: "none", reason: "not_entered" };
+
+          const dedupReasons = [...new Set(reasons)];
+          return {
+            node_id: n.id,
+            name: n.name || n.id,
+            excluded: dedupReasons.length > 0,
+            reason: dedupReasons[0],
+            reasons: dedupReasons.length ? dedupReasons : undefined,
+            basis: idx === 1 ? "instant" : basis,
+            arch,
+            region,
+            cpu_cores: cpuTotal,
+            free_cpu_cores: freeCpu,
+            mem_total_bytes: memTotal,
+            free_mem_bytes: freeMem,
+            disk_total_bytes: n.metrics?.disk_total ?? 0,
+            free_disk_bytes: freeDisk,
+            reachability: reach,
+            traffic,
+            cost,
+          };
+        });
+        rows.sort((a, b) => {
+          if (a.excluded !== b.excluded) return a.excluded ? 1 : -1;
+          return b.free_mem_bytes - a.free_mem_bytes || b.free_cpu_cores - a.free_cpu_cores || a.name.localeCompare(b.name);
+        });
+        return { as_of: new Date().toISOString(), window, nodes: rows };
+      });
+    },
   },
   plugins: {
     // vpn-core is installed in production; the node sheet links to its Lines.

@@ -4664,3 +4664,99 @@ export interface GraphSummaryResponse {
   cost_period?: string;
   cost_totals?: GraphCostSummaryRow[];
 }
+
+/* ------------------------------------------------------------------ */
+/* Placement (Design 35 S5, GET /api/placement)                       */
+/* ------------------------------------------------------------------ */
+
+export type PlacementWindow = "24h" | "7d";
+
+export type PlacementBasis = "sustained_24h" | "sustained_7d" | "instant" | (string & {});
+
+export type PlacementReachabilityToken = "public_v4" | "public_v6" | "direct" | "port_forward" | "wireguard";
+
+export type PlacementReason =
+  | "disabled"
+  | "private_level"
+  | "observe_level"
+  | "frozen"
+  | "offline"
+  | "never_reported"
+  | "no_exec"
+  | "unsupported_os"
+  | "metrics_withheld"
+  | "metrics_missing"
+  | "arch_mismatch"
+  | "region_mismatch"
+  | "reachability_mismatch"
+  | "insufficient_memory"
+  | "insufficient_cpu"
+  | "insufficient_disk"
+  | "traffic_unknown"
+  | "insufficient_traffic"
+  | (string & {});
+
+export interface PlacementReachability {
+  mode?: "direct" | "nat_port_mapped" | "nat_outbound_only" | "cgnat_cellular" | (string & {});
+  public_v4: boolean;
+  public_v6: boolean;
+  port_forward: boolean;
+  wireguard: boolean;
+}
+
+export interface PlacementTraffic {
+  state: "ok" | "none" | "refused" | "not_known" | (string & {});
+  limit_bytes?: number;
+  left_bytes?: number;
+  used_bytes?: number;
+  reset_day?: number;
+  reason?: string;
+  scope?: string;
+}
+
+export interface PlacementCost {
+  state: "ok" | "none" | "refused" | "not_known" | (string & {});
+  monthly_cents?: number;
+  currency?: string;
+  next_renewal?: string;
+  reason?: string;
+  scope?: string;
+}
+
+export interface PlacementNode {
+  node_id: string;
+  name: string;
+  excluded: boolean;
+  reason?: PlacementReason;
+  reasons?: PlacementReason[];
+  basis: PlacementBasis;
+  arch?: string;
+  region?: string;
+  cpu_cores: number;
+  free_cpu_cores: number;
+  mem_total_bytes: number;
+  free_mem_bytes: number;
+  disk_total_bytes?: number;
+  free_disk_bytes: number;
+  reachability: PlacementReachability;
+  traffic: PlacementTraffic;
+  cost: PlacementCost;
+}
+
+export interface PlacementReport {
+  as_of: string;
+  window: PlacementWindow | (string & {});
+  nodes: PlacementNode[];
+}
+
+export interface PlacementQuery {
+  min_mem_mb?: number;
+  min_cpu_cores?: number;
+  min_disk_gb?: number;
+  min_traffic_gb?: number;
+  arch?: string;
+  region?: string;
+  reachability?: string | readonly PlacementReachabilityToken[];
+  window?: PlacementWindow;
+}
+

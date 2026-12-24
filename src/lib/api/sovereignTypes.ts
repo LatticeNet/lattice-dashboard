@@ -292,6 +292,16 @@ export interface FleetService {
   /** What a signature would store now, and its hash. Left out when it cannot be signed. */
   proposed?: ServiceProposal;
   observed_hash?: string;
+  /** Latest 5-minute cgroup v2 resource sample (anon + swap memory, CPU %, optional non-zero I/O rate) from S5 servers. */
+  usage?: ServiceUsage;
+}
+
+/** Observed 5-minute cgroup v2 resource sample attached to a service row (design 35 S5). */
+export interface ServiceUsage {
+  cpu_percent: number;
+  mem_bytes: number;
+  io_bps?: number;
+  at: string;
 }
 
 /** How far one source of one node can be trusted right now. */

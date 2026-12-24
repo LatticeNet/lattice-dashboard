@@ -1111,6 +1111,13 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
         <p v-if="view(row).runsDetail" :class="cn('max-w-40 truncate text-xs text-muted-foreground', (row.supervisor === 'compose' || row.supervisor === 'container') && 'font-mono')" :title="view(row).runsDetail">
           {{ view(row).runsDetail }}
         </p>
+        <p
+          v-if="view(row).usageLine"
+          class="whitespace-nowrap font-mono text-[11px] tabular text-muted-foreground"
+          data-testid="service-row-usage"
+        >
+          {{ view(row).usageLine }}
+        </p>
       </template>
 
       <template #cell-ports="{ row }">

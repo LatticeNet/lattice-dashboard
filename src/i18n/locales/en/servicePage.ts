@@ -321,6 +321,10 @@ export default {
       free: "It is entered as free.",
       oneTime: "It was paid for once and has no running cost.",
       label: "Cost",
+      usageLabel: "Observed usage",
+      usageMemory: "{mem} memory (anon + swap)",
+      usageCpu: "{cpu}% CPU",
+      usageIo: "{io} I/O",
     },
     actions: {
       inList: "Show it in the list",

@@ -8,7 +8,7 @@ import type { ServiceItem } from "@/lib/api";
 import { formatCount, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { sectionView } from "../servicePageModel";
+import { formatServiceUsage, sectionView } from "../servicePageModel";
 import PageSection from "./PageSection.vue";
 import SectionNote from "./SectionNote.vue";
 import SourceLabel from "./SourceLabel.vue";
@@ -32,6 +32,17 @@ const parts = computed(() => {
   return out;
 });
 const view = computed(() => sectionView(cost.value, parts.value.length > 0));
+const usage = computed(() => formatServiceUsage(props.item.service.usage));
+const usageParts = computed(() => {
+  const u = usage.value;
+  if (!u) return [];
+  const out = [
+    t("servicePage.cost.usageMemory", { mem: u.memText }),
+    t("servicePage.cost.usageCpu", { cpu: u.cpuPercentText }),
+  ];
+  if (u.ioRateText) out.push(t("servicePage.cost.usageIo", { io: u.ioRateText }));
+  return out;
+});
 </script>
 
 <template>
@@ -41,6 +52,11 @@ const view = computed(() => sectionView(cost.value, parts.value.length > 0));
       <span v-if="machine.online !== undefined" :class="cn('text-muted-foreground', !machine.online && 'font-medium text-destructive')">{{ t(machine.online ? "servicePage.cost.online" : "servicePage.cost.offline") }}</span>
       <span v-if="machine.services !== undefined" class="tabular text-muted-foreground">{{ t("servicePage.cost.services", { n: formatCount(machine.services) }, machine.services) }}</span>
     </p>
+    <div v-if="usage" class="flex flex-wrap items-center gap-x-2" data-testid="service-usage">
+      <span class="text-muted-foreground">{{ t("servicePage.cost.usageLabel") }}{{ t("fleet.services.signing.colon") }}</span>
+      <span class="font-mono text-xs tabular text-foreground">{{ usageParts.join(" · ") }}</span>
+      <SourceLabel :source="{ how: 'seen', at: usage.at }" :now="now" />
+    </div>
     <div class="flex flex-wrap items-center gap-x-2" data-testid="service-cost">
       <span v-if="view.state !== 'ok'" class="text-muted-foreground">{{ t("servicePage.cost.label") }}{{ t("fleet.services.signing.colon") }}</span>
       <SectionNote :view="view" :none="t('servicePage.cost.none')" :sentences="{ not_entered: t('servicePage.cost.notEntered'), free: t('servicePage.cost.free'), one_time: t('servicePage.cost.oneTime') }" :now="now" />
