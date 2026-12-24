@@ -288,7 +288,7 @@ async function confirmUndeclare(): Promise<void> {
           </template>
         </PageHeader>
 
-        <ServiceIncidents :incidents="item.incidents" :now="now" />
+        <ServiceIncidents :incidents="item.incidents" :checks="item.checks" :now="now" />
         <ServiceSignature v-if="signedFirst" :service="service" @review="review" />
         <ServiceReached :reached="item.reached_by" :service="service" :now="now" />
         <ServiceReaches :reaches="item.reaches" :now="now" />

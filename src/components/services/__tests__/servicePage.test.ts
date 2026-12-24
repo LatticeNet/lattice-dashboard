@@ -284,6 +284,30 @@ test("twelve names fold to three with a button that shows them all", async () =>
   assert.equal(page!.all("service-path").length, 3);
 });
 
+test("an incident is one line in the console's words that leads to it on Monitoring", async () => {
+  const base = { node_id: "n1", node_name: "edge-02", severity: "warning", state: "open", key: "k", opened_at: "2026-12-24T09:16:00Z" };
+  await open(
+    item({
+      checks: { state: "ok", items: [{ id: "monitor_x1", name: "Push", type: "http", target: "https://push.example.org/ping", matched: "name" }] },
+      incidents: {
+        state: "ok",
+        items: [
+          { ...base, id: "inc_1", kind: "service.failed", subject_kind: "service", subject_id: BARK, subject: "bark-server.service on edge-02", advice: "unit_failed" },
+          { ...base, id: "inc_2", kind: "monitor.down", monitor_id: "monitor_x1", subject: "Push on edge-02", title: "Monitor failing", state: "acknowledged" },
+          { ...base, id: "inc_3", kind: "a.later.kind", title: "Something new" },
+          { ...base, id: "inc_4", kind: "service.failed", title: "Over", state: "resolved" },
+        ],
+      },
+    }),
+  );
+  const text = textOf(page!.all("service-incidents")[0]!);
+  assert.match(text, /bark-server\.service failed on edge-02 ?14m/);
+  assert.match(text, /Push is failing ?acknowledged · 14m/);
+  assert.match(text, /Something new/);
+  assert.doesNotMatch(text, /Over/);
+  assert.match(page!.text(), /Push ?no result/);
+});
+
 /* ------------------------------ signing ------------------------------ */
 
 const signed = { name: "bark", state: "declared" as const, version: 1, signed_by: "me", signed_at: "2026-12-23T08:00:00Z", snapshot: { ...proposed, exe: "bark" } };
@@ -356,6 +380,66 @@ test("a failed read offers to try again", async () => {
   answer = item();
   await page!.pressLabel("Retry");
   assert.equal(steps().length, 4);
+});
+
+/* ------------------------------ its own reads ------------------------------ */
+
+/** Opens the page and returns its half-minute read, to be run by hand. */
+async function openPolled(): Promise<(body: typeof answer) => Promise<void>> {
+  const real = globalThis.setInterval;
+  const ticks: [() => void, number][] = [];
+  globalThis.setInterval = ((run: () => void, ms: number) => (ticks.push([run, ms]), 0)) as unknown as typeof setInterval;
+  try {
+    await open();
+  } finally {
+    globalThis.setInterval = real;
+  }
+  const polls = ticks.filter(([, ms]) => ms === 30_000);
+  assert.equal(polls.length, 1, "one read every half minute");
+  return async (body) => {
+    answer = body;
+    clearGetCache();
+    polls[0]![0]();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+}
+
+test("a read behind an open dialog changes the page and neither the dialog nor the order of the sections", async () => {
+  const read = await openPolled();
+  await page!.press("service-signed-act");
+  await read(item({ service: { ...drifted, observed_hash: "h2" } }));
+  assert.equal(sent.length, 2);
+  assert.match(textOf(page!.all("service-main-action")[0]!), /See and accept the change/, "the header says it at once");
+  const [difference, path] = order();
+  assert.ok(difference! > path!, "the difference stays where the signature stood, below the path");
+  assert.equal(page!.all("service-review")[0]!.props["data-action"], "sign", "the dialog is on what was opened");
+  await page!.press("service-review-confirm");
+  assert.deepEqual(bodies.map((body) => body.items), [[{ id: BARK, observed_hash: "h1" }]], "what was read is what is signed");
+});
+
+test("a later read that fails keeps what is known, and the next one that lands goes on", async () => {
+  const read = await openPolled();
+  await read([502, JSON.stringify({ error: { code: "bad_gateway", message: "upstream timed out" } })]);
+  assert.equal(steps().length, 4);
+  assert.equal(page!.all("service-failed").length, 0);
+  assert.equal(page!.all("service-gone").length, 0);
+  await read(item());
+  assert.equal(sent.length, 3);
+  assert.equal(steps().length, 4);
+});
+
+test("a service that vanished stays readable, says so, and is not asked for every half minute", async () => {
+  const read = await openPolled();
+  const missing: typeof answer = [404, JSON.stringify({ error: { code: "not_found", message: "service not found" } })];
+  await read(missing);
+  assert.equal(page!.all("service-gone").length, 1);
+  assert.equal(steps().length, 4);
+  await read(missing);
+  assert.equal(sent.length, 2, "the second 404 was not asked for");
+  answer = item();
+  await page!.pressLabel("Read again");
+  assert.equal(sent.length, 3);
+  assert.equal(page!.all("service-gone").length, 0);
 });
 
 test("the page is whole in Chinese", async () => {

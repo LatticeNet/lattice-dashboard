@@ -209,7 +209,7 @@ export default {
       upBare: "有响应",
       down: "{age}前失败",
       downBare: "失败",
-      noResult: "还没有结果",
+      noResult: "没有结果",
       byName: "针对通向这里的域名",
       byPort: "针对它的地址和端口",
       matched: "服务器给出的匹配依据：",

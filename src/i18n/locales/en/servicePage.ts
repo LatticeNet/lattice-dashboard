@@ -212,7 +212,7 @@ export default {
       upBare: "answered",
       down: "failed {age} ago",
       downBare: "failed",
-      noResult: "no result yet",
+      noResult: "no result",
       byName: "aimed at a name that leads here",
       byPort: "aimed at its address and port",
       matched: "Matched, given by the server:",

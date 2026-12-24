@@ -15,18 +15,23 @@ import { compareIncidents, isActive } from "@/views/fleet/incidentsModel";
 import { sectionView } from "../servicePageModel";
 import SectionNote from "./SectionNote.vue";
 
-const props = defineProps<{ incidents: ServiceItem["incidents"]; now: number }>();
+const props = defineProps<{ incidents: ServiceItem["incidents"]; checks: ServiceItem["checks"]; now: number }>();
 
 const { t, locale } = useI18n();
 
 const items = computed(() => (props.incidents?.items ?? []).filter(isActive).sort((a, b) => compareIncidents(a, b, props.now)));
 const view = computed(() => sectionView(props.incidents, items.value.length > 0));
 
-/** As Monitoring words it, for the subjects a service's page can have; the server's own title for any other. */
+/** As Monitoring words it, for what a service's page can have: a service, a certificate, a protection or a check. The server's own title for any other. */
 function claim(incident: Incident): string {
   const attention = readAttention(incident);
   const named = attention && attentionClaim(incident, attention);
-  if (!named) return incident.title || incident.subject || incident.kind;
+  if (!named) {
+    const subject = props.checks?.items?.find((check) => check.id === incident.monitor_id)?.name || incident.subject || "";
+    if (subject && incident.kind === "monitor.down") return t("fleet.keepalive.claim.monitor_downAlone", { subject });
+    if (subject && incident.kind === "path.degraded") return t("fleet.keepalive.claim.path_degraded", { subject });
+    return incident.title || subject || incident.kind;
+  }
   return t(`fleet.keepalive.${named.key}`, { ...named.params, name: attention.name, node: incident.node_name || incident.node_id || "" }, Number(named.params?.n ?? 1));
 }
 function since(incident: Incident): string {
