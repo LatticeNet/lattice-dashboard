@@ -43,7 +43,7 @@ const view = computed(() => sectionView(cost.value, parts.value.length > 0));
     </p>
     <div class="flex flex-wrap items-center gap-x-2" data-testid="service-cost">
       <span v-if="view.state !== 'ok'" class="text-muted-foreground">{{ t("servicePage.cost.label") }}{{ t("fleet.services.signing.colon") }}</span>
-      <SectionNote :view="view" :none="t('servicePage.cost.none')" :sentences="{ free: t('servicePage.cost.free'), one_time: t('servicePage.cost.oneTime') }" :now="now" />
+      <SectionNote :view="view" :none="t('servicePage.cost.none')" :sentences="{ not_entered: t('servicePage.cost.notEntered'), free: t('servicePage.cost.free'), one_time: t('servicePage.cost.oneTime') }" :now="now" />
       <template v-if="view.state === 'ok'">
         <span class="tabular">{{ parts.join(t("fleet.services.listJoin")) }}</span>
         <SourceLabel :source="{ how: cost?.how ?? 'stated' }" :now="now" />

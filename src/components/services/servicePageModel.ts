@@ -19,6 +19,7 @@ import type {
   ServiceFirewall,
   ServiceFirewallListener,
   ServiceFirewallRule,
+  ServiceForward,
   ServiceHop,
   ServiceItem,
   ServicePath,
@@ -98,6 +99,8 @@ export const PAGE_REASONS = [
   "container",
 ] as const;
 
+/** The kinds of step the page draws in their own way. Another one keeps its label, with the kind said beside it. */
+export const HOP_KINDS = ["name", "machine", "service", "tunnel", "hidden", "forward", "end"] as const;
 export const PATH_ENDS = ["machine", "outside", "nowhere", "not_known"] as const;
 export const ACCESS_STATES = ["ok", "none", "bypass", "no_effect", "not_known"] as const;
 
@@ -204,15 +207,23 @@ function drawPath(path: ServicePath, index: number, service: FleetService): Draw
   return { key: `path:${index}:${title}`, title, steps, doubt: path.doubt ?? [] };
 }
 
+/** An outside port the way the list prints one: tcp goes without saying. */
+function outsidePort(forward: ServiceForward): string {
+  const { host = "", external_port: port, protocol } = forward;
+  const suffix = protocol === "tcp" ? "" : `/${protocol === "both" ? "tcp+udp" : protocol}`;
+  return `${host.includes(":") ? `[${host}]` : host}:${port}${suffix}`;
+}
+
 /**
  * Every way to the service that Lattice knows of, drawn the same: the names,
  * then the ports a provider forwards, then the machines with VPN lines to it.
+ * A name that does not get here comes after the ones that do.
  */
 export function drawnPaths(reached: ServiceReachedBy | undefined, service: FleetService): DrawnPath[] {
   if (reached?.state !== "ok") return [];
   const own = (source: Source, port?: number): PathStep => ({ key: "self", kind: "service", id: service.id, label: service.title || service.name, at: port ? `:${port}` : undefined, self: true, source });
   const forwards = (reached.forwards ?? []).map((forward, index): DrawnPath => {
-    const outside = `${forward.host ? (forward.host.includes(":") ? `[${forward.host}]` : forward.host) : ""}:${forward.external_port}/${forward.protocol}`;
+    const outside = outsidePort(forward);
     return { key: `forward:${index}`, title: outside, doubt: [], steps: [{ key: "0", kind: "forward", label: outside, self: false }, own({ how: forward.how, at: forward.at }, forward.port)] };
   });
   const machines = (reached.machines ?? []).map((machine, index): DrawnPath => {
@@ -224,7 +235,8 @@ export function drawnPaths(reached: ServiceReachedBy | undefined, service: Fleet
       steps: [{ key: "0", kind: "machine", id: machine.id, label: machine.label || machine.id, self: false, lines: machine.lines }, own({ how: machine.how, at: machine.at })],
     };
   });
-  return [...(reached.paths ?? []).map((path, index) => drawPath(path, index, service)), ...forwards, ...machines];
+  const paths = (reached.paths ?? []).map((path, index) => ({ here: path.end === "service", drawn: drawPath(path, index, service) }));
+  return [...paths.filter((path) => path.here), ...paths.filter((path) => !path.here)].map((path) => path.drawn).concat(forwards, machines);
 }
 
 /** More paths than this fold to a count. */
@@ -318,7 +330,8 @@ export function portVerdict(row: PortRow, firewall: Pick<ServiceFirewall, "defau
     if (answer.rules.length) return { verdict: "rules" };
     return { verdict: firewall.default === "drop" ? "noRuleDrop" : firewall.default === "accept" ? "noRuleAccept" : "noRuleUnknown" };
   }
-  return { verdict: answer.applies === "no" ? "notApplied" : "notKnown", reason: answer.reason };
+  if (answer.applies === "no") return { verdict: "notApplied", reason: answer.reason };
+  return { verdict: "notKnown", reason: answer.reason ?? (answer.applies === "not_known" ? undefined : answer.applies) };
 }
 
 /* ------------------------------------------------------------------ */

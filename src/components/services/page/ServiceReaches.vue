@@ -9,9 +9,10 @@ import type { ServiceItem, ServiceReach } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { notVisible, sectionView } from "../servicePageModel";
+import { HOP_KINDS, isKnown, notVisible, sectionView } from "../servicePageModel";
 import NotVisible from "./NotVisible.vue";
 import SectionNote from "./SectionNote.vue";
+import ServerCode from "./ServerCode.vue";
 import SourceLabel from "./SourceLabel.vue";
 import { FOLD_BUTTON, TEXT_LINK } from "./foldButton";
 import { useServicePageWords } from "./useServicePageWords";
@@ -44,6 +45,7 @@ const nameOf = (item: ServiceReach): string => (item.kind === "hidden" ? t("serv
           <span v-else class="min-w-0 [overflow-wrap:anywhere]">{{ nameOf(item) }}</span>
           <span v-if="item.port" class="font-mono tabular">:{{ item.port }}</span>
           <span v-if="item.lines" class="text-xs text-muted-foreground">{{ t("servicePage.reached.lines", { n: formatCount(item.lines) }, item.lines) }}</span>
+          <span v-if="!isKnown(HOP_KINDS, item.kind)" class="text-xs text-muted-foreground"><ServerCode kind="kind" :code="item.kind" /></span>
           <SourceLabel v-if="item.how" :source="{ how: item.how, at: item.at, within_s: item.within_s }" :now="now" />
         </li>
       </ul>

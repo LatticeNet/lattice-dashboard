@@ -47,6 +47,9 @@ const udpHigh = computed(() => summarizePorts(service.value.udp_high ?? [], Infi
 const hasRules = computed(() => managed.value && rows.value.some((row) => row.firewall?.rules.length));
 const rest = computed(() => t(`servicePage.ports.${firewall.value?.default === "drop" ? "restDrop" : firewall.value?.default === "accept" ? "restAccept" : "restUnknown"}`));
 
+/** A default the console has no sentence for. */
+const otherDefault = computed(() => (managed.value && firewall.value?.default !== "drop" && firewall.value?.default !== "accept" ? firewall.value?.default : undefined));
+
 function confirmation(at: string | undefined): string {
   const age = words.age(at);
   return age ? t("servicePage.ports.confirmed", { age }) : t("servicePage.ports.notConfirmed");
@@ -105,10 +108,8 @@ const gateView = computed(() => sectionView(gate.value, !!gate.value?.ports?.len
         <template v-if="firewallView.state === 'ok'">
           <p v-if="!managed" class="text-muted-foreground">{{ t("servicePage.ports.notManaged") }}</p>
           <p v-if="hasRules">{{ t("servicePage.ports.ruleOrder") }} {{ rest }}</p>
-          <p v-if="managed" class="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
-            <SourceLabel :source="{ how: 'stated' }" :now="now" />
-            <span>{{ confirmation(firewall?.confirmed_at) }}</span>
-          </p>
+          <p v-if="otherDefault" class="text-xs leading-5 text-muted-foreground"><ServerCode kind="rest" :code="otherDefault" /></p>
+          <p v-if="managed" class="text-xs leading-5 text-muted-foreground"><SourceLabel :source="{ how: 'stated' }" :now="now" />{{ t("fleet.services.listJoin") }}{{ confirmation(firewall?.confirmed_at) }}</p>
         </template>
         <NotVisible v-if="firewallView.state !== 'refused'" :codes="notVisible('firewall', firewall)" />
       </dd>
@@ -117,11 +118,8 @@ const gateView = computed(() => sectionView(gate.value, !!gate.value?.ports?.len
         <dd class="min-w-0 space-y-0.5" data-testid="service-gate">
           <SectionNote :view="gateView" :none="t('servicePage.ports.gateNone')" :now="now" />
           <template v-if="gateView.state === 'ok'">
-            <p>{{ t("servicePage.ports.gated", { ports: gate!.ports!.join(", ") }, gate!.ports!.length) }}</p>
-            <p class="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
-              <SourceLabel :source="{ how: gate!.how ?? 'stated' }" :now="now" />
-              <span>{{ confirmation(gate!.confirmed_at) }}</span>
-            </p>
+            <p>{{ t(gate!.confirmed_at ? "servicePage.ports.gated" : "servicePage.ports.gatedNot", { ports: gate!.ports!.join(", ") }, gate!.ports!.length) }}</p>
+            <p class="text-xs leading-5 text-muted-foreground"><SourceLabel :source="{ how: gate!.how ?? 'stated' }" :now="now" /><template v-if="gate!.confirmed_at">{{ t("fleet.services.listJoin") }}{{ confirmation(gate!.confirmed_at) }}</template></p>
           </template>
         </dd>
       </template>

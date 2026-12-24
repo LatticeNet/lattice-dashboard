@@ -23,7 +23,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { ACCESS_STATES, PATH_ENDS, isKnown, placeSteps, type PathStep } from "../servicePageModel";
+import { ACCESS_STATES, HOP_KINDS, PATH_ENDS, isKnown, placeSteps, type PathStep } from "../servicePageModel";
 import ServerCode from "./ServerCode.vue";
 import SourceLabel from "./SourceLabel.vue";
 import { useServicePageWords } from "./useServicePageWords";
@@ -91,13 +91,14 @@ const isMono = (step: PathStep): boolean => step.kind === "name" || step.kind ==
       <span v-if="index < steps.length - 1" class="wire" :data-gap="steps[index + 1]!.gap !== undefined || undefined" aria-hidden="true" />
       <div class="content">
         <div class="name">
+          <!-- Its own name is the title of the page, so two lines of it are enough under every path. -->
           <component
             :is="target(step) ? RouterLink : 'span'"
             v-bind="target(step) ? { to: target(step) } : {}"
             :class="cn(
               '[overflow-wrap:anywhere]',
               isMono(step) && 'font-mono',
-              step.self ? 'font-semibold' : step.kind === 'hidden' || step.kind === 'end' ? '' : 'font-medium',
+              step.self ? 'line-clamp-2 font-semibold' : step.kind === 'hidden' || step.kind === 'end' ? '' : 'font-medium',
               step.end === 'nowhere' && 'font-medium text-warning-text',
               target(step) && 'inline-flex items-center rounded-sm underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
             )"
@@ -106,9 +107,12 @@ const isMono = (step: PathStep): boolean => step.kind === "name" || step.kind ==
           <span v-if="step.self" class="sr-only">({{ t("servicePage.reached.thisService") }})</span>
         </div>
         <SourceLabel v-if="step.source" class="source" :source="step.source" :now="now" />
-        <div v-if="detailOf(step) || step.access || step.gap !== undefined || (step.end && !isKnown(PATH_ENDS, step.end))" class="detail">
+        <div v-if="detailOf(step) || step.access || step.gap !== undefined || !isKnown(HOP_KINDS, step.kind)" class="detail">
+          <p v-if="!isKnown(HOP_KINDS, step.kind)"><ServerCode kind="kind" :code="step.kind" /></p>
           <p v-if="detailOf(step)">{{ detailOf(step) }}</p>
-          <p v-if="accessOf(step)">{{ accessOf(step) }}</p>
+          <p v-if="accessOf(step)">
+            {{ accessOf(step) }}<template v-if="step.access!.reason && !words.reason(step.access!.reason)">. <ServerCode kind="reason" :code="step.access!.reason" /></template>
+          </p>
           <p v-else-if="step.access"><ServerCode kind="access" :code="step.access.state" /></p>
           <p v-if="step.end && !isKnown(PATH_ENDS, step.end)"><ServerCode kind="end" :code="step.end" /></p>
           <p v-if="step.gap !== undefined" class="text-foreground" data-testid="service-gap">

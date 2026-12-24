@@ -122,7 +122,7 @@ test("forwarded ports and VPN lines are ways like the names, after them", () => 
     }),
     service(),
   );
-  assert.deepEqual(paths.map((path) => path.title), ["push.example.org", "[2001:db8::7]:20001/tcp", "relay-02"]);
+  assert.deepEqual(paths.map((path) => path.title), ["push.example.org", "[2001:db8::7]:20001", "relay-02"]);
   assert.deepEqual(paths[1]!.steps.map((step) => [step.at, step.source?.how, step.self]), [[undefined, undefined, false], [":7001", "stated", true]]);
   assert.equal(paths[2]!.steps[0]!.lines, 3);
   assert.deepEqual(drawnPaths({ state: "refused", paths: [named()] }, service()), []);

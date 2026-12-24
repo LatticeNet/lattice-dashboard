@@ -27,7 +27,7 @@
 import { computed, nextTick, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { Archive, Diff, FileText, List, PenLine, RefreshCw, SearchX, Trash2, Undo2 } from "lucide-vue-next";
+import { Archive, Diff, FileText, List, PenLine, RefreshCw, SearchX, Trash2, TriangleAlert, Undo2 } from "lucide-vue-next";
 
 import { ApiError, api, type FleetService, type ServiceItem } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
@@ -56,11 +56,10 @@ import ServiceReaches from "@/components/services/page/ServiceReaches.vue";
 import ServiceSignature from "@/components/services/page/ServiceSignature.vue";
 import { TEXT_LINK } from "@/components/services/page/foldButton";
 import { useServicePageWords } from "@/components/services/page/useServicePageWords";
-import ServiceCoverageLine from "@/components/services/ServiceCoverageLine.vue";
 import ServiceReviewDialog from "@/components/services/ServiceReviewDialog.vue";
 import { mainAction, rowActions, type LedgerAction } from "@/components/services/serviceBalanceModel";
 import { asksDecision, coverageRows, showsCertificates } from "@/components/services/servicePageModel";
-import { offBalance, summarizeCoverage } from "@/components/services/serviceRosterModel";
+import { isGone, offBalance, summarizeCoverage } from "@/components/services/serviceRosterModel";
 import { SERVICES_PATH, isRouteMissing, noteNoServicePages, serviceIdOf, servicePagesHere } from "@/components/services/serviceRoutes";
 import { useServiceRowView } from "@/components/services/useServiceRowView";
 import { useSigningWords } from "@/components/services/useSigningWords";
@@ -139,7 +138,17 @@ const ownName = computed(() => {
 });
 
 const proof = useProof(read);
-const coverage = computed(() => (item.value ? summarizeCoverage(coverageRows(item.value)) : undefined));
+/** The worst that is true of the machine's report: every section below rests on it. */
+const reportNote = computed((): string => {
+  const { silent, cut, withheld } = summarizeCoverage(item.value ? coverageRows(item.value) : []);
+  const gap = [...silent, ...cut, ...withheld][0]?.gaps[0];
+  if (!gap) return "";
+  if (gap.kind === "withheld") return t("orders.withheld.services");
+  if (gap.kind !== "stale") return t(`servicePage.report.${gap.kind}`);
+  const age = words.age(gap.observedAt);
+  if (!age) return t("servicePage.report.staleBare");
+  return t(gap.source === "containers" ? "servicePage.report.staleContainers" : "servicePage.report.stale", { age });
+});
 const segments = computed((): ProofSegment[] => {
   const current = service.value;
   const view = row.value;
@@ -149,11 +158,16 @@ const segments = computed((): ProofSegment[] => {
     const tone = view.broken ? (view.health === "failed" ? "destructive" : "warning") : view.state.short ? "warning" : "default";
     out.push({ key: "state", text: [view.state.primary, view.state.secondary].filter(Boolean).join(t("fleet.services.listJoin")), tone });
   }
-  if (view.signing) out.push({ key: "signing", text: [view.signing.text, view.signing.more ? t("fleet.services.signing.more", { n: view.signing.more }) : ""].filter(Boolean).join(" "), tone: "warning" });
+  if (view.signing) {
+    const { text, more, detail } = view.signing;
+    out.push({ key: "signing", text: more ? `${text} ${t("fleet.services.signing.more", { n: more })}` : text, tone: "warning" });
+    if (detail) out.push({ key: "detail", text: detail });
+  }
   const signed = current.declaration;
   if (signed?.state === "declared" && !offBalance(current)) out.push({ key: "signed", text: t("fleet.services.signing.line.goneSigned", { date: signing.day(signed.signed_at) }) });
   else if (current.balance === "undeclared") out.push({ key: "signed", text: t("fleet.services.signing.balance.undeclared") });
-  const age = words.age(current.observed_at);
+  // Of a service that is gone, that is when its machine sent the list without it, and the line above says so.
+  const age = isGone(current) || view.health === "unknown" ? "" : words.age(current.observed_at);
   if (age) out.push({ key: "reported", text: t("servicePage.reported", { age }) });
   return out;
 });
@@ -263,8 +277,10 @@ async function confirmUndeclare(): Promise<void> {
               <span class="min-w-0">{{ t("servicePage.on") }} <RouterLink :to="words.machineTarget(service.node_id)" :class="TEXT_LINK">{{ service.node_name || service.node_id }}</RouterLink></span>
             </p>
             <ProofLine v-bind="proof" :segments="segments" @retry="readAgain" />
-            <!-- A list that is old or cut is said here, because every section below rests on it. -->
-            <ServiceCoverageLine v-if="coverage && (!coverage.complete || coverage.withheld.length)" :coverage="coverage" scope="node" :confined="false" :now="now" />
+            <p v-if="reportNote" class="flex items-start gap-1.5 text-sm text-warning-text" data-testid="service-report-note">
+              <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span class="min-w-0">{{ reportNote }}</span>
+            </p>
             <p v-if="gone" class="flex flex-wrap items-center gap-x-3 text-sm text-warning-text" role="status" data-testid="service-gone">
               {{ t("servicePage.missing.now") }}
               <Button variant="outline" size="sm" type="button" @click="readAgain">{{ t("servicePage.actions.readAgain") }}</Button>
@@ -273,12 +289,13 @@ async function confirmUndeclare(): Promise<void> {
         </PageHeader>
 
         <ServiceIncidents :incidents="item.incidents" :now="now" />
-        <ServiceSignature v-if="signedFirst" :service="service" :may-sign="maySign" @review="(which) => review(which === 'main' ? main : 'view')" />
+        <ServiceSignature v-if="signedFirst" :service="service" @review="review" />
         <ServiceReached :reached="item.reached_by" :service="service" :now="now" />
         <ServiceReaches :reaches="item.reaches" :now="now" />
         <ServicePorts :item="item" :now="now" />
         <ServiceCertificates v-if="showsCertificates(item)" :item="item" :now="now" />
-        <ServiceSignature v-if="!signedFirst" :service="service" :may-sign="maySign" @review="(which) => review(which === 'main' ? main : 'view')" />
+        <!-- Down here the button of the header is off screen, so the section has its own. -->
+        <ServiceSignature v-if="!signedFirst" :service="service" :action="main" @review="review" />
         <ServiceChecks :checks="item.checks" :now="now" />
         <ServiceMachineCost :item="item" :now="now" />
       </div>

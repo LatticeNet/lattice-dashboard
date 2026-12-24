@@ -7,13 +7,17 @@ import type { FleetService } from "@/lib/api";
 
 import { Button } from "@/components/ui/button";
 
-import { mainAction, signBlock } from "../serviceBalanceModel";
+import { signBlock, type LedgerAction } from "../serviceBalanceModel";
 import ServiceDifferences from "../ServiceDifferences.vue";
 import { useSigningWords } from "../useSigningWords";
 import PageSection from "./PageSection.vue";
 
-const props = defineProps<{ service: FleetService; maySign: boolean }>();
-const emit = defineEmits<{ review: [action: "main" | "view"] }>();
+const props = defineProps<{
+  service: FleetService;
+  /** The decision to offer here. Left out when the page's own button for it is right above. */
+  action?: LedgerAction;
+}>();
+const emit = defineEmits<{ review: [action: LedgerAction] }>();
 
 const { t } = useI18n();
 const words = useSigningWords();
@@ -34,7 +38,6 @@ const block = computed(() => {
   const why = props.service.balance === "unknown" ? undefined : signBlock(props.service);
   return props.service.balance && why && why !== "signed" && why !== "gone" ? words.blocked(why) : "";
 });
-const action = computed(() => (props.service.balance ? mainAction(props.service, props.maySign) : "view"));
 </script>
 
 <template>
@@ -52,7 +55,7 @@ const action = computed(() => (props.service.balance ? mainAction(props.service,
     <p v-if="signed?.note" class="max-w-prose whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: signed.note }) }}</p>
     <p v-if="block" class="text-muted-foreground" data-testid="service-signed-block">{{ block }}</p>
     <div v-if="service.balance" class="flex flex-wrap gap-2 pt-1">
-      <Button v-if="action !== 'view'" variant="outline" size="sm" type="button" data-testid="service-signed-act" @click="emit('review', 'main')">{{ t(`fleet.services.signing.action.${action}`) }}</Button>
+      <Button v-if="action && action !== 'view'" variant="outline" size="sm" type="button" data-testid="service-signed-act" @click="emit('review', action)">{{ t(`fleet.services.signing.action.${action}`) }}</Button>
       <Button variant="ghost" size="sm" type="button" data-testid="service-signed-values" @click="emit('review', 'view')">{{ t(signed ? "servicePage.signed.showValues" : "servicePage.signed.showNow") }}</Button>
     </div>
   </PageSection>
