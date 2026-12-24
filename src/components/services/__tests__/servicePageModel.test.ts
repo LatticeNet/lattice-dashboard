@@ -152,7 +152,7 @@ test("an age is said unasked only when it is old for its source", () => {
   assert.equal(isOld({ how: "configured", at: ago(11) }, NOW), true);
   assert.equal(isOld({ how: "cloudflare", at: ago(20) }, NOW), false);
   assert.equal(isOld({ how: "cloudflare", at: ago(46) }, NOW), true);
-  assert.equal(isOld({ how: "seen", at: ago(300), within_s: 21600 }, NOW), false);
+  assert.equal(isOld({ how: "seen", at: ago(300), within_s: 21600 }, NOW), true, "the report is old, however long before it the handshake may be");
   assert.equal(isOld({ how: "stated" }, NOW), false);
 });
 

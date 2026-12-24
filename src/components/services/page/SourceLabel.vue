@@ -2,7 +2,8 @@
 /**
  * Where a relation was learned from. Its age is said when it is old, and always
  * while the label has the focus or was pressed. A relation that is only known
- * to be true "in the last 6h" says that and never an exact age.
+ * to be from the hours before a report says those hours and never an exact age:
+ * "in the last 6h", or "in the 6h before a report from 7h ago" once that is old.
  */
 import { computed, ref, toRef } from "vue";
 import { useI18n } from "vue-i18n";
@@ -23,13 +24,17 @@ const focused = ref(false);
 const word = computed(() => words.sourceWord(props.source));
 const age = computed(() => words.age(props.source.at));
 const old = computed(() => isOld(props.source, props.now));
-const within = computed(() => (props.source.within_s && !old.value ? formatAge(props.source.within_s * 1000, locale.value) : ""));
+const within = computed(() => {
+  if (!props.source.within_s || !age.value) return "";
+  const span = { source: word.value, within: formatAge(props.source.within_s * 1000, locale.value) };
+  return old.value ? t("servicePage.source.withinOld", { ...span, age: age.value }) : t("servicePage.source.within", span);
+});
 const aged = computed(() => t("servicePage.source.aged", { source: word.value, age: age.value }));
 </script>
 
 <template>
   <span v-if="!word" class="text-xs text-muted-foreground"><ServerCode kind="source" :code="source.how" /></span>
-  <span v-else-if="within" class="text-xs leading-5 text-muted-foreground" data-testid="service-source">{{ t("servicePage.source.within", { source: word, age: within }) }}</span>
+  <span v-else-if="within" class="text-xs leading-5 text-muted-foreground" data-testid="service-source">{{ within }}</span>
   <span v-else-if="!age" class="text-xs leading-5 text-muted-foreground" data-testid="service-source">{{ word }}</span>
   <button
     v-else

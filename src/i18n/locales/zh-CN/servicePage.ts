@@ -17,7 +17,8 @@ export default {
       cloudflare: "来自 Cloudflare",
       stated: "由你填写",
       aged: "{source}，{age}前",
-      within: "{source}，{age}内",
+      within: "{source}，{within}内",
+      withinOld: "{source}，在 {age}前那次上报之前的 {within}内",
       when: "这一步的来源和时间：{source}",
     },
     given: {

@@ -129,10 +129,10 @@ export interface Source {
   within_s?: number;
 }
 
-/** Whether the age of a relation is said without being asked for. */
+/** Whether the age of a relation is said without being asked for. `at` is the time of the report, also for a handshake that it only knows to be from the hours before. */
 export function isOld(source: Source, now: number): boolean {
   const at = Date.parse(source.at ?? "");
-  return !Number.isNaN(at) && now - at > Math.max(OLD_AFTER[source.how] ?? OLD_REPORT, (source.within_s ?? 0) * 1000);
+  return !Number.isNaN(at) && now - at > (OLD_AFTER[source.how] ?? OLD_REPORT);
 }
 
 /* ------------------------------------------------------------------ */

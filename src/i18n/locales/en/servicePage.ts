@@ -19,7 +19,8 @@ export default {
       cloudflare: "From Cloudflare",
       stated: "Stated by you",
       aged: "{source}, {age} ago",
-      within: "{source}, in the last {age}",
+      within: "{source}, in the last {within}",
+      withinOld: "{source}, in the {within} before a report from {age} ago",
       when: "When this was learned: {source}",
     },
     // A code without a sentence here is printed as it is, after one of these.

@@ -243,6 +243,16 @@ test("a handshake is said to be from the last six hours and never from a minute"
   assert.doesNotMatch(textOf(page!.all("service-certificates")[0]!), /2m/);
 });
 
+test("a handshake from an old report keeps its hours beside the age of the report", async () => {
+  const certificates = { state: "ok", items: [{ id: "cert:n1/lineage/certbot/push.example.org", names: ["push.example.org"], used_by: NGINX, port: 443, how: "seen", at: "2026-12-24T02:30:00Z", within_s: 21600 }] };
+  await open(item({ certificates }));
+  assert.match(textOf(page!.all("service-certificates")[0]!), /Seen, in the 6h before a report from 7h ago/);
+  page!.unmount();
+  clearGetCache();
+  await open(item({ certificates }), "zh-CN");
+  assert.match(textOf(page!.all("service-certificates")[0]!), /看到的，在 7 小时前那次上报之前的 6 小时内/);
+});
+
 const refusedAll: Partial<ServiceItem> = {
   reached_by: { state: "refused", scope: "proxy:read" },
   reaches: { state: "refused", scope: "proxy:read" },
