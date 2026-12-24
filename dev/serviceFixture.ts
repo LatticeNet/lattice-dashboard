@@ -42,7 +42,7 @@ export const STATES: Readonly<Record<string, string>> = {
   returned: "it was retired, and it runs",
   gone: "signed, and the machine no longer has it",
   silent: "its machine stopped reporting",
-  incident: "two open incidents, one acknowledged",
+  incident: "three incidents: the service, its certificate (acknowledged) and a check",
   moving: "each read, every half minute, adds or takes away an incident and a path",
   loading: "the answer takes a minute",
   failed: "the read fails",
@@ -191,6 +191,7 @@ function incidents(row: FleetService): Incident[] {
   return [
     { ...base, id: "inc_s4a", key: `service.crash_loop/${row.id}`, kind: "service.crash_loop", state: "open", advice: "crash_loop", restarts: 1200, opened_at: ago(14 * MINUTE) },
     { ...base, id: "inc_s4b", key: `cert.renewal_failing/${row.id}`, kind: "cert.renewal_failing", state: "acknowledged", subject_kind: "certificate", subject_id: CERTIFICATE.id, subject: `Certificate push.example.org on ${row.node_name}`, advice: "renewal_failed", days_left: 9, opened_at: ago(2 * DAY) },
+    { id: "inc_s4c", key: `monitor.down/${row.node_id}`, kind: "monitor.down", state: "open", severity: "critical", monitor_id: "monitor_x2", node_id: row.node_id, node_name: row.node_name, subject: `Push, port on ${row.node_name}`, title: "Monitor failing", opened_at: ago(3 * MINUTE) },
   ];
 }
 
