@@ -133,6 +133,17 @@ test("a row opens its path in place, and stays open while the list is read again
   assert.deepEqual(toggles().map((button) => button.props["aria-expanded"]), [false, false, true]);
 });
 
+test("the button of an open row names the region it opens, and no id is there twice", async () => {
+  await open();
+  const toggles = () => page!.all("name-toggle");
+  assert.ok(toggles().every((button) => !button.props["aria-controls"]), "what is not there is not named");
+  await page!.press("name-toggle", 1);
+  const ids = page!.all("name-ways").map((region) => region.props.id);
+  assert.ok(ids.length > 0 && ids.every(Boolean));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(toggles().map((button) => button.props["aria-controls"]).filter(Boolean), ids);
+});
+
 test("a chip keeps the names that end there, and a link to a hidden name clears what hides it and opens it", async () => {
   await open();
   const chip = (name: string) => find(page!.root, (node) => node.props["data-class"] === name)[0]!;

@@ -126,6 +126,8 @@ function toggle(name: string): void {
   opened.value = next;
 }
 
+const waysId = (layout: "table" | "card", name: string): string => `name-ways-${layout}-${name}`;
+
 /** The table and the cards of a phone are both there, and one of them is not shown. */
 function rowOnScreen(name: string): HTMLElement | undefined {
   return [...(root.value?.querySelectorAll<HTMLElement>(rowSelector(name)) ?? [])].find((row) => row.getClientRects().length > 0);
@@ -319,7 +321,7 @@ const CHIP =
         <button
           type="button"
           class="group/name flex w-full items-start gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-          :aria-expanded="opened.has(row.name)"
+          :aria-expanded="opened.has(row.name)" :aria-controls="opened.has(row.name) ? waysId('table', row.name) : undefined"
           data-place
           data-testid="name-toggle"
           @click="toggle(row.name)"
@@ -340,7 +342,7 @@ const CHIP =
           <button
             type="button"
             class="flex min-h-11 w-full items-start gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            :aria-expanded="opened.has(row.name)"
+            :aria-expanded="opened.has(row.name)" :aria-controls="opened.has(row.name) ? waysId('card', row.name) : undefined"
             data-place
             data-testid="name-toggle"
             @click="toggle(row.name)"
@@ -357,7 +359,7 @@ const CHIP =
           </div>
         </div>
       </template>
-      <template #row-detail="{ row }"><NameWays :entry="row" :now="now" /></template>
+      <template #row-detail="{ row, layout }"><NameWays :id="waysId(layout, row.name)" :entry="row" :now="now" /></template>
     </DataTable>
 
     <p v-if="anyProxied" class="max-w-prose text-xs leading-5 text-muted-foreground" data-testid="names-proxied">{{ t("servicePage.doubt.proxied") }}</p>
