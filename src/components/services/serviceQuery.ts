@@ -6,9 +6,9 @@
  *   is:public -category:web,proxy
  *
  * Every field reads what the server sent for the row. What it did not send is
- * undefined, so no comparison finds it and `-field:x` keeps it. There is no
- * `host:` and no `cert:`: a row's links lead to other services only, because
- * the server keeps hostnames and certificates out of them.
+ * undefined, so no comparison finds it and `-field:x` keeps it. A row has no
+ * hostnames of its own: `host:` reads them from the index of the palette, which
+ * the list asks for when a query needs it. There is no `cert:`.
  *
  * To add a field, add an entry here and its sentence under
  * `fleet.services.query.fields` in both languages.
@@ -69,8 +69,8 @@ const BALANCE_WORDS: Readonly<Record<string, ServiceBalance>> = {
 /** The fields a difference can be in. The server says "listen" for the ports. */
 export const SERVICE_DRIFTS = ["ports", "image", "exe", "enabled", "origin", "supervisor"] as const;
 
-/** Queries the help offers; each key names the sentence that says what it finds. `fleet`: only where there are several machines. `signing`: only for a server that keeps signatures, or only for one that does not. */
-export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; fleet?: true; signing?: boolean }[] = [
+/** Queries the help offers; each key names the sentence that says what it finds. `fleet`: only where there are several machines. `signing`: only for a server that keeps signatures, or only for one that does not. `names`: only where `host:` is a field. */
+export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; fleet?: true; signing?: boolean; names?: true }[] = [
   { key: "elsewhere", query: "name:nginx -node:edge sort:node", fleet: true },
   { key: "exposed", query: "is:public -category:web,proxy" },
   { key: "broken", query: "state:failed,flapping sort:-restarts" },
@@ -80,6 +80,7 @@ export const SERVICE_QUERY_EXAMPLES: readonly { key: string; query: string; flee
   { key: "looseRegistered", query: "is:loose -is:declared", signing: false },
   { key: "off", query: "balance:changed,missing,back sort:balance", signing: true },
   { key: "opened", query: "drift:ports is:public", signing: true },
+  { key: "host", query: "host:example.org sort:name", names: true },
 ];
 
 /** What the help's syntax table shows here, in place of the node examples. */
@@ -113,6 +114,8 @@ export interface ServiceQueryOptions {
     /** What an operator called the service (signedNames). */
     signedName?: (row: FleetService) => string | undefined;
   };
+  /** The names that lead to the row; undefined while that is not known. Left out, and `host:` with it, for a session that may not read them and on a server that does not have them. */
+  names?: (row: FleetService) => readonly string[] | undefined;
   /** Whether an open incident says that the row listens on a port nobody signed; as `incident`. */
   unexpected?: (row: FleetService) => boolean | undefined;
   /** Whether an open incident is about the row; undefined while that is not known. Left out for a session that may not read incidents. */
@@ -170,7 +173,7 @@ const signatureFields: readonly Field[] = [
 ];
 
 export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySchema<FleetService> {
-  const { fleet, incident, unexpected, signing = true } = options;
+  const { fleet, incident, names, unexpected, signing = true } = options;
   /** One read of a row's ports for all the keystrokes over it. */
   const ranges = new WeakMap<FleetService, ReturnType<typeof portRanges>>();
   const portsOf = (row: FleetService) => {
@@ -237,6 +240,7 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
         return Number.isInteger(port) && portsOf(row).some((range) => range.first <= port && port <= range.last);
       },
     },
+    ...(names ? [{ key: "host", aliases: ["hostname"], type: "list", hint: hint("host"), get: names, suggest: (rows) => rows.flatMap((row) => names(row) ?? []) } satisfies Field] : []),
     { key: "exposure", type: "enum", hint: hint("exposure"), values: SERVICE_EXPOSURES, get: (row) => row.exposure },
     { key: "exe", type: "string", hint: hint("exe"), get: (row) => row.exe, suggest: seen((row) => row.exe) },
     { key: "image", type: "string", hint: hint("image"), get: (row) => row.image, suggest: seen((row) => row.image) },
@@ -313,6 +317,8 @@ export interface QueryNeeds {
   group: boolean;
   /** It asks whether an incident is open. */
   incident: boolean;
+  /** It reads the names that lead to a service. */
+  host: boolean;
 }
 
 const namesOf = (fields: readonly Field[]): ReadonlySet<string> => new Set(fields.flatMap((field) => [field.key, ...(field.aliases ?? [])]));
@@ -332,12 +338,13 @@ function asksForSystem(term: TermNode, negated: boolean, source: string): boolea
 }
 
 export function queryNeeds(source: string): QueryNeeds {
-  const needs: QueryNeeds = { system: false, machine: false, group: false, incident: false };
+  const needs: QueryNeeds = { system: false, machine: false, group: false, incident: false, host: false };
   const parsed = parseQuery(source);
   if (!parsed.ok) return needs;
   const readsField = (name: string): void => {
     needs.machine ||= MACHINE_NAMES.has(name);
     needs.group ||= GROUP_NAMES.has(name);
+    needs.host ||= name === "host" || name === "hostname";
   };
   const walk = (node: QueryNode, negated: boolean): void => {
     if (node.kind === "and" || node.kind === "or") node.items.forEach((item) => walk(item, negated));
@@ -364,9 +371,9 @@ interface SideRead {
  * has not answered. A read that failed has answered: its values stay unknown.
  * A read the session does not make is left out.
  */
-export function queryPending(needs: QueryNeeds, reads: { nodes?: SideRead; groups?: SideRead; incidents?: SideRead }): boolean {
+export function queryPending(needs: QueryNeeds, reads: { nodes?: SideRead; groups?: SideRead; incidents?: SideRead; names?: SideRead }): boolean {
   const out = (read: SideRead | undefined) => !!read && read.data.value === undefined && !read.error.value;
-  return (needs.machine && out(reads.nodes)) || (needs.group && out(reads.groups)) || (needs.incident && out(reads.incidents));
+  return (needs.machine && out(reads.nodes)) || (needs.group && out(reads.groups)) || (needs.incident && out(reads.incidents)) || (needs.host && out(reads.names));
 }
 
 /* ------------------------------------------------------------------ */

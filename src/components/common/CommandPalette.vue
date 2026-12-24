@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, type Component } from "vue";
+import { computed, nextTick, ref, shallowRef, watch, type Component } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
@@ -18,7 +18,7 @@ import {
   ComboboxItem,
   VisuallyHidden,
 } from "reka-ui";
-import { AppWindow, ArrowRight, CalendarCheck, Keyboard, Link2, ListChecks, List, OctagonPause, Play, Search, Server, Share2, ShieldCheck, UserPlus, UserRound, Zap } from "lucide-vue-next";
+import { AppWindow, ArrowRight, CalendarCheck, Globe, Keyboard, Link2, ListChecks, List, OctagonPause, Play, Search, Server, Share2, ShieldCheck, UserPlus, UserRound, Zap } from "lucide-vue-next";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
@@ -36,6 +36,9 @@ import { shortcutsHelpOpen } from "@/layout/useKeyboardShortcuts";
 import { isRouteMissing, noteNoServicePages, servicePagesHere, servicePath } from "@/components/services/serviceRoutes";
 import { localNameOf } from "@/components/services/serviceRosterModel";
 import { serviceRowTarget } from "@/views/fleet/attentionModel";
+import { destinations, nameEntries as groupNames, onlyService, type NameEntry } from "@/components/services/names/namesModel";
+import { mayReadNames, nameRowTarget, readNames } from "@/components/services/names/namesRoutes";
+import { PALETTE_NAMES, nameHits, nameListOf } from "./paletteNames";
 import { PALETTE_SERVICES, isPortQuery, serviceHits, serviceListOf } from "./paletteServices";
 import {
   StaleLoadError,
@@ -71,7 +74,7 @@ import {
  * sections and third-party ones under Extensions, from the same
  * useConsoleNavigation the sidebar reads, so it can never offer a page the
  * principal may not open), nodes by name, id, address and tag, services by
- * port and name (paletteServices), the approvals waiting, VPN identities by address and name, subscription shares
+ * port and name (paletteServices), names from Cloudflare (paletteNames), the approvals waiting, VPN identities by address and name, subscription shares
  * by name, a pasted approval, task or node id, and a few actions ("approve",
  * "renew", "add VPN user", "share subscription"). Verbs and synonyms find
  * pages through the locales' search words.
@@ -84,8 +87,9 @@ import {
  * audited plugin call that answers every identity
  * (commandPaletteModel.wantsIdentityList). The services are read on the first
  * keystroke too, behind the 30 s cache; a server from before design 35 S4 has
- * no such list, and the group is then not there and not asked for again. Each
- * list is read only when the
+ * no such list, and the group is then not there and not asked for again. The
+ * names are read the same way, and are not there for an account that may not
+ * read them (namesRoutes). Each list is read only when the
  * page that opens its objects is one the principal may open (the same gate
  * as the sidebar): identities through vpn-core's own users/list method on
  * the plugin call path, when vpn-core's Users page is listed; shares through
@@ -122,7 +126,7 @@ const CACHE_MS = 30_000;
  * the Users page.
  */
 const IDENTITY_CACHE_MS = 5 * 60_000;
-const LIMITS: Partial<Record<PaletteGroup, number>> = { action: 5, approval: 6, node: 8, service: PALETTE_SERVICES + 1, identity: 8, share: 6, page: 12 };
+const LIMITS: Partial<Record<PaletteGroup, number>> = { action: 5, approval: 6, node: 8, service: PALETTE_SERVICES + 1, name: PALETTE_NAMES + 1, identity: 8, share: 6, page: 12 };
 
 const search = ref("");
 const query = computed(() => search.value.trim());
@@ -335,6 +339,66 @@ const serviceEntries = computed<Entry[]>(() => {
   return entries;
 });
 
+// ── Names ─────────────────────────────────────────────────────────────────
+
+const namesCache = createPrincipalCache<NameEntry[]>(CACHE_MS, actorId);
+const names = shallowRef<NameEntry[]>([]);
+
+async function refreshNames(): Promise<void> {
+  if (!mayReadNames(auth)) {
+    names.value = [];
+    return;
+  }
+  try {
+    names.value = await namesCache.load(() => readNames(actorId()).then((report) => groupNames(report.names)));
+  } catch {
+    // Keep the last list, as for nodes. A server or an account without names is remembered by readNames.
+  }
+}
+
+/** As for the services. A port is not part of a name. */
+let namesAsked = false;
+function askNames(): void {
+  if (namesAsked || !query.value || isPortQuery(query.value)) return;
+  namesAsked = true;
+  void refreshNames();
+}
+
+/** Where a name leads, for the second line. */
+function placeOf(entry: NameEntry): string {
+  const [place, ...others] = destinations(entry);
+  if (!place) return "";
+  const where =
+    place.end === "service" && place.service
+      ? [place.service.label, place.machine?.label].filter(Boolean).join(" · ")
+      : place.end === "machine" && place.machine
+        ? place.machine.label
+        : place.end === "outside" && place.outside
+          ? place.outside
+          : t(`names.end.${place.end === "nowhere" ? "nowhere" : "not_known"}`);
+  return others.length ? `${where} · ${t("names.morePlaces", { n: others.length }, others.length)}` : where;
+}
+
+const nameEntries = computed<Entry[]>(() => {
+  const hits = mayReadNames(auth) ? nameHits(names.value, query.value) : [];
+  const score = Math.max(0, ...hits.slice(0, 1).map((hit) => hit.score));
+  const entries = hits.slice(0, PALETTE_NAMES).map(({ entry }): Entry => {
+    // A name with another way as well opens its row, which shows them all.
+    const service = onlyService(entry);
+    return {
+      key: `name:${entry.name}`,
+      group: "name",
+      label: entry.name,
+      detail: placeOf(entry),
+      score,
+      payload: { type: "go", to: service ? serviceRowTarget(entry.ways[0]!.node_id ?? "", service) : nameRowTarget(entry.name), icon: Globe },
+    };
+  });
+  const list = nameListOf(hits, query.value);
+  if (list) entries.push({ key: "name:list", group: "name", label: t("names.palette.all", { n: list.count }), score, payload: { type: "go", to: list.to, icon: List } });
+  return entries;
+});
+
 // ── Approvals ─────────────────────────────────────────────────────────────
 // The server proposes its own plans (fleet upgrades, metadata syncs) stamped
 // with the lattice-server actor. When any are pending, the palette offers one
@@ -492,12 +556,15 @@ watch(
   () => {
     nodesCache.invalidate();
     servicesCache.invalidate();
+    namesCache.invalidate();
     approvalsCache.invalidate();
     identitiesCache.invalidate();
     sharesCache.invalidate();
     nodes.value = [];
     services.value = [];
     servicesAsked = false;
+    names.value = [];
+    namesAsked = false;
     pendingApprovals.value = [];
     pendingSystemApprovals.value = [];
     identities.value = [];
@@ -655,6 +722,7 @@ const GROUP_LABEL: Record<PaletteGroup, string> = {
   approval: "shell.command.groupApprovals",
   node: "shell.command.groupNodes",
   service: "shell.command.groupServices",
+  name: "names.palette.group",
   identity: "shell.command.groupIdentities",
   share: "shell.command.groupShares",
   page: "shell.command.groupPages",
@@ -669,6 +737,7 @@ const rankedGroups = computed(() => {
     ...approvalEntries.value,
     ...nodeEntries.value,
     ...serviceEntries.value,
+    ...nameEntries.value,
     ...identityEntries.value,
     ...shareEntries.value,
     ...pageEntries.value,
@@ -807,11 +876,13 @@ watch(isOpen, (open) => {
     recentObjects.value = readStoredRecentObjects();
     identitiesAsked = false;
     servicesAsked = false;
+    namesAsked = false;
     void refreshApprovals();
     void refreshNodes();
     void refreshShares();
     askIdentities();
     askServices();
+    askNames();
   }
 });
 
@@ -819,6 +890,7 @@ watch(query, () => {
   if (!isOpen.value) return;
   askIdentities();
   askServices();
+  askNames();
 });
 
 const rowClass = cn(

@@ -61,8 +61,9 @@ const FLEET = serviceQuerySchema({
   fleet: { nodeOf: (row) => NODES.get(row.node_id), groupName: (id) => ({ g1: "front doors" })[id] },
   incident: (row) => row === loop,
   unexpected: (row) => row === croc,
+  names: (row) => (row === nginx ? ["push.example.org", "bark.example.org"] : row === pool ? [] : undefined),
 });
-const NODE_PAGE = serviceQuerySchema({ incident: () => false });
+const NODE_PAGE = serviceQuerySchema({ incident: () => false, names: () => undefined });
 
 function find(query: string, schema: QuerySchema<FleetService> = FLEET, rows: readonly FleetService[] = ROWS): string[] {
   const compiled = compileQuery(query, schema);
@@ -116,6 +117,7 @@ test("every field finds the rows whose printed facts say so", () => {
     ["is:gone", []],
     ["is:unexpected", ["croc"]],
     ["is:stale", ["quiet"]],
+    ["host:push.example.org", ["nginx"]],
     ["tag:edge", ["nginx", "pool", "loop", "cron"]],
     ['group:"front doors"', ["nginx", "pool", "loop", "cron"]],
     ["region:frankfurt", ["nginx", "pool", "loop", "cron"]],
@@ -182,13 +184,27 @@ test("a server from before signing has no field about signatures, and declared m
   for (const query of ["is:drifted", "is:gone", "is:unexpected", "is:signed"]) assert.equal(errorOf(query, old)?.code, "unknownFlag", query);
   assert.deepEqual(find("is:registered", old), ["nginx"]);
   assert.equal(describeFields(old, ROWS).find((field) => field.key === "declared")?.hint, "fleet.services.query.fields.registered");
-  for (const example of SERVICE_QUERY_EXAMPLES) if (!example.signing) assert.equal(errorOf(example.query, old), undefined, example.query);
+  for (const example of SERVICE_QUERY_EXAMPLES) if (!example.signing && !example.names) assert.equal(errorOf(example.query, old), undefined, example.query);
 });
 
 test("a uid is matched whole: user:0 is root and not every user with a zero", () => {
   assert.deepEqual(find("user:0"), ["croc"]);
   assert.deepEqual(find("user:100"), []);
   assert.deepEqual(find("user:10*"), ["sync"]);
+});
+
+test("host: finds a service by a name that ends at it, and is no field without the names", () => {
+  assert.deepEqual(find("host:push"), ["nginx"]);
+  assert.deepEqual(find("host:=bark.example.org"), ["nginx"]);
+  assert.deepEqual(find("hostname:*.example.org"), ["nginx"]);
+  assert.equal(find("-host:push").length, ROWS.length - 1, "what is not known is kept");
+  assert.equal(errorOf("host:push", serviceQuerySchema({}))?.code, "unknownField");
+  assert.equal(queryNeeds("is:public -host:push").host, true);
+  assert.equal(queryNeeds("sort:host").host, true);
+  assert.equal(queryNeeds("name:host").host, false);
+  const out = { data: { value: undefined }, error: { value: undefined } };
+  assert.equal(queryPending(queryNeeds("host:push"), { names: out }), true);
+  assert.equal(queryPending(queryNeeds("nginx"), { names: out }), false);
 });
 
 /* ------------------------------ unknown ------------------------------ */
@@ -236,9 +252,10 @@ test("a setting for this run only does not say what happens at boot", () => {
 
 /* ------------------------------ offered ------------------------------ */
 
-test("only fields with evidence are offered: no node field on a node's page, no host or certificate anywhere", () => {
+test("only fields with evidence are offered: no node field on a node's page, no certificate anywhere, and no host without names", () => {
   for (const field of ["node:edge", "machine:edge", "tag:edge", "group:x", "region:de", "provider:x"]) assert.equal(errorOf(field, NODE_PAGE)?.code, "unknownField", field);
-  for (const field of ["host:shop.example.org", "cert:shop.example.org"]) assert.equal(errorOf(field)?.code, "unknownField", field);
+  assert.equal(errorOf("cert:shop.example.org")?.code, "unknownField");
+  assert.equal(errorOf("host:shop.example.org", serviceQuerySchema({ fleet: { nodeOf: () => undefined } }))?.code, "unknownField");
   // A session that may not read incidents, groups or the node list is told so instead of getting an empty list.
   assert.equal(errorOf("is:incident", serviceQuerySchema())?.code, "unknownFlag");
   assert.equal(errorOf("group:x", serviceQuerySchema({ fleet: { nodeOf: () => undefined } }))?.code, "unknownField");

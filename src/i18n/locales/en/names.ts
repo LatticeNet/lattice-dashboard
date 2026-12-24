@@ -114,6 +114,7 @@ export default {
       precedence: "A space means and; OR binds tighter, so a b OR c is a and (b or c).",
       missing: "A name with several ways has the values of all of them: -end:service leaves out every name that has one way to a service.",
       hostsNotRead: "Names were not read, so host finds nothing: {reason}",
+      hostsNone: "No service has a name that is known to end at it, so host finds nothing.",
       hostsReading: "Names are still being read, so host finds nothing yet.",
       examples: {
         nowhere: "What leads nowhere, with the reason in each row",

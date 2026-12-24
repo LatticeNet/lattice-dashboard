@@ -46,8 +46,10 @@ export default {
           looseRegistered: "Processes outside any service, not registered",
           off: "What is not as you signed it",
           opened: "Signed services whose ports changed, on a public address",
+          host: "Services that a name of one zone leads to",
         },
         fields: {
+          host: "A name from Cloudflare that ends at it, for an account that may read names",
           any: "What the command palette finds: a part of a name of the service or its machine, or a port",
           node: "Name or id of the machine",
           name: "What the list calls it, or its own name",

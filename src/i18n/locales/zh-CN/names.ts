@@ -113,6 +113,7 @@ export default {
       precedence: "空格表示同时满足；OR 结合更紧，a b OR c 表示 a 且（b 或 c）。",
       missing: "有多条路径的域名同时具有每一条的值：-end:service 会去掉任何有一条路径到服务的域名。",
       hostsNotRead: "没有读取到域名，host 找不到任何内容：{reason}",
+      hostsNone: "没有已知通向任何服务的域名，host 找不到任何内容。",
       hostsReading: "正在读取域名，host 暂时找不到任何内容。",
       examples: {
         nowhere: "没有去处的域名，每行写明原因",
