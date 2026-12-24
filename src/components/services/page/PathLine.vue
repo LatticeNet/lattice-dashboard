@@ -51,6 +51,7 @@ function target(step: PathStep): RouteLocationRaw | undefined {
 
 function nameOf(step: PathStep): string {
   if (step.kind === "hidden") return t("servicePage.reached.hidden");
+  if (step.end === "outside" && step.gap === "address_unknown") return t("servicePage.end.address");
   if (step.kind === "end") return t(`servicePage.end.${isKnown(PATH_ENDS, step.end) ? step.end : "other"}`);
   if (step.kind === "tunnel" && !step.label) return t("servicePage.reached.hiddenTunnel");
   return step.label;

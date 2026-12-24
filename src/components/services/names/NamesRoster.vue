@@ -3,14 +3,14 @@
  * Every name of the zones the Cloudflare token can read, and where it leads.
  *
  *   Read from Cloudflare 9m ago. This token can read 2 zones.   [Read now]
- *   [All 60] [Nowhere 3] [No machine has the address 2] [Not known 4] ...
+ *   [All 60] [Nowhere 3] [Address not found 2] [Not known 4] ...
  *   [ search ]
  *   > old.example.org     Leads nowhere                Access has no effect
  *     A record            The address belonged to ...
  *
  * One row for a name, with all of its records and targets inside; opening it
  * shows each way as the path of a service's page, in place. What leads nowhere
- * comes first, then addresses that no machine has, then what is not known. The
+ * comes first, then addresses that were not found, then what is not known. The
  * counts are of names.
  *
  * The list is read again under the reader: rows are keyed by the name, so what

@@ -17,7 +17,7 @@ import { PATH_ENDS, drawPath, hopIdentity, isKnown, keyed, ownDoubts, stopsAtRec
 /* Where names end                                                     */
 /* ------------------------------------------------------------------ */
 
-/** The ends a list tells apart, the ones to look at first in front. An address that no machine has is apart from a host elsewhere: the first can be a machine that went away. */
+/** The ends a list tells apart, the ones to look at first in front. An address that was not found is apart from a host elsewhere: it can be of a machine that went away, or of one that does not tell its addresses. */
 export const NAME_CLASSES = ["nowhere", "address", "not_known", "service", "machine", "outside"] as const;
 export type NameClass = (typeof NAME_CLASSES)[number];
 

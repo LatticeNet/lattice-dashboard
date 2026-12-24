@@ -122,6 +122,8 @@ export default {
     end: {
       machine: "Ends at the machine",
       outside: "Leads outside your machines",
+      // An address, which a machine may have without telling.
+      address: "Leads to an address that was not found",
       nowhere: "Leads nowhere",
       not_known: "Not known where it goes from here",
       other: "Ends here",
@@ -130,7 +132,7 @@ export default {
     reason: {
       dns_not_read: "Lattice does not read the DNS of this name",
       no_rule: "no rule that Lattice reads names it",
-      address_unknown: "none of your machines has the address",
+      address_unknown: "no machine that tells its addresses has it",
       host_elsewhere: "it points to a host elsewhere",
       tunnel_missing: "the tunnel it points to does not exist",
       tunnel_down: "the tunnel has no connector",

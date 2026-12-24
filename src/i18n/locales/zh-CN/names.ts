@@ -19,7 +19,7 @@ export default {
     class: {
       all: "全部",
       nowhere: "没有去处",
-      address: "没有机器有这个地址",
+      address: "地址未找到",
       not_known: "未知",
       service: "到服务",
       machine: "到机器",
@@ -141,7 +141,7 @@ export default {
       hostsReading: "正在读取域名，host 暂时找不到任何内容。",
       examples: {
         nowhere: "没有去处的域名，每行写明原因",
-        address: "记录里的地址不属于你的任何机器",
+        address: "记录里的地址在任何机器上都没有找到",
         machine: "到达 edge 机器但没有到达服务的域名",
         zone: "某个区域里经代理的域名，按名称排序",
         access: "通向服务、没有 Access 应用覆盖或情况未知的域名",

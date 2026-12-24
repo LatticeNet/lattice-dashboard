@@ -568,7 +568,7 @@ shows another build, and a 403 for as long as that account is signed in.
 - One row is one name, with all of its records, tunnel rules and targets inside,
   and every count is of names. A row opens its ways in place, each drawn as on
   the page of a service.
-- What leads nowhere comes first, then addresses that no machine has, then what
+- What leads nowhere comes first, then addresses that were not found, then what
   is not known. A name with several ways stands where the first of them puts it,
   and counts under the chip of each.
 - An end that is not a service always has its reason. "Not known" is never told
@@ -580,6 +580,8 @@ shows another build, and a 403 for as long as that account is signed in.
   same way and the rest otherwise: the rules of a tunnel are tried in an order
   that the server does not send, and one can take requests of another. The palette
   and the opened row do the same.
+- An address counts as not found when no machine that tells its addresses has it. A
+  machine can keep them to itself, so nothing says that no machine has it.
 - An address that belonged to a machine which was removed from Lattice says so,
   and that the machine may still run and answer. Nothing suggests that a record
   can go.

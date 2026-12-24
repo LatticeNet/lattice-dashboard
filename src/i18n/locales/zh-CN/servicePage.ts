@@ -119,6 +119,8 @@ export default {
     end: {
       machine: "到这台机器为止",
       outside: "通向你的机器之外",
+      // 是一个地址，可能有机器拥有它但没有说明。
+      address: "通向一个没有找到的地址",
       nowhere: "没有去处",
       not_known: "从这里往后未知",
       other: "到此为止",
@@ -127,7 +129,7 @@ export default {
     reason: {
       dns_not_read: "Lattice 不读取这个域名的 DNS",
       no_rule: "Lattice 读取的规则里没有它",
-      address_unknown: "你的机器都没有这个地址",
+      address_unknown: "说明自己地址的机器中，没有一台有它",
       host_elsewhere: "它指向别处的主机",
       tunnel_missing: "它指向的隧道不存在",
       tunnel_down: "隧道没有连接器",

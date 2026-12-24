@@ -20,7 +20,7 @@ export default {
     class: {
       all: "All",
       nowhere: "Nowhere",
-      address: "No machine has the address",
+      address: "Address not found",
       not_known: "Not known",
       service: "To a service",
       machine: "To a machine",
@@ -142,7 +142,7 @@ export default {
       hostsReading: "Names are still being read, so host finds nothing yet.",
       examples: {
         nowhere: "What leads nowhere, with the reason in each row",
-        address: "Records with an address that none of your machines has",
+        address: "Records with an address that was found on no machine",
         machine: "Names that go to an edge machine and to no service there",
         zone: "Proxied names of one zone, by name",
         access: "Names of services that no Access application covers, or where that is not known",

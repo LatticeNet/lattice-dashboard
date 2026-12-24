@@ -331,6 +331,22 @@ test("the closed row says that some paths are apart from the application that co
   assert.doesNotMatch(await cell("paths", ["push.example.org/health"]), /Some paths have/, "its own sentence says it");
 });
 
+test("an address that was not found is not said to be of no machine", async () => {
+  const lost: NameRow = { ...old, was: undefined, end: "outside", reason: "address_unknown", doubt: ["address_withheld"], path: [old.path[0]!, { kind: "outside", label: "198.51.100.7", how: "cloudflare", at: AT }] };
+  names = [200, report([lost])];
+  await open();
+  await page!.press("name-toggle");
+  assert.match(textOf(rows()[0]!), /no machine that tells its addresses has it A machine of yours does not say which addresses it has, so the address may be its own\./);
+  assert.match(textOf(page!.all("names-filter")[0]!), /Address not found 1/);
+  assert.match(textOf(page!.all("name-ways")[0]!), /Leads to an address that was not found/);
+  assert.doesNotMatch(page!.text(), /none of your machines|No machine has|outside your machines/);
+  await open(undefined, "zh-CN");
+  await page!.press("name-toggle");
+  assert.match(page!.text(), /说明自己地址的机器中，没有一台有它/);
+  assert.match(textOf(page!.all("names-filter")[0]!), /地址未找到 1/);
+  assert.doesNotMatch(page!.text(), /都没有这个地址|机器之外/);
+});
+
 test("two reasons why a name is not known stand under one not known", async () => {
   const silent: NameRow = { ...old, was: undefined, end: "not_known", reason: "node_silent" };
   const path = push().path.slice(0, 2);
