@@ -12,7 +12,7 @@
  * Free of Vue so `node --test` covers it directly.
  */
 import type { ServiceIndexEntry } from "@/lib/api";
-import { healthRank, parseListener, serviceListParams } from "@/components/services/serviceRosterModel";
+import { healthRank, isFoundBy, isPortOf, localNameOf, serviceListParams } from "@/components/services/serviceRosterModel";
 import { SERVICES_PATH } from "@/components/services/serviceRoutes";
 
 import { normalizeSearch, paletteMatchScore } from "./commandPaletteModel";
@@ -24,48 +24,52 @@ const PORT_ONLY = /^:(\d{1,5})$/;
 /** Only a port was asked for, so nothing else in the palette answers. */
 export const isPortQuery = (query: string): boolean => PORT_ONLY.test(query.trim());
 
-function listensOn(ports: readonly string[], port: number): boolean {
-  return ports.some((raw) => {
-    const listener = parseListener(raw);
-    return !!listener && listener.first <= port && port <= listener.last;
-  });
-}
-
 export interface ServiceHit {
   service: ServiceIndexEntry;
   /** As paletteMatchScore counts, so the group can stand among the others. */
   score: number;
+  /** The list finds it too. It has no hostnames, so a service that only those found is not there. */
+  listed: boolean;
 }
 
 /** A port that was typed is as good a match as a whole name. */
 const PORT_SCORE = 100;
 
-/** How well a service answers, and by what: 3 its title, 2 its unit, 1 anything else. */
-function match(service: ServiceIndexEntry, query: string): { tier: number; score: number } | undefined {
-  const only = PORT_ONLY.exec(query);
-  const port = only?.[1] ?? (/^\d{1,5}$/.test(query) ? query : undefined);
-  if (port && listensOn(service.ports, Number(port))) return { tier: 3, score: PORT_SCORE };
-  if (only) return undefined;
-  const title = service.title || service.name;
-  const byTitle = paletteMatchScore({ label: title }, query);
-  if (byTitle) return { tier: 3, score: byTitle };
-  const byUnit = paletteMatchScore({ label: title, terms: [service.name] }, query);
-  if (byUnit) return { tier: 2, score: byUnit };
-  const rest = paletteMatchScore({ label: title, terms: [service.name, service.node_name, service.node_id, ...(service.names ?? [])] }, query);
-  return rest ? { tier: 1, score: rest } : undefined;
+/**
+ * Whether a service answers every word, how well, and by what: 3 its title or
+ * a port, 2 its own name, 1 anything else. What finds it is isFoundBy, which
+ * the list shares; only the order is the palette's own.
+ */
+function match(service: ServiceIndexEntry, words: readonly string[]): { tier: number; score: number; listed: boolean } | undefined {
+  const missed = words.filter((word) => !isFoundBy(service, word));
+  if (missed.some((word) => !service.names?.some((name) => normalizeSearch(name).includes(word)))) return undefined;
+  const listed = !missed.length;
+  const text = words.filter((word) => !isPortOf(service, word)).join(" ");
+  if (!text) return { tier: 3, score: PORT_SCORE, listed };
+  const label = service.title || service.name;
+  const byTitle = paletteMatchScore({ label }, text);
+  if (byTitle) return { tier: 3, score: byTitle, listed };
+  const own = [service.name, localNameOf(service.id)];
+  const byName = paletteMatchScore({ label, terms: own }, text);
+  if (byName) return { tier: 2, score: byName, listed };
+  return { tier: 1, score: paletteMatchScore({ label, terms: [...own, service.node_name, service.node_id, ...(service.names ?? [])] }, text) || LEAST_SCORE, listed };
 }
+/** Of a hit that the palette's own scale gives nothing, such as one letter inside a machine's name. */
+const LEAST_SCORE = 1;
 
 const BROKEN = 2; // failed and flapping lead the order of healths
 const isBroken = (service: ServiceIndexEntry): boolean => healthRank(service.health) < BROKEN;
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
+const wordsOf = (text: string): string[] => normalizeSearch(text).split(" ").filter(Boolean);
+
 /** Every service that answers the query, the best one first. */
 export function serviceHits(services: readonly ServiceIndexEntry[], text: string): ServiceHit[] {
-  const query = normalizeSearch(text);
-  if (!query) return [];
+  const words = wordsOf(text);
+  if (!words.length) return [];
   return services
     .flatMap((service) => {
-      const found = match(service, query);
+      const found = match(service, words);
       return found ? [{ service, ...found }] : [];
     })
     .sort(
@@ -77,22 +81,23 @@ export function serviceHits(services: readonly ServiceIndexEntry[], text: string
         byText.compare(a.service.node_name || a.service.node_id, b.service.node_name || b.service.node_id) ||
         (a.service.id < b.service.id ? -1 : 1),
     )
-    .map(({ service, score }) => ({ service, score }));
+    .map(({ service, score, listed }) => ({ service, score, listed }));
 }
 
+/** A word as `any:` takes it. A bare word there reads more, such as a program and an image, and no machine. */
+const asked = (word: string): string => `any:${/^[\p{L}\p{N}][\p{L}\p{N}._@-]*$/u.test(word) ? word : `"${word.replace(/[\\"]/g, "\\$&")}"`}`;
+
 /**
- * The list with the same question, for more than the palette shows. A word that
- * no service has in its own names was found by the machine, which the list asks
- * for by its field. System parts are asked for when some were found.
+ * The way to the list when the palette found more than it shows: how many
+ * services stand there, and the address that keeps just those. System parts are
+ * asked for when some were found. Undefined when the list has nothing more.
  */
-export function serviceListTarget(hits: readonly ServiceHit[], text: string): { path: string; query: Record<string, string> } {
+export function serviceListOf(hits: readonly ServiceHit[], text: string): { count: number; to: { path: string; query: Record<string, string> } } | undefined {
+  if (!hits.slice(PALETTE_SERVICES).some((hit) => hit.listed)) return undefined;
   const params = serviceListParams("services");
-  const some = (word: string, texts: (service: ServiceIndexEntry) => string[]) => hits.some(({ service }) => paletteMatchScore({ label: "", terms: texts(service) }, word) > 0);
-  const words = normalizeSearch(text).split(" ").map((word) => {
-    if (/^:?\d+$/.test(word)) return word;
-    const safe = /[^\p{L}\p{N}._@-]|^-/u.test(word) ? `"${word.replace(/"/g, "")}"` : word;
-    const byMachine = !some(word, (service) => [service.title, service.name]) && some(word, (service) => [service.node_name, service.node_id]);
-    return byMachine ? `node:${safe}` : safe;
-  });
-  return { path: SERVICES_PATH, query: { [params.q]: words.join(" "), ...(hits.some(({ service }) => service.system) ? { [params.system]: "1" } : {}) } };
+  const there = hits.filter((hit) => hit.listed);
+  return {
+    count: there.length,
+    to: { path: SERVICES_PATH, query: { [params.q]: wordsOf(text).map(asked).join(" "), ...(there.some(({ service }) => service.system) ? { [params.system]: "1" } : {}) } },
+  };
 }

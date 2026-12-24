@@ -46,6 +46,7 @@ export default {
           opened: "端口有变化且监听公网地址的已登记服务",
         },
         fields: {
+          any: "命令面板能找到的：服务或所在机器名称的一部分，或端口",
           node: "机器的名称或 id",
           name: "列表里显示的名称，或服务自身的名称",
           unit: "systemd unit",

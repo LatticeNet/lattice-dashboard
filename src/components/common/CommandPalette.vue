@@ -34,8 +34,9 @@ import { approvalDigest } from "@/views/operations/approvalsListModel";
 import { useConsoleNavigation } from "@/layout/useConsoleNavigation";
 import { shortcutsHelpOpen } from "@/layout/useKeyboardShortcuts";
 import { isRouteMissing, noteNoServicePages, servicePagesHere, servicePath } from "@/components/services/serviceRoutes";
+import { localNameOf } from "@/components/services/serviceRosterModel";
 import { serviceRowTarget } from "@/views/fleet/attentionModel";
-import { PALETTE_SERVICES, isPortQuery, serviceHits, serviceListTarget } from "./paletteServices";
+import { PALETTE_SERVICES, isPortQuery, serviceHits, serviceListOf } from "./paletteServices";
 import {
   StaleLoadError,
   VPN_CORE_PLUGIN_ID,
@@ -305,6 +306,7 @@ const serviceEntries = computed<Entry[]>(() => {
   const score = Math.max(0, ...hits.map((hit) => hit.score));
   const entries = hits.slice(0, PALETTE_SERVICES).map(({ service }): Entry => {
     const broken = service.health === "failed" || service.health === "flapping";
+    const own = localNameOf(service.id) || service.name;
     return {
       key: `service:${service.id}`,
       group: "service",
@@ -312,20 +314,21 @@ const serviceEntries = computed<Entry[]>(() => {
       detail: [
         service.node_name || service.node_id,
         broken ? t(`fleet.services.health.${service.health}`) : "",
-        service.name.toLowerCase() === service.title.toLowerCase() ? "" : service.name,
+        own.toLowerCase() === service.title.toLowerCase() ? "" : own,
         service.ports.slice(0, 3).map((port) => port.slice(port.indexOf("/") + 1)).join(", "),
       ].filter(Boolean).join(" · "),
       score,
       payload: { type: "go", to: servicePath(service.id) ?? serviceRowTarget(service.node_id, service.id), icon: AppWindow },
     };
   });
-  if (hits.length > PALETTE_SERVICES) {
+  const list = serviceListOf(hits, query.value);
+  if (list) {
     entries.push({
       key: "service:list",
       group: "service",
-      label: t("shell.command.servicesInList", { n: hits.length }),
+      label: t("shell.command.servicesInList", { n: list.count }),
       score,
-      payload: { type: "go", to: serviceListTarget(hits, query.value), icon: List },
+      payload: { type: "go", to: list.to, icon: List },
     });
   }
   return entries;

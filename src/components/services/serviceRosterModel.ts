@@ -322,6 +322,34 @@ export function matchesServiceText(service: FleetService, text: string): boolean
   return serviceTexts(service).some((text) => text.toLowerCase().includes(needle));
 }
 
+/** What the short index of the palette has of a service, and every row of the list as well. */
+export type FoundService = Pick<FleetService, "id" | "node_id" | "node_name" | "title" | "name" | "ports">;
+
+/** The name that is unique on its machine, from the id: "nginx.service", "shop/web", "1000/syncthing.service". */
+export function localNameOf(id: string): string {
+  return id.split("/").slice(2).join("/");
+}
+
+const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
+
+/** Whether a word is a port the service listens on: ":7001" or "7001", also inside a range. */
+export function isPortOf(service: Pick<FoundService, "ports">, word: string): boolean {
+  const digits = /^:?(\d{1,5})$/.exec(word)?.[1];
+  return digits !== undefined && listensOn(service.ports, Number(digits));
+}
+
+/**
+ * The one rule by which the command palette finds a service and the list's
+ * `any:` does, so the list can show just what the palette counted: a port, or
+ * a part of a name of the service or of its machine. ":7001" is only a port.
+ */
+export function isFoundBy(service: FoundService, word: string): boolean {
+  if (isPortOf(service, word)) return true;
+  const needle = fold(word);
+  if (!needle || /^:\d+$/.test(needle)) return false;
+  return [service.title, service.name, localNameOf(service.id), service.node_name, service.node_id].some((text) => !!text && fold(text).includes(needle));
+}
+
 export type HealthFilter = ServiceHealth | "all";
 export type BalanceFilter = ServiceBalance | "all";
 
