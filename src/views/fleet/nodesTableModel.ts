@@ -34,7 +34,7 @@ export function compareNodeIdentity(a: Pick<Node, "id" | "name">, b: Pick<Node, 
   return (a.name || a.id).localeCompare(b.name || b.id) || a.id.localeCompare(b.id);
 }
 
-/** The bracketed owner of a node's name ("cd" for "[cd]-hetzner-fsn"), or "". */
+/** The bracketed owner of a node's name ("team-a" for "[team-a]-harvest-fsn"), or "". */
 export function nodeOwner(node: Pick<Node, "id" | "name">): string {
   return splitNamePrefix(node).prefix;
 }
@@ -285,7 +285,7 @@ export function agentVersions(nodes: readonly Pick<Node, "agent_version">[]): st
 
 /**
  * Owner first: the bracketed prefix is how the operator splits the fleet
- * (cd 16, Metix 13). Tags are not offered because a node carries several and
+ * (team-a 16, Team-B 13). Tags are not offered because a node carries several and
  * a row sits in one group; status, country and agent version each have one
  * value per node.
  */
@@ -372,7 +372,7 @@ export function nodeGroupSummary(rows: readonly Node[]): NodeGroupSummary {
 /* Search                                                              */
 /* ------------------------------------------------------------------ */
 
-/** Subsequence match: every character of the needle, in order ("gmhk" finds "gomami-hkg"). */
+/** Subsequence match: every character of the needle, in order ("gthk" finds "gate-hkg"). */
 export function fuzzyMatch(haystack: string, needle: string): boolean {
   if (!needle) return true;
   let i = 0;
@@ -494,8 +494,8 @@ export function canonicalLayoutQuery(query: QueryRecord): { layout: NodesLayout;
 
 /**
  * A long name split so a narrow cell cuts it in the middle: the head
- * truncates and the tail stays. Cut at the end, Aaitr-Frontier-NAT and
- * Aaitr-Frontier-VDS both read "Aaitr-Frontier…" at 375. The tail is the
+ * truncates and the tail stays. Cut at the end, Cache-Fiber-NAT and
+ * Cache-Fiber-VDS both read "Cache-Fiber…" at 375. The tail is the
  * last part after a hyphen, underscore or space when that part is 2 to 8
  * characters, otherwise the last 4; a short name is not split.
  */

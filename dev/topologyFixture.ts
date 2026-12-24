@@ -37,14 +37,14 @@ function chain(n: number, relay: string, exit: string | undefined, status: strin
 export function lineChains(): LineChainView[] {
   if (PARAMS.get("chains") === "none" || NODES.length === 0) return [];
   return [
-    chain(1, "[Metix]-mkcloud-hr-iplc", "[cd]-gomami-hk-turin-mini", "converged"),
-    chain(2, "[cd]-gomami-hk-turin-mini", "[cd]-DMIT-pro-malibu", "converged"),
-    chain(3, "[cd]-xenolith-jp-nat", "[Metix]-DMIT-1", "drifted", { last_error: "target_line_changed" }),
-    chain(4, "[cd]-volcengine-shanghai", "[cd]-linode-sgp", "applying", { attempt: { operation: "set", approval_id: "apr_chain_4", status: "applying" } }),
-    chain(5, "[Metix]-Aaitr-jp-softbank-NAT", "[Metix]-VIRCS-ATT-VDS", "failed", {
+    chain(1, "[Team-B]-portal-hr-iplc", "[team-a]-gate-hk-metro-mini", "converged"),
+    chain(2, "[team-a]-gate-hk-metro-mini", "[team-a]-DOOR-pro-harbor", "converged"),
+    chain(3, "[team-a]-xenolith-jp-nat", "[Team-B]-DOOR-1", "drifted", { last_error: "target_line_changed" }),
+    chain(4, "[team-a]-mirror-shanghai", "[team-a]-log-sgp", "applying", { attempt: { operation: "set", approval_id: "apr_chain_4", status: "applying" } }),
+    chain(5, "[Team-B]-Cache-jp-mobile-NAT", "[Team-B]-STORE-DSL-VDS", "failed", {
       attempt: { operation: "replace", approval_id: "apr_chain_5", status: "failed", error_code: "apply_failed", error: "sing-box check: outbound chain-exit: dial 203.0.113.35:443: connection refused" },
       last_error: "sing-box check: outbound chain-exit: dial 203.0.113.35:443: connection refused",
     }),
-    chain(6, "[cd]-bandwagon-dc6", undefined, "planned", { attempt: { operation: "set", candidate_target_line_uuid: uuid(206), approval_id: "apr_chain_6", status: "planned" } }),
+    chain(6, "[team-a]-backup-dc6", undefined, "planned", { attempt: { operation: "set", candidate_target_line_uuid: uuid(206), approval_id: "apr_chain_6", status: "planned" } }),
   ];
 }

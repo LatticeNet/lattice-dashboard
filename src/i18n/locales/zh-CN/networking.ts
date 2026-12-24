@@ -1210,7 +1210,7 @@ export default {
           empty: "请填写服务商的主机名。",
           ip: "这里要填主机名，不是 IP。要发布 IP，请选地址类型。",
           tooLong: "主机名有 {bytes} 字节，上限是 {max}。",
-          singleLabel: "请填写完整的主机名，例如 nat-us-28tz.aproxy.top。",
+          singleLabel: "请填写完整的主机名，例如 nat-us-28tz.example.net。",
           emptyLabel: "主机名里有空的一段（连着两个点）。",
           labelTooLong: "主机名的每一段最多 63 个字符。",
           hyphen: "主机名的每一段不能以连字符开头或结尾。",

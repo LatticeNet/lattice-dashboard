@@ -77,7 +77,7 @@ export default {
         },
       },
       routes: {
-        hostPlaceholder: "Hostname (e.g. app.roobli.org)",
+        hostPlaceholder: "Hostname (e.g. app.example.org)",
         originPlaceholder: "Upstream (e.g. http://10.66.0.14:8080)",
         publish: "Publish route",
         empty: "No unified edge routes published yet.",
@@ -819,8 +819,8 @@ export default {
       explore: {
         lensLabel: "What to read",
         queryLabel: "Query",
-        queryPlaceholder: "node:legend-sg reason:timeout dest:example.com stalled, or any text",
-        queryPlaceholderLog: "node:legend-sg source:sing-box, or text the line contains",
+        queryPlaceholder: "node:origin-sg reason:timeout dest:example.com stalled, or any text",
+        queryPlaceholderLog: "node:origin-sg source:sing-box, or text the line contains",
         clearQuery: "Clear the query",
         apply: "Search",
         filtersHint: "Each choice becomes a token in the query field.",

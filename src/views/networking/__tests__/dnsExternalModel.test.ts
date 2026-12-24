@@ -25,7 +25,7 @@ function deployment(over: Partial<DNSDeploymentView>): DNSDeploymentView {
   return {
     id: "dns_1",
     name: "resolver",
-    node_id: "node_ob46mh4ltshdpkhc",
+    node_id: "node_samplea2samplea2",
     engine: "coredns",
     listen_port: 53,
     enable_udp: true,
@@ -50,7 +50,7 @@ test("an observed engine is recognised by its engine word, whatever its case", (
 });
 
 test("an observed record offers neither plan nor publish", () => {
-  const observed = deployment({ engine: "external", hostname: "dns.roobli.org" });
+  const observed = deployment({ engine: "external", hostname: "dns.example.org" });
   assert.equal(canPlanDeployment(observed), false);
   assert.equal(canPublishDeployment(observed), false);
 
@@ -132,7 +132,7 @@ test("the drift findings are read in the sheet, not squeezed into the Reality ce
 const externalForm = {
   id: "dns_2",
   name: "lan resolver",
-  node_id: "node_ob46mh4ltshdpkhc",
+  node_id: "node_samplea2samplea2",
   hostname: " resolver.lan.example ",
   listeners: [{ protocol: "udp", port: "53" }, { protocol: "tcp", port: 6053 }],
   cert_not_after: "2026-11-17",
@@ -188,12 +188,12 @@ test("DnsView builds the observed body through the carrying builder", () => {
 // ── The observed hostname ─────────────────────────────────────────────────
 
 test("an unqualified observed hostname is named as such, not just marked red", () => {
-  assert.equal(externalHostnameProblem("dns-malibu"), "not_fqdn");
+  assert.equal(externalHostnameProblem("dns-harbor"), "not_fqdn");
   assert.equal(externalHostnameProblem("  "), "empty");
   assert.equal(externalHostnameProblem(""), "empty");
-  assert.equal(externalHostnameProblem(" dns.roobli.org "), undefined);
-  assert.equal(isExternalHostnameValid("dns-malibu"), false);
-  assert.equal(isExternalHostnameValid("dns.roobli.org"), true);
+  assert.equal(externalHostnameProblem(" dns.example.org "), undefined);
+  assert.equal(isExternalHostnameValid("dns-harbor"), false);
+  assert.equal(isExternalHostnameValid("dns.example.org"), true);
 });
 
 test("the observed hostname field says what is wrong and points a reader at it", () => {
@@ -237,11 +237,11 @@ test("the hostname cell prints the whole hostname", () => {
 
 const NOW = new Date("2026-09-04T00:00:00Z");
 
-/** The production watch: dns.roobli.org on the DoH port, linked to the record. */
+/** The production watch: dns.example.org on the DoH port, linked to the record. */
 const watch60: DNSCertCheckView = {
   monitor_id: "mon_tls_dns",
-  name: "operator dnsproxy certificate (dns.roobli.org:8443)",
-  target: "dns.roobli.org:8443",
+  name: "operator dnsproxy certificate (dns.example.org:8443)",
+  target: "dns.example.org:8443",
   threshold_days: 60,
   enabled: true,
 };
@@ -309,7 +309,7 @@ test("an unwatched row states that, rather than inventing a verdict nothing acts
 
 test("a measure offers every tcp listener and ticks the ones that look like DoT or DoH", () => {
   const dep = {
-    hostname: "DNS.roobli.org",
+    hostname: "DNS.example.org",
     listeners: [
       { protocol: "udp", port: 53 },
       { protocol: "tcp", port: 53 },
@@ -317,7 +317,7 @@ test("a measure offers every tcp listener and ticks the ones that look like DoT 
       { protocol: "tcp", port: 2053 },
       { protocol: "tcp", port: 8443 },
     ],
-    cert_checks: [{ ...watch60, target: "dns.roobli.org:8443" }],
+    cert_checks: [{ ...watch60, target: "dns.example.org:8443" }],
   };
   const candidates = certPortCandidates(dep);
   assert.deepEqual(
@@ -329,11 +329,11 @@ test("a measure offers every tcp listener and ticks the ones that look like DoT 
       [8443, true, "mon_tls_dns"],
     ],
   );
-  assert.deepEqual(certPortCandidates({ hostname: "dns.roobli.org", listeners: [{ protocol: "udp", port: 853 }] }), []);
+  assert.deepEqual(certPortCandidates({ hostname: "dns.example.org", listeners: [{ protocol: "udp", port: 853 }] }), []);
 });
 
 test("a record is measured only against a name, never an address", () => {
-  assert.equal(measureBlock({ hostname: "dns.roobli.org" }), undefined);
+  assert.equal(measureBlock({ hostname: "dns.example.org" }), undefined);
   assert.equal(measureBlock({ hostname: " " }), "no_hostname");
   assert.equal(measureBlock({}), "no_hostname");
   assert.equal(measureBlock({ hostname: "203.0.113.5" }), "address");

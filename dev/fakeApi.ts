@@ -125,8 +125,8 @@ function planSshPort(a: ApprovalView | undefined): number {
 
 // Two of the failed-arm nodes misbehave on purpose so the batch outcome shows
 // every kind at once: one is refused by the pre-check, one fails outright.
-const LINT_BLOCKED = nodeByName("[Metix]-DMIT-1")?.id;
-const PLAN_FAILS = nodeByName("[Metix]-Oracle-KIX-arm")?.id;
+const LINT_BLOCKED = nodeByName("[Team-B]-DOOR-1")?.id;
+const PLAN_FAILS = nodeByName("[Team-B]-Ocr-KIX-arm")?.id;
 
 const principal: Principal = {
   actor_id: "cdcd",
@@ -259,7 +259,7 @@ export const api = {
     list: () =>
       FAIL_NODES
         ? delay(undefined).then(() => {
-            throw new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.roobli.org (nodes)");
+            throw new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.example.org (nodes)");
           })
         : delay({ nodes: NO_NODES ? [] : (toApiNodes(state.nodes) as Node[]) }),
     capabilities: () => delay({ capabilities: state.capabilities.map((c) => ({ ...c })), known: [] }),

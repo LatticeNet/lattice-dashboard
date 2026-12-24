@@ -15,7 +15,7 @@
 export type ControlPlaneKind = "local" | "remote";
 
 export interface ControlPlaneIdentity {
-  /** The host as an operator says it: "lattice.roobli.org", "localhost:5273". */
+  /** The host as an operator says it: "lattice.example.org", "localhost:5273". */
   host: string;
   kind: ControlPlaneKind;
   /** Server build, when it has been read. Empty until then. Never guessed. */

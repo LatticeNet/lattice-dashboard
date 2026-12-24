@@ -24,7 +24,7 @@
  * methods its agent runs (two agents too old for ICMP, one host that refuses
  * it), plan pairs name their method and reason, and plan nodes their ICMP
  * target. `?m2a=auto` also saves the path set on Auto, and on `?paths=three`
- * pins cd-volcengine-shanghai (an agent too old for ICMP) to ICMP.
+ * pins team-a-mirror-shanghai (an agent too old for ICMP) to ICMP.
  *
  * `?m2b=1` answers as a design 29 M2b server (dev/beaconShapes.ts), and
  * implies `?m2a=1`: agents of this release also run the beacon client and
@@ -61,10 +61,10 @@ export const SOURCE_NODE: Node | undefined =
   LATENCY_SHAPE === "nosource" || (!PARAMS.has("latency") && !PARAMS.has("paths"))
     ? undefined
     : ({
-        ...NODES.find((n) => n.name === "[cd]-volcengine-shanghai")!,
+        ...NODES.find((n) => n.name === "[team-a]-mirror-shanghai")!,
         id: SOURCE_ID,
         name: SOURCE_NAME,
-        tags: ["cd", "HOME"],
+        tags: ["team-a", "HOME"],
         public_ip: "203.0.113.200",
         geo: { country: "CN", region: "Shanghai", city: "Shanghai", lat: 31.2, lon: 121.5, source: "operator" },
       } as Node);
@@ -75,9 +75,9 @@ const id = (name: string) => nodeByName(name)?.id ?? name;
 
 export const M2A = (PARAMS.get("m2a") ?? (M2B ? "1" : "")) as "" | "1" | "auto";
 /** Agents older than M2a: the server reads their methods as tcp and http. */
-const TOO_OLD = new Set(["[cd]-volcengine-shanghai", "[Metix]-mkcloud-hr-iplc"]);
+const TOO_OLD = new Set(["[team-a]-mirror-shanghai", "[Team-B]-portal-hr-iplc"]);
 /** A host whose ping_group_range excludes the agent's group. */
-const ICMP_REFUSED = new Set(["[cd]-Oracle-KIX-arm"]);
+const ICMP_REFUSED = new Set(["[team-a]-Ocr-KIX-arm"]);
 
 /** The probe facts an M2a server lists on a node: the effective methods, and the host's refusals. */
 export function probeFacts(node: Pick<Node, "name"> & Partial<Pick<Node, "public_ip">>): Pick<Node, "probe_methods" | "probe_refusals" | "beacon"> {
@@ -127,13 +127,13 @@ const ipv4Of = (node: Node) => (node.public_ip && /^\d+\.\d+\.\d+\.\d+$/.test(no
 
 /** Nodes with nothing a TCP probe may dial, and why. */
 const NOT_PROBEABLE: Record<string, string> = {
-  "[cd]-Oracle-KIX-arm": "udp_only",
-  "[Metix]-Aaitr-Frontier-NAT": "no_public_address",
+  "[team-a]-Ocr-KIX-arm": "udp_only",
+  "[Team-B]-Cache-Fiber-NAT": "no_public_address",
   // A target only on the paths renders (dev/pathsFixture.ts), which include it.
-  "[cd]-homeserver": "no_tcp_line",
+  "[team-a]-homeserver": "no_tcp_line",
 };
 /** Offline nodes keep the address their monitor had. */
-const LAST_KNOWN = new Set(["[Metix]-DMIT-4"]);
+const LAST_KNOWN = new Set(["[Team-B]-DOOR-4"]);
 
 /**
  * `?topo=many`: 280 more invented nodes across nine cities, so the Topology
@@ -182,10 +182,10 @@ function region(node: Node): string {
 
 /** The 20 targets of the saved shapes; every other overseas node is excluded. */
 const TARGETS = new Set([
-  "[cd]-DMIT-pro-malibu", "[cd]-hetzner-fsn", "[cd]-hetzner-hel", "[cd]-racknerd-la", "[cd]-bandwagon-dc6",
-  "[cd]-vultr-syd", "[cd]-linode-sgp", "[cd]-Akkocloud-UK-London-KVM", "[cd]-Oracle-KIX-arm", "[cd]-gomami-hk-turin-mini",
-  "[cd]-qqpw-vds-cd1", "[cd]-xenolith-jp-nat", "[cd]-cloudcone-la", "[Metix]-DMIT-1", "[Metix]-DMIT-4",
-  "[Metix]-DMIT-eb-wee", "[Metix]-Aaitr-ATT-VDS", "[Metix]-Aaitr-Frontier-NAT", "[Metix]-VIRCS-ATT-VDS", "[OpenJobs-Data]-TiDB-1",
+  "[team-a]-DOOR-pro-harbor", "[team-a]-harvest-fsn", "[team-a]-harvest-hel", "[team-a]-render-la", "[team-a]-backup-dc6",
+  "[team-a]-video-syd", "[team-a]-log-sgp", "[team-a]-Depot-UK-London-KVM", "[team-a]-Ocr-KIX-arm", "[team-a]-gate-hk-metro-mini",
+  "[team-a]-queue-vds-vm1", "[team-a]-xenolith-jp-nat", "[team-a]-cron-la", "[Team-B]-DOOR-1", "[Team-B]-DOOR-4",
+  "[Team-B]-DOOR-lb-two", "[Team-B]-Cache-DSL-VDS", "[Team-B]-Cache-Fiber-NAT", "[Team-B]-STORE-DSL-VDS", "[Workshop-Data]-TiDB-1",
 ]);
 function overseasBeyondTwenty(): string[] {
   return NODES.filter((n) => region(n) === "outside_mainland" && !TARGETS.has(n.name)).map((n) => n.id);
@@ -196,23 +196,23 @@ function overseasBeyondTwenty(): string[] {
  * outside mainland China plus five included by hand, 33 targets as
  * production has, with one path paused; three sources in `three`.
  */
-const PATHS_INCLUDED = ["[cd]-homeserver", "[OpenJobs-Data]-tmp", "[OpenJobs-Data]-gpu-box", "[cd]-volcengine-shanghai", "[Metix]-mkcloud-hr-iplc"];
+const PATHS_INCLUDED = ["[team-a]-homeserver", "[Workshop-Data]-tmp", "[Workshop-Data]-gpu-box", "[team-a]-mirror-shanghai", "[Team-B]-portal-hr-iplc"];
 
 export function initialConfig(): { config: LatencyProbeConfig; stored: boolean } {
   const base: LatencyProbeConfig = { enabled: true, interval_sec: 60, timeout_sec: 5, sources: [SOURCE_ID], auto_targets: true, version: 4, updated_by: "cdcd", updated_at: iso(-3 * HOUR) };
   const paths = PARAMS.get("paths");
   if (paths && paths !== "old") {
-    const three = [SOURCE_ID, id("[cd]-volcengine-shanghai"), id("[Metix]-mkcloud-hr-iplc")];
+    const three = [SOURCE_ID, id("[team-a]-mirror-shanghai"), id("[Team-B]-portal-hr-iplc")];
     // ?paths=six: three more sources, so Topology's picker draws the first four of six (design 29 D13).
-    const six = [...three, id("[cd]-hetzner-fsn"), id("[cd]-racknerd-la"), id("[cd]-DMIT-pro-malibu")];
+    const six = [...three, id("[team-a]-harvest-fsn"), id("[team-a]-render-la"), id("[team-a]-DOOR-pro-harbor")];
     const sources = (paths === "three" ? three : paths === "six" ? six : [SOURCE_ID]).sort();
     const config: LatencyProbeConfig = {
       ...base,
       sources: paths === "empty" ? [] : sources,
       include_targets: PATHS_INCLUDED.map(id).sort(),
-      exclude_targets: [id("[cd]-mac-air")],
-      disabled_pairs: [{ source: SOURCE_ID, target: id("[cd]-vultr-syd") }],
-      ...(M2A === "auto" ? { method: "auto", ...(paths === "three" ? { source_methods: { [id("[cd]-volcengine-shanghai")]: "icmp" } } : {}) } : {}),
+      exclude_targets: [id("[team-a]-mac-air")],
+      disabled_pairs: [{ source: SOURCE_ID, target: id("[team-a]-video-syd") }],
+      ...(M2A === "auto" ? { method: "auto", ...(paths === "three" ? { source_methods: { [id("[team-a]-mirror-shanghai")]: "icmp" } } : {}) } : {}),
       ...(PARAMS.get("pin") === "beacon" ? { method: M2A === "auto" ? "auto" : undefined, source_methods: { [SOURCE_ID]: "beacon" } } : {}),
     };
     return { config, stored: true };
@@ -224,13 +224,13 @@ export function initialConfig(): { config: LatencyProbeConfig; stored: boolean }
       return { config: { ...base, sources: [], version: 0, updated_by: undefined, updated_at: undefined }, stored: false };
     case "three":
       return {
-        config: { ...base, sources: [SOURCE_ID, id("[cd]-volcengine-shanghai"), id("[Metix]-mkcloud-hr-iplc")].sort(), exclude_targets: overseasBeyondTwenty(), disabled_pairs: [{ source: SOURCE_ID, target: id("[cd]-vultr-syd") }] },
+        config: { ...base, sources: [SOURCE_ID, id("[team-a]-mirror-shanghai"), id("[Team-B]-portal-hr-iplc")].sort(), exclude_targets: overseasBeyondTwenty(), disabled_pairs: [{ source: SOURCE_ID, target: id("[team-a]-video-syd") }] },
         stored: true,
       };
     case "off":
       return { config: { ...base, enabled: false, exclude_targets: overseasBeyondTwenty() }, stored: true };
     default:
-      return { config: { ...base, exclude_targets: overseasBeyondTwenty(), disabled_pairs: [{ source: SOURCE_ID, target: id("[cd]-vultr-syd") }] }, stored: true };
+      return { config: { ...base, exclude_targets: overseasBeyondTwenty(), disabled_pairs: [{ source: SOURCE_ID, target: id("[team-a]-video-syd") }] }, stored: true };
   }
 }
 
@@ -319,8 +319,8 @@ export function planFor(config: LatencyProbeConfig, stored: boolean): LatencyPro
       planNodes.push({ ...pn, target: active.length ? "probed" : "not_probeable", endpoint_note: note });
       continue;
     }
-    pn.endpoint = `${node.public_ip ?? "203.0.113.1"}:${node.name.toLowerCase().includes("nat") || node.name.includes("qqpw") ? 50100 : 443}`;
-    pn.protocol = node.name.includes("Aaitr") ? "anytls" : "vless";
+    pn.endpoint = `${node.public_ip ?? "203.0.113.1"}:${node.name.toLowerCase().includes("nat") || node.name.includes("queue") ? 50100 : 443}`;
+    pn.protocol = node.name.includes("Cache") ? "anytls" : "vless";
     pn.line_name = `${pn.protocol}-reality-443`;
     pn.monitor_id = monitorId;
     if (LAST_KNOWN.has(node.name)) pn.endpoint_note = "last_known";
@@ -380,13 +380,13 @@ function baseMs(node: Node | undefined): number {
 
 /**
  * What happened on a pair, by target name. On `?paths=` the paths harness
- * (dev/pathsFixture.ts) makes VIRCS lossy, degraded on M3, so the rollups the
+ * (dev/pathsFixture.ts) makes STORE lossy, degraded on M3, so the rollups the
  * Map reads beside it say lossy too rather than all failing.
  */
 function behaviour(targetName: string): "normal" | "lossy" | "failing" | "partial" | "dark" {
-  if (targetName === "[Metix]-Aaitr-ATT-VDS") return "lossy";
-  if (targetName === "[Metix]-VIRCS-ATT-VDS") return PARAMS.has("paths") ? "lossy" : "failing";
-  if (targetName === "[cd]-cloudcone-la") return "partial";
+  if (targetName === "[Team-B]-Cache-DSL-VDS") return "lossy";
+  if (targetName === "[Team-B]-STORE-DSL-VDS") return PARAMS.has("paths") ? "lossy" : "failing";
+  if (targetName === "[team-a]-cron-la") return "partial";
   if (LAST_KNOWN.has(targetName)) return "dark";
   return "normal";
 }

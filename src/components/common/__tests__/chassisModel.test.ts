@@ -36,10 +36,10 @@ test("a table with no rows and no filter draws no search; a filter that emptied 
 });
 
 test("the typed name must match exactly once the ends are trimmed", () => {
-  assert.equal(typedConfirmMatches("docs.roobli.org", "docs.roobli.org"), true);
-  assert.equal(typedConfirmMatches("  docs.roobli.org ", "docs.roobli.org"), true);
-  assert.equal(typedConfirmMatches("Docs.roobli.org", "docs.roobli.org"), false);
-  assert.equal(typedConfirmMatches("docs", "docs.roobli.org"), false);
+  assert.equal(typedConfirmMatches("docs.example.org", "docs.example.org"), true);
+  assert.equal(typedConfirmMatches("  docs.example.org ", "docs.example.org"), true);
+  assert.equal(typedConfirmMatches("Docs.example.org", "docs.example.org"), false);
+  assert.equal(typedConfirmMatches("docs", "docs.example.org"), false);
   assert.equal(typedConfirmMatches("", ""), false);
   assert.equal(typedConfirmMatches("anything", undefined), true);
 });
@@ -52,8 +52,8 @@ test("each destructive class gets its treatment", () => {
 });
 
 test("a node shows by name, and an id the page does not know is shortened and marked", () => {
-  const nodes = [{ id: "node_001f596b", name: "[cd]-Aaitr-ATT-VDS" }, { id: "node_nameless" }];
-  assert.deepEqual(nodeDisplay("node_001f596b", nodes), { text: "[cd]-Aaitr-ATT-VDS", known: true });
+  const nodes = [{ id: "node_001f596b", name: "[team-a]-Cache-DSL-VDS" }, { id: "node_nameless" }];
+  assert.deepEqual(nodeDisplay("node_001f596b", nodes), { text: "[team-a]-Cache-DSL-VDS", known: true });
   assert.deepEqual(nodeDisplay("node_0123456789abcdef", nodes), { text: "node_0123456", known: false });
   assert.deepEqual(nodeDisplay("node_nameless", nodes), { text: "node_nameles", known: true });
   assert.deepEqual(nodeDisplay("n1", undefined), { text: "n1", known: false });

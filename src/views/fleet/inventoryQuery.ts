@@ -22,7 +22,7 @@ export const INVENTORY_QUERY_EXAMPLES = [
   { key: "renewing", query: "renews_in<30d sort:renews_in" },
   { key: "unpriced", query: "billing:unpriced,unprofiled" },
   { key: "pricey", query: "price>20 sort:-price" },
-  { key: "vendor", query: "vendor:dmit -is:autoroll" },
+  { key: "vendor", query: "vendor:door -is:autoroll" },
 ] as const;
 
 const hint = (key: string) => `fleet.inventory.query.fields.${key}`;

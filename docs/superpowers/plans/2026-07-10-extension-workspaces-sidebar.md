@@ -113,7 +113,7 @@
 
 ## Task 9: Real Chrome production acceptance
 
-- [ ] Use the user's local authenticated Chrome session at `https://lattice.roobli.org`.
+- [ ] Use the user's local authenticated Chrome session at `https://lattice.example.org`.
 - [ ] Verify Console has no plugin destinations and Extensions is visually distinct and flat.
 - [ ] Open NetGuard and WireGuard routes and verify their first-class configuration surfaces render.
 - [ ] Verify VPN Manage remains flat across vpn-core and Sub-Store packages.

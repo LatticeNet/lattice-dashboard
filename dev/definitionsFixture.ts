@@ -47,7 +47,7 @@ function probeGate(node: DefinitionNode | undefined, kind: string): string {
 
 /** model.MonitorPacketsPerSecondMax: packets a second one source may send one address across its checks. */
 const BUDGET = 2;
-const BUSY_SOURCE = "[cd]-qqpw-vds-cd1";
+const BUSY_SOURCE = "[team-a]-queue-vds-vm1";
 const BUSY_LOAD = 1.9;
 
 function hash(text: string): string {
@@ -247,13 +247,13 @@ export function fleetMeshOf(plan: LatencyProbePlan, stored: boolean): CheckFleet
 export function seedDefinitions(nodes: readonly DefinitionNode[], groupIds: readonly string[], at: (offsetMs: number) => string): CheckDefinition[] {
   const id = (name: string) => nodes.find((n) => n.name === name)?.id;
   const some = (...names: string[]) => names.map(id).filter((x): x is string => Boolean(x));
-  const sources: TargetSelector = { nodes: some("[cd]-volcengine-shanghai", BUSY_SOURCE, "[cd]-homeserver") };
+  const sources: TargetSelector = { nodes: some("[team-a]-mirror-shanghai", BUSY_SOURCE, "[team-a]-homeserver") };
   const ping: CheckDefinition = {
     id: "chk_apac_ping",
     name: "Ping APAC from domestic",
     type: "icmp",
     sources,
-    targets: { nodes: some("[cd]-xenolith-jp-nat", "[cd]-linode-sgp", "[cd]-gomami-hk-turin-mini") },
+    targets: { nodes: some("[team-a]-xenolith-jp-nat", "[team-a]-log-sgp", "[team-a]-gate-hk-metro-mini") },
     interval_sec: 10,
     timeout_sec: 5,
     packets: 3,
@@ -287,4 +287,4 @@ export function seedDefinitions(nodes: readonly DefinitionNode[], groupIds: read
 }
 
 /** The node that left the ping's set before the harness opened, kept paused with its history. */
-export const SEED_LEFT_TARGET = "[cd]-hetzner-hel";
+export const SEED_LEFT_TARGET = "[team-a]-harvest-hel";

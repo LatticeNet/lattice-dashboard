@@ -244,7 +244,7 @@ export const EMPTY_EVIDENCE_QUERY: EvidenceQuery = {
 };
 
 /**
- * Names in, identifiers out, and back. An operator types `node:legend-sg`;
+ * Names in, identifiers out, and back. An operator types `node:origin-sg`;
  * the request carries the node id. Each resolver returns undefined for a value
  * it does not know, and the parser then keeps the value as typed (it may be an
  * id) and reports it, rather than dropping a filter the operator asked for.
@@ -419,7 +419,7 @@ export function connectionOnlyTokens(query: EvidenceQuery): EvidenceTokenKey[] {
 
 /**
  * Free text over the fields a connection row shows. Every word must appear
- * somewhere, case-insensitive: "legend 443" finds a legend-sg row to port 443.
+ * somewhere, case-insensitive: "origin 443" finds a origin-sg row to port 443.
  */
 export function connMatchesText(fields: readonly string[], text: string): boolean {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);

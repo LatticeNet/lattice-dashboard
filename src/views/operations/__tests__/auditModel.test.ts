@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { parseTokens, readTokenQuery } from "../../../lib/queryTokens.ts";
 import { AUDIT_GRAMMAR, auditRequest, auditScan, changesExclusions, exclusionsIgnored, readStoredVerify } from "../auditModel.ts";
 
-const tokens = (text: string) => parseTokens(text, AUDIT_GRAMMAR, { node: { toId: (v) => (v === "[cd]-DMIT-2" ? "node_dmit2" : undefined) } });
+const tokens = (text: string) => parseTokens(text, AUDIT_GRAMMAR, { node: { toId: (v) => (v === "[team-a]-DOOR-2" ? "node_door2" : undefined) } });
 
 test("Changes hides node flips and observe events inside the server's scan", () => {
   const params = auditRequest({ layer: "changes", tokens: tokens(""), window: { from: "2026-09-29T12:00:00.000Z" }, offset: 0 });
@@ -20,14 +20,14 @@ test("Changes hides node flips and observe events inside the server's scan", () 
 test("All events sends the question as asked, keys mapped to the server's parameters", () => {
   const params = auditRequest({
     layer: "all",
-    tokens: tokens("node:[cd]-DMIT-2 actor:cdcd action:task.* decision:deny scope:task:run trace:req_9zk sudo"),
+    tokens: tokens("node:[team-a]-DOOR-2 actor:cdcd action:task.* decision:deny scope:task:run trace:req_9zk sudo"),
     window: {},
     offset: 50,
   });
   assert.deepEqual(params, {
     limit: 50,
     offset: 50,
-    node_id: "node_dmit2",
+    node_id: "node_door2",
     actor_id: "cdcd",
     action: "task.*",
     decision: "deny",
@@ -45,8 +45,8 @@ test("a question about flips or observe events is answered in Changes, not empti
 });
 
 test("the address holds the server's own keys", () => {
-  const read = readTokenQuery({ node_id: "node_dmit2", correlation_id: "req_1", q: "x" }, AUDIT_GRAMMAR);
-  assert.deepEqual(read.values, { node: "node_dmit2", trace: "req_1" });
+  const read = readTokenQuery({ node_id: "node_door2", correlation_id: "req_1", q: "x" }, AUDIT_GRAMMAR);
+  assert.deepEqual(read.values, { node: "node_door2", trace: "req_1" });
   assert.equal(read.text, "x");
 });
 

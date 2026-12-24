@@ -13,10 +13,10 @@
  * it, the one neighbouring page that can be shown working with a demo, and the
  * one that cannot be shown working at all.
  *
- * The fixture is the production shape, not invented traffic. dns.roobli.org
- * really is dnsproxy on [cd]-DMIT-pro-malibu holding udp/tcp 53, tcp 2053 and
+ * The fixture is the production shape, not invented traffic. dns.example.org
+ * really is dnsproxy on [team-a]-DOOR-pro-harbor holding udp/tcp 53, tcp 2053 and
  * tcp 8443, with a certificate reported as expiring 2026-11-17, and the fleet
- * really does run unbound on [cd]-xenolith-jp-NAT. The drift row is the one
+ * really does run unbound on [team-a]-xenolith-jp-NAT. The drift row is the one
  * deliberate departure: it is the state a page cannot be checked without.
  */
 import type {
@@ -55,13 +55,13 @@ interface FleetEntry {
 }
 
 const FLEET: FleetEntry[] = [
-  { id: "node_ob46mh4ltshdpkhc", name: "[cd]-DMIT-pro-malibu", ip: "154.17.12.165", country: "US", lat: 34.0522, lon: -118.2437 },
-  { id: "node_pk6zjl4rf6cpmzgz", name: "[Metix]-VIRCS-ATT-VDS", ip: "12.22.163.232", country: "US", lat: 33.6839, lon: -117.7947 },
-  { id: "xenolith-jp", name: "[cd]-xenolith-jp-NAT", ip: "126.66.31.1", country: "JP", lat: 35.6549, lon: 139.6946 },
-  { id: "dmit-1", name: "[Metix]-DMIT-1", ip: "64.186.230.101", country: "US", lat: 34.0522, lon: -118.2437 },
-  { id: "dmit-eb-wee", name: "[cd]-DMIT-eb-wee", ip: "154.17.233.187", country: "US", lat: 42.6526, lon: -73.7562 },
-  { id: "gomami-jpn", name: "[Metix]-gomami-jp-pulse-mini", ip: "103.112.1.30", country: "JP", lat: 35.6549, lon: 139.6946 },
-  { id: "legend-sg", name: "[cd]-LegendVPS-SG-EVO", ip: "77.93.91.41", country: "SG", lat: 1.3554, lon: 103.8677 },
+  { id: "node_samplea2samplea2", name: "[team-a]-DOOR-pro-harbor", ip: "192.0.2.103", country: "US", lat: 34.0522, lon: -118.2437 },
+  { id: "node_sampleb2sampleb2", name: "[Team-B]-STORE-DSL-VDS", ip: "192.0.2.101", country: "US", lat: 33.6839, lon: -117.7947 },
+  { id: "xenolith-jp", name: "[team-a]-xenolith-jp-NAT", ip: "192.0.2.125", country: "JP", lat: 35.6549, lon: 139.6946 },
+  { id: "door-1", name: "[Team-B]-DOOR-1", ip: "192.0.2.115", country: "US", lat: 34.0522, lon: -118.2437 },
+  { id: "door-lb-two", name: "[team-a]-DOOR-lb-two", ip: "192.0.2.116", country: "US", lat: 42.6526, lon: -73.7562 },
+  { id: "gate-jpn", name: "[Team-B]-gate-jp-light-mini", ip: "192.0.2.107", country: "JP", lat: 35.6549, lon: 139.6946 },
+  { id: "origin-sg", name: "[team-a]-OriginVPS-SG-EVO", ip: "192.0.2.102", country: "SG", lat: 1.3554, lon: 103.8677 },
 ];
 
 const nodes: Node[] = FLEET.map((entry) => ({
@@ -82,17 +82,17 @@ const nodes: Node[] = FLEET.map((entry) => ({
 // deployment of its own waiting for an approval.
 const deployments: DNSDeploymentView[] = [
   {
-    id: "dns_observed_malibu",
-    name: "roobli public resolver",
-    node_id: "node_ob46mh4ltshdpkhc",
-    node_name: "[cd]-DMIT-pro-malibu",
+    id: "dns_observed_harbor",
+    name: "example public resolver",
+    node_id: "node_samplea2samplea2",
+    node_name: "[team-a]-DOOR-pro-harbor",
     engine: "external",
     listen_port: 53,
     enable_udp: true,
     enable_tcp: true,
     exposure: "public",
     zones: [],
-    hostname: "dns.roobli.org",
+    hostname: "dns.example.org",
     listeners: [
       { protocol: "tcp", port: 53, process: "dnsproxy" },
       { protocol: "udp", port: 53, process: "dnsproxy" },
@@ -116,7 +116,7 @@ const deployments: DNSDeploymentView[] = [
     id: "dns_observed_xenolith",
     name: "xenolith lan resolver",
     node_id: "xenolith-jp",
-    node_name: "[cd]-xenolith-jp-NAT",
+    node_name: "[team-a]-xenolith-jp-NAT",
     engine: "external",
     listen_port: 53,
     enable_udp: true,
@@ -140,8 +140,8 @@ const deployments: DNSDeploymentView[] = [
     drift: {
       status: "drift",
       findings: [
-        "tcp/6053 is not listening on [cd]-xenolith-jp-NAT (reality collected 2026-09-04T12:41:00Z)",
-        "udp/53 on [cd]-xenolith-jp-NAT is owned by dnsproxy, recorded as unbound",
+        "tcp/6053 is not listening on [team-a]-xenolith-jp-NAT (reality collected 2026-09-04T12:41:00Z)",
+        "udp/53 on [team-a]-xenolith-jp-NAT is owned by dnsproxy, recorded as unbound",
       ],
       reality_collected_at: iso(-19 * MINUTE),
     },
@@ -153,10 +153,10 @@ const deployments: DNSDeploymentView[] = [
     updated_at: iso(-3 * DAY),
   },
   {
-    id: "dns_coredns_vircs",
+    id: "dns_coredns_store",
     name: "lattice-internal",
-    node_id: "node_pk6zjl4rf6cpmzgz",
-    node_name: "[Metix]-VIRCS-ATT-VDS",
+    node_id: "node_sampleb2sampleb2",
+    node_name: "[Team-B]-STORE-DSL-VDS",
     engine: "coredns",
     engine_version: "1.11.3",
     listen_port: 53,
@@ -183,8 +183,8 @@ const geoRoutings: GeoRouting[] = [
     id: "geo_demo_preview",
     name: "demo-geo-preview",
     hostname: "demo-geo.invalid",
-    node_ids: ["dmit-1", "dmit-eb-wee", "gomami-jpn", "legend-sg"],
-    dns_node_ids: ["node_pk6zjl4rf6cpmzgz"],
+    node_ids: ["door-1", "door-lb-two", "gate-jpn", "origin-sg"],
+    dns_node_ids: ["node_sampleb2sampleb2"],
     ttl: 60,
     strategy: "geoip",
     status: "configured",
@@ -207,16 +207,16 @@ const geoPlan: GeoRoutingPlanView = {
   strategy: "geoip",
   sha256: "b41f0e5025e19eebccb96b9a7b54bba6bf8daeb3ae264d5809b6aa9fdf4939d9",
   warnings: [
-    "no self-host DNS deployment runs on [Metix]-VIRCS-ATT-VDS, so nothing would load this zone today",
+    "no self-host DNS deployment runs on [Team-B]-STORE-DSL-VDS, so nothing would load this zone today",
   ],
   continent_choice: {
-    AF: "legend-sg",
-    AN: "legend-sg",
-    AS: "gomami-jpn",
-    EU: "dmit-eb-wee",
-    NA: "dmit-1",
-    OC: "legend-sg",
-    SA: "dmit-eb-wee",
+    AF: "origin-sg",
+    AN: "origin-sg",
+    AS: "gate-jpn",
+    EU: "door-lb-two",
+    NA: "door-1",
+    OC: "origin-sg",
+    SA: "door-lb-two",
   },
   config: `demo-geo.invalid {
     geoip /etc/coredns/GeoLite2-City.mmdb
@@ -226,8 +226,8 @@ const geoPlan: GeoRoutingPlanView = {
     }
     hosts {
         ttl 60
-        77.93.91.41 demo-geo.invalid
-        2a14:7dc0:102:10a5::2f demo-geo.invalid
+        192.0.2.102 demo-geo.invalid
+        2001:db8:102:10a5::2f demo-geo.invalid
         no_reverse
         fallthrough
     }
@@ -240,7 +240,7 @@ demo-geo.invalid {
     }
     hosts {
         ttl 60
-        103.112.1.30 demo-geo.invalid
+        192.0.2.107 demo-geo.invalid
         no_reverse
         fallthrough
     }
@@ -253,8 +253,8 @@ demo-geo.invalid {
     }
     hosts {
         ttl 60
-        154.17.233.187 demo-geo.invalid
-        2605:52c0:1:df3:1cb4:1fff:fe8d:56b8 demo-geo.invalid
+        192.0.2.116 demo-geo.invalid
+        2001:db8:1:df3:1cb4:1fff:fe8d:56b8 demo-geo.invalid
         no_reverse
         fallthrough
     }
@@ -267,8 +267,8 @@ demo-geo.invalid {
     }
     hosts {
         ttl 60
-        64.186.230.101 demo-geo.invalid
-        2605:52c0:2:4d94:be24:11ff:fe26:850d demo-geo.invalid
+        192.0.2.115 demo-geo.invalid
+        2001:db8:2:4d94:be24:11ff:fe26:850d demo-geo.invalid
         no_reverse
         fallthrough
     }
@@ -280,9 +280,9 @@ demo-geo.invalid {
 const monitors: MonitorView[] = [
   {
     id: "mon_tls_dns",
-    name: "dns.roobli.org certificate",
+    name: "dns.example.org certificate",
     type: "tls",
-    target: "dns.roobli.org:8443",
+    target: "dns.example.org:8443",
     interval_sec: 3600,
     timeout_sec: 10,
     threshold_days: 30,
@@ -293,13 +293,13 @@ const monitors: MonitorView[] = [
   },
   {
     id: "mon_tcp_dns",
-    name: "dns.roobli.org plain DNS",
+    name: "dns.example.org plain DNS",
     type: "tcp",
-    target: "154.17.12.165:53",
+    target: "192.0.2.103:53",
     interval_sec: 60,
     timeout_sec: 5,
     assign_all: false,
-    node_ids: ["dmit-1", "gomami-jpn"],
+    node_ids: ["door-1", "gate-jpn"],
     enabled: true,
     created_at: iso(-6 * DAY),
     updated_at: iso(-6 * DAY),
@@ -323,11 +323,11 @@ function tcpResults(): MonitorResult[] {
     const failing = index === 9 || index === 10;
     return {
       monitor_id: "mon_tcp_dns",
-      node_id: index % 2 === 0 ? "dmit-1" : "gomami-jpn",
+      node_id: index % 2 === 0 ? "door-1" : "gate-jpn",
       at: iso(-(24 - index) * 5 * MINUTE),
       success: !failing,
       latency_ms: failing ? 0 : 41 + ((index * 13) % 60),
-      ...(failing ? { error: "dial tcp 154.17.12.165:53: i/o timeout" } : {}),
+      ...(failing ? { error: "dial tcp 192.0.2.103:53: i/o timeout" } : {}),
     };
   });
 }

@@ -3,7 +3,7 @@
  * groups, so the nodes are a field: `node:` matches the names of a group's
  * members, the ones a selector resolves included.
  *
- *   node:hetzner offline>0 sort:-members
+ *   node:harvest offline>0 sort:-members
  *
  * Pure, like the sibling models: no Vue, no i18n.
  */
@@ -13,7 +13,7 @@ import type { QueryField, QuerySchema } from "@/lib/query/engine";
 /** Queries the help offers on this page; each key names the sentence that says what it finds. */
 export const GROUPS_QUERY_EXAMPLES = [
   { key: "down", query: "offline>0 sort:-offline" },
-  { key: "node", query: "node:hetzner" },
+  { key: "node", query: "node:harvest" },
   { key: "dynamic", query: "is:dynamic sort:-members" },
   { key: "empty", query: "members:0" },
 ] as const;

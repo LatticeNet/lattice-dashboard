@@ -356,12 +356,12 @@ function finishGroup(g: NodeGroup, preserveOrder = false): NodeGroup {
 /* ------------------------------------------------------------------ */
 
 /**
- * Fleet names carry grouping prefixes like "[cd]-" and "[Metix]-". As plain
+ * Fleet names carry grouping prefixes like "[team-a]-" and "[Team-B]-". As plain
  * text they eat the narrow name column before the actual machine name starts;
  * as a small badge the group survives at a glance and the name keeps the
  * width. Display only: search, sort, and tooltips still see the full string.
  */
-// Up to 20 characters: "[OpenJobs-Data]" is 13 and is the longest in the fleet.
+// Up to 20 characters: "[Workshop-Data]" is 13 and is the longest in the fleet.
 const NAME_PREFIX_RE = /^\[([^\]]{1,20})\]-(.+)$/;
 
 export interface SplitName {

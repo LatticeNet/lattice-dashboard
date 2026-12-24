@@ -20,9 +20,9 @@ import {
 
 function form(over: Partial<MonitorFormState> = {}): MonitorFormState {
   return {
-    name: "dns.roobli.org certificate",
+    name: "dns.example.org certificate",
     type: "tls",
-    target: "dns.roobli.org:8443",
+    target: "dns.example.org:8443",
     intervalSec: 3600,
     timeoutSec: 10,
     thresholdDays: 14,
@@ -40,13 +40,13 @@ test("only the certificate watch is server-evaluated and carries a threshold", (
 });
 
 test("a tls target is host:port and nothing else", () => {
-  assert.equal(tlsTargetError("dns.roobli.org:8443"), undefined);
-  assert.equal(tlsTargetError(" 154.17.12.165:2053 "), undefined);
-  assert.equal(tlsTargetError("https://dns.roobli.org:8443/dns-query"), "not_host_port");
-  assert.equal(tlsTargetError("dns.roobli.org"), "not_host_port");
-  assert.equal(tlsTargetError("dns.roobli.org:"), "not_host_port");
-  assert.equal(tlsTargetError("dns.roobli.org:70000"), "port_range");
-  assert.equal(tlsTargetError("dns.roobli.org:https"), "port_range");
+  assert.equal(tlsTargetError("dns.example.org:8443"), undefined);
+  assert.equal(tlsTargetError(" 192.0.2.103:2053 "), undefined);
+  assert.equal(tlsTargetError("https://dns.example.org:8443/dns-query"), "not_host_port");
+  assert.equal(tlsTargetError("dns.example.org"), "not_host_port");
+  assert.equal(tlsTargetError("dns.example.org:"), "not_host_port");
+  assert.equal(tlsTargetError("dns.example.org:70000"), "port_range");
+  assert.equal(tlsTargetError("dns.example.org:https"), "port_range");
   assert.equal(tlsTargetError("   "), "empty");
 });
 
@@ -57,31 +57,31 @@ test("a tls monitor submits without an assignment; an agent monitor cannot", () 
   assert.equal(canSubmitMonitor(form({ assignAll: false, nodeIds: [] })), true);
   assert.equal(canSubmitMonitor(form({ type: "tcp", assignAll: false, nodeIds: [] })), false);
   assert.equal(canSubmitMonitor(form({ type: "tcp", assignAll: true })), true);
-  assert.equal(canSubmitMonitor(form({ target: "https://dns.roobli.org" })), false);
+  assert.equal(canSubmitMonitor(form({ target: "https://dns.example.org" })), false);
   assert.equal(canSubmitMonitor(form({ thresholdDays: 0 })), false);
   assert.equal(canSubmitMonitor(form({ thresholdDays: 900 })), false);
 });
 
 test("the body carries the threshold for tls and the assignment for agent probes, never both", () => {
-  assert.deepEqual(buildMonitorCreate(form({ assignAll: true, nodeIds: ["dmit-1"] })), {
-    name: "dns.roobli.org certificate",
+  assert.deepEqual(buildMonitorCreate(form({ assignAll: true, nodeIds: ["door-1"] })), {
+    name: "dns.example.org certificate",
     type: "tls",
-    target: "dns.roobli.org:8443",
+    target: "dns.example.org:8443",
     interval_sec: 3600,
     timeout_sec: 10,
     threshold_days: 14,
     assign_all: false,
   });
   assert.deepEqual(
-    buildMonitorCreate(form({ type: "tcp", target: "154.17.12.165:53", assignAll: false, nodeIds: ["dmit-1"] })),
+    buildMonitorCreate(form({ type: "tcp", target: "192.0.2.103:53", assignAll: false, nodeIds: ["door-1"] })),
     {
-      name: "dns.roobli.org certificate",
+      name: "dns.example.org certificate",
       type: "tcp",
-      target: "154.17.12.165:53",
+      target: "192.0.2.103:53",
       interval_sec: 3600,
       timeout_sec: 10,
       assign_all: false,
-      node_ids: ["dmit-1"],
+      node_ids: ["door-1"],
     },
   );
 });
@@ -90,7 +90,7 @@ test("the body carries the threshold for tls and the assignment for agent probes
 
 const picked: ProbeAssignment = {
   assignAll: false,
-  nodeIds: ["node_ob46mh4ltshdpkhc", "xenolith-jp"],
+  nodeIds: ["node_samplea2samplea2", "xenolith-jp"],
   intervalSec: 60,
   timeoutSec: 8,
 };
@@ -170,7 +170,7 @@ test("an agent probe's target is checked against what the agent dials", () => {
   assert.equal(targetError("http", "http://10.0.0.5:8080/"), undefined);
   assert.equal(targetError("http", "api.example.com/healthz"), "not_url");
   assert.equal(targetError("http", "ftp://example.com"), "not_url");
-  assert.equal(targetError("tls", "dns.roobli.org:8443"), undefined);
+  assert.equal(targetError("tls", "dns.example.org:8443"), undefined);
   assert.equal(targetError("http", "  "), "empty");
   assert.equal(canSubmitMonitor(form({ type: "tcp", target: "https://api.example.com/healthz", assignAll: true })), false);
   assert.equal(canSubmitMonitor(form({ type: "http", target: "https://api.example.com/healthz", assignAll: true })), true);

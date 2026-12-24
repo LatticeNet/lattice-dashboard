@@ -6,7 +6,7 @@
  *   LATTICE_HARNESS=fleet LATTICE_HARNESS_PORT=5471 pnpm exec vite --config vite.harness.config.ts
  *   open http://127.0.0.1:5471/dev/fleet.html                   (Home)
  *   open http://127.0.0.1:5471/dev/fleet-nodes.html             (Nodes)
- *   open http://127.0.0.1:5471/dev/fleet-node.html?id=node_020  (DMIT-4, offline 6d, a stalled task)
+ *   open http://127.0.0.1:5471/dev/fleet-node.html?id=node_020  (DOOR-4, offline 6d, a stalled task)
  *   open http://127.0.0.1:5471/dev/fleet-machines.html          (Machines)
  *   open http://127.0.0.1:5471/dev/fleet-map.html               (Map; ?geo=six&latency=one&layer=latency for a spread and the probe arcs)
  *        ?map=full        44 machines, 200 links, services with failures, three without a place (dev/mapFixture.ts)

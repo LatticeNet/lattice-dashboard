@@ -3,7 +3,7 @@
  * incidents a list shows, in what order, how each row reads, what the phone
  * was told about it, and the maintenance window editor's rules.
  *
- *   ! sing-box down on DMIT-4    14 min · paged 14:02 · not acknowledged   [Acknowledge] [Snooze] [...]
+ *   ! sing-box down on DOOR-4    14 min · paged 14:02 · not acknowledged   [Acknowledge] [Snooze] [...]
  *
  * Every word is composed in the view from these structured answers, so a
  * zh-CN console never shows the server's English. The server's own title is

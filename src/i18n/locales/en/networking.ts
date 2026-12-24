@@ -1256,7 +1256,7 @@ export default {
           empty: "Enter the provider's hostname.",
           ip: "Enter a hostname, not an IP address. To publish an IP, choose the address type.",
           tooLong: "The hostname is {bytes} bytes; the limit is {max}.",
-          singleLabel: "Enter a full hostname, such as nat-us-28tz.aproxy.top.",
+          singleLabel: "Enter a full hostname, such as nat-us-28tz.example.net.",
           emptyLabel: "The hostname has an empty part (two dots in a row).",
           labelTooLong: "Each part of the hostname is at most 63 characters.",
           hyphen: "A part of the hostname cannot start or end with a hyphen.",

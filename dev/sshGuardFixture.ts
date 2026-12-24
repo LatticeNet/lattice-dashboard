@@ -96,39 +96,39 @@ function id(prefix: string): string {
 }
 
 const NAMES: Array<[name: string, ip: string]> = [
-  ["[cd]-Aaitr-ATT-VDS", "203.0.113.11"],
-  ["[Metix]-DMIT-1", "198.51.100.21"],
-  ["[cd]-homeserver", "203.0.113.5"],
-  ["[cd]-gomami-hkg", "203.0.113.12"],
-  ["[Metix]-Racknerd-LA-2", "198.51.100.22"],
-  ["[cd]-BWH-DC9", "203.0.113.13"],
-  ["[Metix]-Vultr-SG", "198.51.100.23"],
-  ["[cd]-Hetzner-FSN-1", "203.0.113.14"],
-  ["[cd]-GreenCloud-Tokyo", "203.0.113.15"],
-  ["[Metix]-Oracle-KIX-arm", "198.51.100.24"],
-  ["[cd]-Linode-OSA", "203.0.113.16"],
-  ["[Metix]-Contabo-NUE", "198.51.100.25"],
-  ["[cd]-HostHatch-HK", "203.0.113.17"],
-  ["[cd]-DO-SFO3", "203.0.113.18"],
-  ["[Metix]-Aeza-AMS", "198.51.100.26"],
-  ["[cd]-Kuroit-LON", "203.0.113.19"],
-  ["[Metix]-CloudCone-LA", "198.51.100.27"],
-  ["[cd]-V.PS-TYO", "203.0.113.20"],
-  ["[cd]-Netcup-VIE", "203.0.113.21"],
-  ["[Metix]-OVH-GRA", "198.51.100.28"],
-  ["[cd]-Zgovps-HK-BGP", "203.0.113.22"],
-  ["[Metix]-DMIT-2", "198.51.100.29"],
-  ["[cd]-Aaitr-LAX", "203.0.113.23"],
-  ["[cd]-BWH-CN2GIA", "203.0.113.24"],
-  ["[Metix]-Racknerd-NYC", "198.51.100.30"],
-  ["[cd]-Hetzner-HEL-1", "203.0.113.25"],
-  ["[Metix]-Vultr-NRT", "198.51.100.31"],
-  ["[cd]-GreenCloud-SG", "203.0.113.26"],
-  ["[cd]-Oracle-ICN-x86", "203.0.113.27"],
-  ["[Metix]-Linode-SIN", "198.51.100.32"],
-  ["[cd]-Contabo-SEA", "203.0.113.28"],
-  ["[cd]-HostHatch-VIE", "203.0.113.29"],
-  ["[Metix]-Aeza-SWE", "198.51.100.33"],
+  ["[team-a]-Cache-DSL-VDS", "203.0.113.11"],
+  ["[Team-B]-DOOR-1", "198.51.100.21"],
+  ["[team-a]-homeserver", "203.0.113.5"],
+  ["[team-a]-gate-hkg", "203.0.113.12"],
+  ["[Team-B]-Render-LA-2", "198.51.100.22"],
+  ["[team-a]-BACKUP-DC9", "203.0.113.13"],
+  ["[Team-B]-Video-SG", "198.51.100.23"],
+  ["[team-a]-Harvest-FSN-1", "203.0.113.14"],
+  ["[team-a]-Graph-Tokyo", "203.0.113.15"],
+  ["[Team-B]-Ocr-KIX-arm", "198.51.100.24"],
+  ["[team-a]-Log-OSA", "203.0.113.16"],
+  ["[Team-B]-Copy-NUE", "198.51.100.25"],
+  ["[team-a]-Hook-HK", "203.0.113.17"],
+  ["[team-a]-DOC-SFO3", "203.0.113.18"],
+  ["[Team-B]-Audit-AMS", "198.51.100.26"],
+  ["[team-a]-Key-LON", "203.0.113.19"],
+  ["[Team-B]-Cron-LA", "198.51.100.27"],
+  ["[team-a]-V.VM-TYO", "203.0.113.20"],
+  ["[team-a]-Ntp-VIE", "203.0.113.21"],
+  ["[Team-B]-OPS-GRA", "198.51.100.28"],
+  ["[team-a]-Zone-HK-BGP", "203.0.113.22"],
+  ["[Team-B]-DOOR-2", "198.51.100.29"],
+  ["[team-a]-Cache-LAX", "203.0.113.23"],
+  ["[team-a]-BACKUP-CN2GIA", "203.0.113.24"],
+  ["[Team-B]-Render-NYC", "198.51.100.30"],
+  ["[team-a]-Harvest-HEL-1", "203.0.113.25"],
+  ["[Team-B]-Video-NRT", "198.51.100.31"],
+  ["[team-a]-Graph-SG", "203.0.113.26"],
+  ["[team-a]-Ocr-ICN-x86", "203.0.113.27"],
+  ["[Team-B]-Log-SIN", "198.51.100.32"],
+  ["[team-a]-Copy-SEA", "203.0.113.28"],
+  ["[team-a]-Hook-VIE", "203.0.113.29"],
+  ["[Team-B]-Audit-SWE", "198.51.100.33"],
 ];
 
 const FAILURES = [
@@ -262,7 +262,7 @@ const SUPERSEDED_REASON = "approval superseded: approved but never applied; the 
  * that state and "there is one and we will not show you" must never look the
  * same, and only a fixture that contains both proves they do not.
  */
-export const NO_KNOCK_NODE = "[cd]-BWH-DC9";
+export const NO_KNOCK_NODE = "[team-a]-BACKUP-DC9";
 
 function armPlan(n: FixtureNode): string {
   const knock = n.name !== NO_KNOCK_NODE;

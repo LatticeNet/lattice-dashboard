@@ -13,7 +13,7 @@
  * without a word, and wiping the draft would lose the operator's typing.
  *
  * A search submitted before the lists that names resolve against have
- * answered waits for them (`ready`), because sending `node:legend-sg` on as a
+ * answered waits for them (`ready`), because sending `node:origin-sg` on as a
  * literal id would search for a node that does not exist. The page counts a
  * list that failed as answered; a list that never answers is waited on for
  * QUERY_NAME_WAIT_MS, then the search runs without it. Either way some names

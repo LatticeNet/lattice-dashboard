@@ -178,7 +178,7 @@ export function textScore(haystack: string, needle: string, fuzzy: boolean): num
   return 0;
 }
 
-/** Every character of the needle, in order: "gmhk" finds "gomami-hkg". */
+/** Every character of the needle, in order: "gthk" finds "gate-hkg". */
 export function subsequence(haystack: string, needle: string): boolean {
   let i = 0;
   for (let j = 0; j < haystack.length && i < needle.length; j += 1) {

@@ -1,6 +1,6 @@
 /**
  * Production-shaped fixture for the chassis gallery (FACTS.md, 2026-09-30):
- * 34 nodes, 32 online, four agent versions, owner tags cd and Metix.
+ * 34 nodes, 32 online, four agent versions, owner tags team-a and Team-B.
  *
  * Invented, and marked as such: the ids, the addresses (documentation ranges
  * 203.0.113.0/24 and 198.51.100.0/24), which two nodes are offline, how the
@@ -19,13 +19,13 @@ export interface GalleryNode {
 }
 
 const NAMES = [
-  "[cd]-Aaitr-ATT-VDS", "[Metix]-Vultr-SG", "[Metix]-Racknerd-NYC", "[cd]-gomami-hkg", "[cd]-Linode-OSA",
-  "[cd]-V.PS-TYO", "[cd]-Netcup-VIE", "[cd]-Hetzner-FSN-1", "[cd]-GreenCloud-SG", "[cd]-HostHatch-HK",
-  "[Metix]-Contabo-NUE", "[Metix]-DMIT-1", "[Metix]-Racknerd-LA-2", "[Metix]-Oracle-KIX-arm", "[Metix]-Linode-SIN",
-  "[cd]-Contabo-SEA", "[Metix]-Aeza-AMS", "[cd]-homeserver", "[Metix]-Aeza-SWE", "[Metix]-CloudCone-LA",
-  "[Metix]-OVH-GRA", "[Metix]-DMIT-2", "[cd]-BWH-CN2GIA", "[Metix]-Vultr-NRT", "[cd]-Oracle-ICN-x86",
-  "[cd]-BWH-DC9", "[cd]-Hetzner-HEL-1", "[cd]-GreenCloud-Tokyo", "[cd]-HostHatch-VIE", "[cd]-DO-SFO3",
-  "[cd]-Kuroit-LON", "[cd]-Zgovps-HK-BGP", "[cd]-Aaitr-LAX", "[Metix]-DMIT-4",
+  "[team-a]-Cache-DSL-VDS", "[Team-B]-Video-SG", "[Team-B]-Render-NYC", "[team-a]-gate-hkg", "[team-a]-Log-OSA",
+  "[team-a]-V.VM-TYO", "[team-a]-Ntp-VIE", "[team-a]-Harvest-FSN-1", "[team-a]-Graph-SG", "[team-a]-Hook-HK",
+  "[Team-B]-Copy-NUE", "[Team-B]-DOOR-1", "[Team-B]-Render-LA-2", "[Team-B]-Ocr-KIX-arm", "[Team-B]-Log-SIN",
+  "[team-a]-Copy-SEA", "[Team-B]-Audit-AMS", "[team-a]-homeserver", "[Team-B]-Audit-SWE", "[Team-B]-Cron-LA",
+  "[Team-B]-OPS-GRA", "[Team-B]-DOOR-2", "[team-a]-BACKUP-CN2GIA", "[Team-B]-Video-NRT", "[team-a]-Ocr-ICN-x86",
+  "[team-a]-BACKUP-DC9", "[team-a]-Harvest-HEL-1", "[team-a]-Graph-Tokyo", "[team-a]-Hook-VIE", "[team-a]-DOC-SFO3",
+  "[team-a]-Key-LON", "[team-a]-Zone-HK-BGP", "[team-a]-Cache-LAX", "[Team-B]-DOOR-4",
 ];
 
 /** Four versions, most nodes current (invented split). */
@@ -37,7 +37,7 @@ function agentFor(index: number): string {
 }
 
 export const GALLERY_NODES: GalleryNode[] = NAMES.map((name, index) => {
-  const offline = name === "[Metix]-DMIT-4" || name === "[cd]-homeserver";
+  const offline = name === "[Team-B]-DOOR-4" || name === "[team-a]-homeserver";
   const hex = ((index + 1) * 0x9e3779b1 >>> 0).toString(16).padStart(8, "0").slice(0, 8);
   return {
     id: `node_${hex}`,
@@ -45,9 +45,9 @@ export const GALLERY_NODES: GalleryNode[] = NAMES.map((name, index) => {
     status: offline ? "offline" : "online",
     ip: index % 2 === 0 ? `203.0.113.${10 + index}` : `198.51.100.${40 + index}`,
     agent: agentFor(index),
-    lastSeenSec: offline ? (name === "[Metix]-DMIT-4" ? 6 * 86_400 : 41 * 60) : 2 + (index % 9),
+    lastSeenSec: offline ? (name === "[Team-B]-DOOR-4" ? 6 * 86_400 : 41 * 60) : 2 + (index % 9),
     cpu: offline ? null : 3 + ((index * 7) % 61),
-    tags: [name.startsWith("[Metix]") ? "Metix" : "cd", ...(index % 3 === 0 ? ["VDS"] : []), ...(index % 5 === 0 ? ["HOME"] : [])],
+    tags: [name.startsWith("[Team-B]") ? "Team-B" : "team-a", ...(index % 3 === 0 ? ["VDS"] : []), ...(index % 5 === 0 ? ["HOME"] : [])],
   };
 });
 

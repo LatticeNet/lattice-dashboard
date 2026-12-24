@@ -8,19 +8,19 @@
  *   none (default)  no incident and no window, as a quiet fleet
  *   some            every row state the Keepalive layer tells apart at once:
  *                   two critical sing-box incidents (one paged 14m ago, one
- *                   already re-sent as critical), DMIT-4 offline for days, an
+ *                   already re-sent as critical), DOOR-4 offline for days, an
  *                   acknowledged stalled agent, a snoozed failing monitor, a
  *                   sing-box incident on a node in a maintenance window, a
  *                   pending offline, and two resolved ones; one active window
  *                   over that node and one upcoming over a group. With ?m3=1
  *                   (design 29 D13) also a path.degraded incident open on
- *                   cd-hs-sh to hetzner-fsn and one resolved yesterday
+ *                   cd-hs-sh to harvest-fsn and one resolved yesterday
  *
  * Loop health rides on every reporting node: a healthy loop by default, and
- * with `?incidents=some` the stalled loop on [Metix]-qqpw-cd2-VDS (its agent
+ * with `?incidents=some` the stalled loop on [Team-B]-queue-vm2-VDS (its agent
  * clock three minutes fast, so the panel's ages prove they do not compare
- * clocks), a failing usage step and dropped monitor results on malibu, and
- * DMIT-4's last loop report from six days ago. Names follow the fleet
+ * clocks), a failing usage step and dropped monitor results on harbor, and
+ * DOOR-4's last loop report from six days ago. Names follow the fleet
  * fixture; times, reasons and errors are invented.
  */
 import type { AgentLoopHealth, AgentLoopStep, Incident, MaintenanceWindow, Node } from "@/lib/api/index";
@@ -47,15 +47,15 @@ const SINGBOX_DOWN = (minutes: number) => `Reporting, but sing-box is inactive (
 export function keepaliveNodeState(node: Node): Partial<Node> | undefined {
   if (!SOME) return undefined;
   switch (node.name) {
-    case "[Metix]-DMIT-1":
+    case "[Team-B]-DOOR-1":
       return { status: "degraded", status_since: iso(-16 * MINUTE), status_reason: SINGBOX_DOWN(16) };
-    case "[cd]-bandwagon-dc6":
+    case "[team-a]-backup-dc6":
       return { status: "degraded", status_since: iso(-43 * MINUTE), status_reason: SINGBOX_DOWN(43) };
-    case "[cd]-hetzner-hel":
+    case "[team-a]-harvest-hel":
       return { status: "degraded", status_since: iso(-9 * MINUTE), status_reason: SINGBOX_DOWN(9) };
-    case "[Metix]-qqpw-cd2-VDS":
+    case "[Team-B]-queue-vm2-VDS":
       return { status: "degraded", status_since: iso(-23 * MINUTE), status_reason: "Reporting, but the agent's work loop has been in step usage for 26m." };
-    case "[cd]-cloudcone-la":
+    case "[team-a]-cron-la":
       return { status: "offline", online: false, reachability: "offline", status_since: iso(-50 * SECOND), last_seen: iso(-50 * SECOND), status_reason: "No report for 50s." };
     default:
       return undefined;
@@ -118,11 +118,11 @@ function loopHealth(input: {
 /** The loop health a node's view carries; none for a node that never reported or is disabled. */
 export function loopHealthFor(node: Node, index: number): AgentLoopHealth | null {
   if (node.status === "never_reported" || node.status === "disabled") return null;
-  if (node.name === "[Metix]-DMIT-4") {
+  if (node.name === "[Team-B]-DOOR-4") {
     // The last beat before it went quiet, six days ago.
     return loopHealth({ received: 6 * DAY + 3 * HOUR, uptime: 30 * DAY, cycleAgo: 9 * SECOND, cycleMs: 2400 });
   }
-  if (SOME && node.name === "[Metix]-qqpw-cd2-VDS") {
+  if (SOME && node.name === "[Team-B]-queue-vm2-VDS") {
     return loopHealth({
       agent: 3 * MINUTE,
       uptime: 9 * DAY,
@@ -143,7 +143,7 @@ export function loopHealthFor(node: Node, index: number): AgentLoopHealth | null
       ],
     });
   }
-  if (SOME && node.name === "[cd]-DMIT-pro-malibu") {
+  if (SOME && node.name === "[team-a]-DOOR-pro-harbor") {
     return loopHealth({
       uptime: 12 * DAY,
       cycleAgo: 6 * SECOND,
@@ -172,7 +172,7 @@ export let windows: MaintenanceWindow[] = SOME
         id: "mw_kernel",
         name: "Kernel upgrade",
         reason: "apt full-upgrade and a reboot onto 6.12",
-        node_ids: [nodeNamed("[cd]-hetzner-hel").id],
+        node_ids: [nodeNamed("[team-a]-harvest-hel").id],
         starts_at: iso(-10 * MINUTE),
         ends_at: iso(50 * MINUTE),
         created_by: "cdcd",
@@ -180,10 +180,10 @@ export let windows: MaintenanceWindow[] = SOME
         updated_at: iso(-12 * MINUTE),
       },
       {
-        id: "mw_dmit_net",
-        name: "DMIT network work",
+        id: "mw_door_net",
+        name: "DOOR network work",
         reason: "The provider replaces a core switch in LAX",
-        group_ids: [GROUPS[0]?.id ?? "grp_openjobs_vpn"],
+        group_ids: [GROUPS[0]?.id ?? "grp_workshop_vpn"],
         starts_at: iso(DAY + 2 * HOUR),
         ends_at: iso(DAY + 4 * HOUR),
         created_by: "cdcd",
@@ -234,17 +234,17 @@ function base(kind: string, node: Node, extra: Partial<Incident>): Incident {
 
 function build(): Incident[] {
   if (!SOME) return [];
-  const dmit1 = nodeNamed("[Metix]-DMIT-1");
-  const bwg = nodeNamed("[cd]-bandwagon-dc6");
-  const dmit4 = nodeNamed("[Metix]-DMIT-4");
-  const qqpw = nodeNamed("[Metix]-qqpw-cd2-VDS");
-  const fsn = nodeNamed("[cd]-hetzner-fsn");
-  const hel = nodeNamed("[cd]-hetzner-hel");
-  const mac = nodeNamed("[cd]-mac-air");
-  const malibu = nodeNamed("[cd]-DMIT-pro-malibu");
+  const door1 = nodeNamed("[Team-B]-DOOR-1");
+  const bwg = nodeNamed("[team-a]-backup-dc6");
+  const door4 = nodeNamed("[Team-B]-DOOR-4");
+  const queue = nodeNamed("[Team-B]-queue-vm2-VDS");
+  const fsn = nodeNamed("[team-a]-harvest-fsn");
+  const hel = nodeNamed("[team-a]-harvest-hel");
+  const mac = nodeNamed("[team-a]-mac-air");
+  const harbor = nodeNamed("[team-a]-DOOR-pro-harbor");
   return [
-    base("service.down", dmit1, {
-      title: `sing-box inactive on ${dmit1.name}`,
+    base("service.down", door1, {
+      title: `sing-box inactive on ${door1.name}`,
       since: iso(-16 * MINUTE),
       opened_at: iso(-14 * MINUTE),
       notified: "open",
@@ -260,8 +260,8 @@ function build(): Incident[] {
       open_notified_at: iso(-41 * MINUTE),
       escalated: { nrl_alerts: iso(-11 * MINUTE) },
     }),
-    base("node.offline", dmit4, {
-      title: `Lattice node offline: ${dmit4.name}`,
+    base("node.offline", door4, {
+      title: `Lattice node offline: ${door4.name}`,
       since: iso(-(6 * DAY + 3 * HOUR)),
       opened_at: iso(-(6 * DAY + 3 * HOUR) + 3 * MINUTE),
       notified: "open",
@@ -269,8 +269,8 @@ function build(): Incident[] {
       open_notified_at: iso(-(6 * DAY + 3 * HOUR) + 3 * MINUTE),
       no_escalate: true,
     }),
-    base("agent.stalled", qqpw, {
-      title: `Lattice agent stalled on ${qqpw.name}`,
+    base("agent.stalled", queue, {
+      title: `Lattice agent stalled on ${queue.name}`,
       state: "acknowledged",
       since: iso(-26 * MINUTE),
       opened_at: iso(-21 * MINUTE),
@@ -313,10 +313,10 @@ function build(): Incident[] {
       flaps: 4,
     }),
     ...degradedPaths(),
-    base("monitor.down", malibu, {
-      id: `inc_monitor_down_${malibu.id}_mon_console`,
+    base("monitor.down", harbor, {
+      id: `inc_monitor_down_${harbor.id}_mon_console`,
       monitor_id: "mon_console",
-      subject: `Lattice console on ${malibu.name}`,
+      subject: `Lattice console on ${harbor.name}`,
       state: "resolved",
       since: iso(-5 * HOUR - 20 * MINUTE),
       opened_at: iso(-5 * HOUR - 19 * MINUTE),
@@ -336,8 +336,8 @@ function build(): Incident[] {
 function degradedPaths(): Incident[] {
   if (PARAMS.get("m3") !== "1") return [];
   const sh = { id: "node_sh", name: "cd-hs-sh" } as Node;
-  const fsn = nodeNamed("[cd]-hetzner-fsn");
-  const hk = nodeNamed("[cd]-gomami-hk-turin-mini");
+  const fsn = nodeNamed("[team-a]-harvest-fsn");
+  const hk = nodeNamed("[team-a]-gate-hk-metro-mini");
   return [
     base("path.degraded", sh, {
       id: `inc_path_degraded_node_sh_mon_lat_${fsn.id}`,
@@ -370,10 +370,10 @@ function degradedPaths(): Incident[] {
 
 let incidents: Incident[] = build();
 
-/** The pending offline on cloudcone: derived on read, as the server does. */
+/** The pending offline on cron: derived on read, as the server does. */
 function pending(now: number): Incident[] {
   if (!SOME) return [];
-  const node = nodeNamed("[cd]-cloudcone-la");
+  const node = nodeNamed("[team-a]-cron-la");
   const k = key("node.offline", node.id);
   return [
     {

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 /**
  * The page's heading. It never repeats the section (design 23, section
  * 3.10): the header's breadcrumb already says where the page sits, and
- * "Fleet / [cd]-DMIT-2" as an H1 read the section twice.
+ * "Fleet / [team-a]-DOOR-2" as an H1 read the section twice.
  *
  * The actions share the title's line whenever they fit beside it, at every
  * width. Below 640 px they used to take a full-width row of their own under

@@ -58,7 +58,7 @@ const proofCases: { key: string; caption: string; state: "loading" | "observed" 
   { key: "loading", caption: "loading: nothing read yet", state: "loading", segments: fleetSegments },
   { key: "observed", caption: "observed: polled every 10 s, read 12 s ago", state: "observed", observedAt: now - 12_000, segments: fleetSegments },
   { key: "refreshing", caption: "refreshing: the observed line and a quiet spinner", state: "refreshing", observedAt: now - 9_000, segments: fleetSegments },
-  { key: "stale", caption: "stale: the last good read, muted, and why the refresh failed", state: "stale", observedAt: now - 190_000, error: "502 Bad Gateway from lattice.roobli.org", segments: fleetSegments },
+  { key: "stale", caption: "stale: the last good read, muted, and why the refresh failed", state: "stale", observedAt: now - 190_000, error: "502 Bad Gateway from lattice.example.org", segments: fleetSegments },
   { key: "failed", caption: "failed: the reason and a retry, never a count", state: "failed", error: "tasks store busy: scan exceeded 10 s", segments: fleetSegments },
   { key: "idle", caption: "idle: the page does not poll, so no age", state: "idle", segments: [{ key: "users", text: "1 user" }, { key: "tokens", text: "0 access tokens" }] },
 ];
@@ -76,8 +76,8 @@ const terminalSegments: ProofSegment[] = [
 /* ------------------------------------------------------------------ */
 
 const attentionFew: AttentionItem[] = [
-  { key: "dmit4", tone: "danger", claim: "[Metix]-DMIT-4 is offline", proof: "last report 6 days ago, 2026-09-24 03:10", action: { label: "Open", to: { name: "chassis", query: { open: GALLERY_NODES[33]!.id } } } },
-  { key: "stalled", tone: "warning", claim: "1 task stalled", proof: "probe.sh on [cd]-homeserver, lease expired 6 days ago", action: { label: "Tasks", run: () => toast("Tasks would open filtered to stalled") } },
+  { key: "door4", tone: "danger", claim: "[Team-B]-DOOR-4 is offline", proof: "last report 6 days ago, 2026-09-24 03:10", action: { label: "Open", to: { name: "chassis", query: { open: GALLERY_NODES[33]!.id } } } },
+  { key: "stalled", tone: "warning", claim: "1 task stalled", proof: "probe.sh on [team-a]-homeserver, lease expired 6 days ago", action: { label: "Tasks", run: () => toast("Tasks would open filtered to stalled") } },
   { key: "unmanaged", tone: "info", claim: "No line is managed by vpn-core", proof: "136 lines observed on 24 nodes" },
 ];
 
@@ -86,10 +86,10 @@ const attentionMany: AttentionItem[] = [
     key: `ddns-${index}`,
     tone: "warning" as const,
     claim: `DDNS profile home-v${index + 4} is failing`,
-    proof: "401 from Cloudflare: the API token lacks Zone.DNS edit on roobli.org",
+    proof: "401 from Cloudflare: the API token lacks Zone.DNS edit on example.org",
     action: { label: "Open", run: () => toast(`Open home-v${index + 4}`) },
   })),
-  { key: "offline", tone: "danger" as const, claim: "2 nodes offline", proof: "[Metix]-DMIT-4 6d, [cd]-homeserver 41m" },
+  { key: "offline", tone: "danger" as const, claim: "2 nodes offline", proof: "[Team-B]-DOOR-4 6d, [team-a]-homeserver 41m" },
   { key: "note", tone: "info" as const, claim: "3 nodes are not located on the map" },
 ];
 
@@ -221,9 +221,9 @@ interface EventRow {
   when: string;
 }
 const eventRows: EventRow[] = [
-  { id: "e1", what: "vpn-core apply-lines on [cd]-DMIT-2", who: "cdcd", when: "2h ago" },
+  { id: "e1", what: "vpn-core apply-lines on [team-a]-DOOR-2", who: "cdcd", when: "2h ago" },
   { id: "e2", what: "agentupdate 0.3.6 to 0.3.9 on 34 nodes", who: "cdcd", when: "1d ago" },
-  { id: "e3", what: "ssh-guard arm on [Metix]-Vultr-SG", who: "cdcd", when: "3d ago" },
+  { id: "e3", what: "ssh-guard arm on [Team-B]-Video-SG", who: "cdcd", when: "3d ago" },
 ];
 /* A selectable table whose rows go somewhere: both gutters pin at 375. */
 const selectColumns: DataTableColumn<GalleryNode>[] = [
@@ -535,7 +535,7 @@ const RANGE_LABEL: Record<string, string> = { "1h": "Last hour", "24h": "Last 24
         :rows="GALLERY_NODES"
         :row-key="(row) => row.id"
         :group-key="galleryOwner"
-        :group-order="['cd', 'Metix']"
+        :group-order="['team-a', 'Team-B']"
         :show-summary="false"
         :row-click="(row, el) => sheet.open(row.id, el)"
         :active-row-id="sheet.openId.value"
@@ -609,7 +609,7 @@ const RANGE_LABEL: Record<string, string> = { "1h": "Last hour", "24h": "Last 24
     />
     <ConfirmDialog
       :open="classDialog === 'internal'"
-      title="Delete the cost profile for [cd]-Aaitr-ATT-VDS?"
+      title="Delete the cost profile for [team-a]-Cache-DSL-VDS?"
       confirm-label="Delete profile"
       cancel-label="Cancel"
       :impact="['Inventory stops counting CNY 134.10 a month for this machine.', 'Its renewal reminder on 2027-01-06 is removed.']"
@@ -618,11 +618,11 @@ const RANGE_LABEL: Record<string, string> = { "1h": "Last hour", "24h": "Last 24
     />
     <ConfirmDialog
       :open="classDialog === 'outside'"
-      title="Delete the host binding docs.roobli.org?"
+      title="Delete the host binding docs.example.org?"
       confirm-label="Delete binding"
       cancel-label="Cancel"
-      :impact="['https://docs.roobli.org stops serving at once; visitors get a 404.', 'Links to it that people shared stop working. Creating the binding again restores the URL.']"
-      typed-confirm="docs.roobli.org"
+      :impact="['https://docs.example.org stops serving at once; visitors get a 404.', 'Links to it that people shared stop working. Creating the binding again restores the URL.']"
+      typed-confirm="docs.example.org"
       @update:open="(v) => { if (!v) classDialog = null; }"
       @confirm="confirmed('Delete binding')"
     />
@@ -631,7 +631,7 @@ const RANGE_LABEL: Record<string, string> = { "1h": "Last hour", "24h": "Last 24
       title="Delete the tunnel edge-hkg?"
       confirm-label="Delete tunnel"
       cancel-label="Cancel"
-      :impact="['cloudflared on [cd]-gomami-hkg keeps running with the config it last applied.', 'Once this record is gone the console can no longer plan its removal.']"
+      :impact="['cloudflared on [team-a]-gate-hkg keeps running with the config it last applied.', 'Once this record is gone the console can no longer plan its removal.']"
       typed-confirm="edge-hkg"
       @update:open="(v) => { if (!v) classDialog = null; }"
       @confirm="confirmed('Delete tunnel')"
@@ -661,8 +661,8 @@ const RANGE_LABEL: Record<string, string> = { "1h": "Last hour", "24h": "Last 24
     <section class="space-y-3" data-gallery="query">
       <h2 class="text-lg font-semibold">3.9 QueryBar</h2>
       <p class="text-xs text-muted-foreground">
-        Tokens whose keys map to the URL and HTTP names (node:[cd]-DMIT-2 writes node_id=). Try
-        <code class="font-mono">node:[metix]-dmit-2 decision:deny failed apply</code>, a name that does not exist, or uncheck
+        Tokens whose keys map to the URL and HTTP names (node:[team-a]-DOOR-2 writes node_id=). Try
+        <code class="font-mono">node:[team-b]-door-2 decision:deny failed apply</code>, a name that does not exist, or uncheck
         "names loaded" and search. The empty field's example tokens sit at about 3:1 in dark mode, well below entered text, so
         they never read as an applied filter.
       </p>
@@ -673,7 +673,7 @@ const RANGE_LABEL: Record<string, string> = { "1h": "Last hour", "24h": "Last 24
         ref="bar"
         :applied-text="appliedText"
         label="Audit query"
-        placeholder="node:[cd]-DMIT-2 actor:cdcd action:network.apply decision:deny"
+        placeholder="node:[team-a]-DOOR-2 actor:cdcd action:network.apply decision:deny"
         :ready="namesReady"
         :problems="problemsFor"
         :canonical="(text) => formatTokens(parseTokens(text, GRAMMAR, resolvers), GRAMMAR, resolvers)"

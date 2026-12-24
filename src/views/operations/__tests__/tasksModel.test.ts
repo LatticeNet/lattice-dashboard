@@ -20,13 +20,13 @@ import {
 } from "../tasksModel.ts";
 
 const tokens = (text: string) =>
-  parseTokens(text, TASK_GRAMMAR, { node: { toId: (v) => (v === "[cd]-DMIT-2" ? "node_dmit2" : undefined) } });
+  parseTokens(text, TASK_GRAMMAR, { node: { toId: (v) => (v === "[team-a]-DOOR-2" ? "node_door2" : undefined) } });
 
 const task = (over: Partial<TaskView>): TaskView => ({ id: "task_a", targets: ["n1"], interpreter: "sh", status: "finished", ...over });
 
 test("a question becomes one task list call with the server's own parameters", () => {
   const params = taskListRequest({
-    tokens: tokens("status:failed,stalled node:[cd]-DMIT-2 origin:approval approval:approval_9zk"),
+    tokens: tokens("status:failed,stalled node:[team-a]-DOOR-2 origin:approval approval:approval_9zk"),
     window: { from: "2026-09-30T00:00:00.000Z" },
     offset: 50,
   });
@@ -35,7 +35,7 @@ test("a question becomes one task list call with the server's own parameters", (
     offset: 50,
     status: ["stalled", "failed"],
     origin: ["approval"],
-    node_id: "node_dmit2",
+    node_id: "node_door2",
     approval_id: "approval_9zk",
     since: "2026-09-30T00:00:00.000Z",
   });

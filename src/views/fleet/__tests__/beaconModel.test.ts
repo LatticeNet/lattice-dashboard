@@ -63,8 +63,8 @@ function view(over: Partial<BeaconView> = {}): BeaconView {
     exposure: "netguard",
     sources: [
       { node_id: "sh", name: "cd-hs-sh", source_id: 3, approved: true, current: true },
-      { node_id: "fsn", name: "hetzner-fsn", source_id: 7, approved: false, current: true, reason: "firewall_pending" },
-      { node_id: "mk", name: "mkcloud", source_id: 9, approved: true, current: false },
+      { node_id: "fsn", name: "harvest-fsn", source_id: 7, approved: false, current: true, reason: "firewall_pending" },
+      { node_id: "mk", name: "portal", source_id: 9, approved: true, current: false },
     ],
     suggested_port: 47231,
     version: 4,
@@ -280,14 +280,14 @@ test("the companion's outcome is read only while NetGuard holds the beacon close
 });
 
 test("the companion's outcome follows its approval: applying, failed in the task's words, or applied", () => {
-  assert.deepEqual(companionOutcome({ status: "approved", waiting: { code: "task_running", reason: " Task task_9c1 is running on gomami. ", blocked: false } }), {
+  assert.deepEqual(companionOutcome({ status: "approved", waiting: { code: "task_running", reason: " Task task_9c1 is running on gate. ", blocked: false } }), {
     kind: "applying",
-    reason: "Task task_9c1 is running on gomami.",
+    reason: "Task task_9c1 is running on gate.",
     blocked: false,
   });
-  assert.deepEqual(companionOutcome({ status: "approved", waiting: { code: "node_offline", reason: "gomami has been offline for 2 hours.", blocked: true } }), {
+  assert.deepEqual(companionOutcome({ status: "approved", waiting: { code: "node_offline", reason: "gate has been offline for 2 hours.", blocked: true } }), {
     kind: "applying",
-    reason: "gomami has been offline for 2 hours.",
+    reason: "gate has been offline for 2 hours.",
     blocked: true,
   });
   assert.deepEqual(companionOutcome({ status: "approved" }), { kind: "applying", reason: undefined, blocked: false });
@@ -312,7 +312,7 @@ test("a 403 is told apart from other refusals", () => {
 const PLAN: BeaconPlan = {
   kind: "node.beacon",
   node_id: "jp",
-  node_name: "[cd]-xenolith-jp-nat",
+  node_name: "[team-a]-xenolith-jp-nat",
   action: "change",
   beacon: { enabled: true, port: 51000, bind: "10.0.0.5", endpoint: "203.0.113.12:51000", limits: DEFAULT_BEACON_LIMITS },
   previous: { enabled: true, port: 47231, bind: "10.0.0.5", endpoint: "203.0.113.12:47231", limits: DEFAULT_BEACON_LIMITS },
@@ -422,7 +422,7 @@ test("replan: the server's word is read as sent, and the form it opens files exa
   assert.deepEqual(buildBeaconPlanRequest(node, "change", formFor("change", v, node), v), item!.request);
   assert.deepEqual(changedSettings(formFor("change", v, node), v, node), []);
   // The names come from the view's sources; a source the view does not name falls back to the page's, then its id.
-  assert.deepEqual(replanNames(item!, v), { added: ["hetzner-fsn"], removed: ["mkcloud"] });
+  assert.deepEqual(replanNames(item!, v), { added: ["harvest-fsn"], removed: ["portal"] });
   assert.deepEqual(replanNames({ added: ["x1"], removed: [] }, v, (id) => (id === "x1" ? "far-node" : undefined)), { added: ["far-node"], removed: [] });
   assert.deepEqual(replanNames({ added: ["x2"], removed: [] }), { added: ["x2"], removed: [] });
   // The server said nothing is needed: null is an answer, not a reason to work it out from the sources.
@@ -432,15 +432,15 @@ test("replan: the server's word is read as sent, and the form it opens files exa
   assert.equal(readBeaconReplan({ ...replan, node_id: "" }), undefined);
   assert.equal(readBeaconReplan(null), undefined);
   // The matrix's list, by node; an open plan is kept so the console offers its review instead of another.
-  const list = readBeaconReplans([replan, { ...replan, node_id: "hel", name: "hetzner-hel", reason: "beacon_source_pending", added: null, removed: null, pending_approval_id: "apr_9" }]);
+  const list = readBeaconReplans([replan, { ...replan, node_id: "hel", name: "harvest-hel", reason: "beacon_source_pending", added: null, removed: null, pending_approval_id: "apr_9" }]);
   assert.deepEqual([...list.keys()], ["jp", "hel"]);
   // hel's entry carries jp's request (copied above), so it is replaced by the change on hel.
-  assert.deepEqual(list.get("hel"), { nodeId: "hel", name: "hetzner-hel", reason: "beacon_source_pending", added: [], removed: [], pendingApprovalId: "apr_9", request: { node_id: "hel", action: "change" } });
+  assert.deepEqual(list.get("hel"), { nodeId: "hel", name: "harvest-hel", reason: "beacon_source_pending", added: [], removed: [], pendingApprovalId: "apr_9", request: { node_id: "hel", action: "change" } });
   assert.equal(readBeaconReplans(null).size, 0);
 });
 
 test("replan: from a server before it, the same rule from the sources (the server's beaconReplanFor)", () => {
-  // NetGuard: hetzner-fsn uses the beacon unadmitted, mkcloud is admitted but left; both need the plan.
+  // NetGuard: harvest-fsn uses the beacon unadmitted, portal is admitted but left; both need the plan.
   assert.deepEqual(replanOf(view(), "xenolith-jp-nat"), {
     nodeId: "jp",
     name: "xenolith-jp-nat",
@@ -453,7 +453,7 @@ test("replan: from a server before it, the same rule from the sources (the serve
   // Without NetGuard a source that left drops out at the next config pull: only the added one needs a plan.
   const open = view({ exposure: "internet" });
   assert.deepEqual([replanOf(open)?.reason, replanOf(open)?.added, replanOf(open)?.removed], ["beacon_source_pending", ["fsn"], []]);
-  assert.equal(replanOf(view({ exposure: "internet", sources: [{ node_id: "mk", name: "mkcloud", source_id: 9, approved: true, current: false }] })), undefined);
+  assert.equal(replanOf(view({ exposure: "internet", sources: [{ node_id: "mk", name: "portal", source_id: 9, approved: true, current: false }] })), undefined);
   // Nothing differs, the beacon is off, or there is no view: no plan.
   assert.equal(replanOf(view({ sources: [{ node_id: "sh", name: "cd-hs-sh", source_id: 3, approved: true, current: true }] })), undefined);
   assert.equal(replanOf(view({ state: "off", applied: null })), undefined);
@@ -470,16 +470,16 @@ test("replan: the scopes to file it, and what is said, in plain words", () => {
   assert.deepEqual(replanMissingScopes(plan, { monitorAdmin: false, nodeAdmin: true, networkPlan: false, netguardAdmin: false }), ["monitor:admin", "network:plan"]);
 
   const R = "fleet.monitoring.beacon.replan.";
-  assert.deepEqual(replanLines(firewall, { added: ["hetzner-fsn", "fra-2"], removed: ["mkcloud"] }, "tyo-3"), [
-    { key: `${R}firewall`, params: { target: "tyo-3", names: "hetzner-fsn, fra-2" }, n: 2 },
-    { key: `${R}removed`, params: { target: "tyo-3", names: "mkcloud" }, n: 1 },
+  assert.deepEqual(replanLines(firewall, { added: ["harvest-fsn", "fra-2"], removed: ["portal"] }, "tyo-3"), [
+    { key: `${R}firewall`, params: { target: "tyo-3", names: "harvest-fsn, fra-2" }, n: 2 },
+    { key: `${R}removed`, params: { target: "tyo-3", names: "portal" }, n: 1 },
   ]);
-  assert.deepEqual(replanLines(plan, { added: ["hetzner-fsn"], removed: [] }, "tyo-3"), [{ key: `${R}plan`, params: { target: "tyo-3", names: "hetzner-fsn" }, n: 1 }]);
+  assert.deepEqual(replanLines(plan, { added: ["harvest-fsn"], removed: [] }, "tyo-3"), [{ key: `${R}plan`, params: { target: "tyo-3", names: "harvest-fsn" }, n: 1 }]);
   // A plan needed for sources this session may not read is said without their names.
   assert.deepEqual(replanLines(firewall, { added: [], removed: [] }, "tyo-3"), [{ key: `${R}firewallUnnamed`, params: { target: "tyo-3" }, n: 1 }]);
-  assert.deepEqual(replanLines(firewall, { added: [], removed: ["mkcloud"] }, "tyo-3"), [{ key: `${R}removed`, params: { target: "tyo-3", names: "mkcloud" }, n: 1 }]);
+  assert.deepEqual(replanLines(firewall, { added: [], removed: ["portal"] }, "tyo-3"), [{ key: `${R}removed`, params: { target: "tyo-3", names: "portal" }, n: 1 }]);
   // The attention list's claim is one line, the first.
-  assert.deepEqual(replanLines(firewall, { added: ["hetzner-fsn"], removed: ["mkcloud"] }, "tyo-3", "claim"), [{ key: `${R}claim.firewall`, params: { target: "tyo-3", names: "hetzner-fsn" }, n: 1 }]);
+  assert.deepEqual(replanLines(firewall, { added: ["harvest-fsn"], removed: ["portal"] }, "tyo-3", "claim"), [{ key: `${R}claim.firewall`, params: { target: "tyo-3", names: "harvest-fsn" }, n: 1 }]);
   assert.deepEqual(replanLines(plan, { added: [], removed: [] }, "tyo-3", "claim"), [{ key: `${R}claim.planUnnamed`, params: { target: "tyo-3" }, n: 1 }]);
 });
 
@@ -498,7 +498,7 @@ test("replan: the beacon read again for the action decides over an older paths r
   // The paths read as the server sends it before anyone files the plan: beacon_replans with no waiting approval.
   const matrix = buildPathsMatrix({
     window: "1h",
-    sources: [{ node_id: "fsn", name: "hetzner-fsn" }],
+    sources: [{ node_id: "fsn", name: "harvest-fsn" }],
     targets: [{ node_id: "jp", name: "xenolith-jp-nat" }],
     paths: [],
     beacon_replans: [{ node_id: "jp", name: "xenolith-jp-nat", reason: "firewall_pending", added: ["fsn"], removed: [], request: { node_id: "jp", action: "change" } }],
@@ -524,7 +524,7 @@ test("replan: the beacon read again for the action decides over an older paths r
   // The plan applied since: the beacon omits replan, and nothing opens.
   assert.deepEqual(replanStep(view(), "", matrix.replansKnown), { kind: "settled" });
   // From a server before the follow-ups, sources that match the applied plan say the same.
-  assert.deepEqual(replanStep(view({ sources: [{ node_id: "fsn", name: "hetzner-fsn", source_id: 7, approved: true, current: true }] }), "", false), { kind: "settled" });
+  assert.deepEqual(replanStep(view({ sources: [{ node_id: "fsn", name: "harvest-fsn", source_id: 7, approved: true, current: true }] }), "", false), { kind: "settled" });
   assert.deepEqual(replanStep(undefined), { kind: "settled" });
 });
 

@@ -7,16 +7,16 @@ const google = { id: "oidc_google", enabled: true };
 const okta = { id: "oidc_okta", enabled: true };
 const users = [
   { username: "cdcd", has_password: true },
-  { username: "vpn-support@openjobs.ai", has_password: false },
-  { username: "lidonggui@openjobs.ai", has_password: false },
+  { username: "vpn-support@example.com", has_password: false },
+  { username: "lookup@example.com", has_password: false },
 ];
 
 test("the last enabled provider locks out every account with no password, named, and asks for the typed name", () => {
   const impact = providerDeleteImpact({ targetId: google.id, providers: [google], users, canReadUsers: true, usersReading: false });
   assert.deepEqual(impact.lines, [
     { kind: "keep" },
-    { kind: "locked", user: "lidonggui@openjobs.ai" },
-    { kind: "locked", user: "vpn-support@openjobs.ai" },
+    { kind: "locked", user: "lookup@example.com" },
+    { kind: "locked", user: "vpn-support@example.com" },
   ]);
   assert.equal(impact.typed, true);
   assert.equal(impact.waiting, false);
@@ -25,8 +25,8 @@ test("the last enabled provider locks out every account with no password, named,
 test("with another enabled provider left, an account with no password is named as locked out only if it came through this one", () => {
   const impact = providerDeleteImpact({ targetId: google.id, providers: [google, okta], users, canReadUsers: true, usersReading: false });
   assert.deepEqual(impact.lines.slice(1), [
-    { kind: "maybeLocked", user: "lidonggui@openjobs.ai" },
-    { kind: "maybeLocked", user: "vpn-support@openjobs.ai" },
+    { kind: "maybeLocked", user: "lookup@example.com" },
+    { kind: "maybeLocked", user: "vpn-support@example.com" },
   ]);
   assert.equal(impact.typed, true);
 });

@@ -10,7 +10,7 @@
  *
  *   empty    (default) Production on 2026-09-29: 34 nodes, trace policy off on
  *            every one, a trace store holding 0 records, encrypted, 2 GiB cap,
- *            and one raw log source (sing-box on legend-sg, 82 lines) whose
+ *            and one raw log source (sing-box on origin-sg, 82 lines) whose
  *            node last shipped on 2026-08-27.
  *   capture  A capture running on two nodes with a few hundred connection
  *            records in the last hour, failures among them, plus a finished
@@ -114,34 +114,34 @@ const principal: Principal = {
 /* -------------------------------- nodes -------------------------------- */
 
 const NODE_NAMES = [
-  "[Metix]-DMIT-1",
-  "[Metix]-VIRCS-ATT-VDS",
-  "[Metix]-qqpw-cd2-VDS",
-  "[Metix]-DMIT-eb-wee",
-  "hk-turin-mini",
-  "mkcloud-hr-iplc",
-  "legend-sg",
+  "[Team-B]-DOOR-1",
+  "[Team-B]-STORE-DSL-VDS",
+  "[Team-B]-queue-vm2-VDS",
+  "[Team-B]-DOOR-lb-two",
+  "hk-metro-mini",
+  "portal-hr-iplc",
+  "origin-sg",
   "kenji-tokyo",
   "falcon-fra",
-  "openjobs-vpn-dmit-1",
-  "openjobs-vpn-dmit-2",
-  "cd-xenolith-jp-nat",
-  "bwg-la-cn2",
-  "racknerd-sj",
-  "vultr-tokyo-hp",
-  "vultr-seoul",
-  "oracle-osaka-arm",
-  "oracle-sg-arm",
+  "workshop-vpn-door-1",
+  "workshop-vpn-door-2",
+  "team-a-xenolith-jp-nat",
+  "backup-la-cn2",
+  "render-sj",
+  "video-tokyo-hp",
+  "video-seoul",
+  "ocr-osaka-arm",
+  "ocr-sg-arm",
   "aws-lightsail-sg",
   "gcp-tw-e2",
-  "hetzner-fsn-cx22",
-  "hetzner-hel-cx22",
-  "netcup-nue",
+  "harvest-fsn-cx22",
+  "harvest-hel-cx22",
+  "ntp-nue",
   "ovh-gra-kimsufi",
   "colo-hk-bgp",
   "yxvm-hk-cmi",
-  "dmit-lax-pro",
-  "greencloud-sg",
+  "door-lax-pro",
+  "graph-sg",
   "akile-hk-hkt",
   "misaka-hk",
   "claw-jp",
@@ -157,10 +157,10 @@ const nodes = NODE_NAMES.map((name, index) => ({
 }));
 const nodeByName = (name: string) => nodes.find((node) => node.name === name)!.id;
 
-const DMIT = nodeByName("[Metix]-DMIT-1");
-const TURIN = nodeByName("hk-turin-mini");
-const VIRCS = nodeByName("[Metix]-VIRCS-ATT-VDS");
-const LEGEND = nodeByName("legend-sg");
+const DOOR = nodeByName("[Team-B]-DOOR-1");
+const METRO = nodeByName("hk-metro-mini");
+const STORE = nodeByName("[Team-B]-STORE-DSL-VDS");
+const ORIGIN = nodeByName("origin-sg");
 const KENJI = nodeByName("kenji-tokyo");
 
 /* ------------------------------ policies ------------------------------- */
@@ -205,7 +205,7 @@ if (READINESS) {
     if (policy.raw && policy.raw_effective === undefined) policy.raw_effective = policy.enabled && policy.raw.enabled;
     finalState.set(policy.node_id, final);
   };
-  set("legend-sg", {
+  set("origin-sg", {
     enabled: true,
     raw_effective: false,
     collector: agentReport("ready", {
@@ -216,18 +216,18 @@ if (READINESS) {
       shed_connections: 1204,
     }),
   });
-  set("[Metix]-DMIT-1", {
+  set("[Team-B]-DOOR-1", {
     enabled: true,
     raw: { enabled: true },
     raw_effective: true,
     collector: agentReport("ready", { level: "debug", clash_api_addr: "127.0.0.1:9090", addr_source: "policy", raw_lines: true, lines_per_sec: 12.8 }),
   });
   set(
-    "hk-turin-mini",
+    "hk-metro-mini",
     { enabled: true, collector: agentReport("no_clash_api", { detail: "no experimental.clash_api in /etc/sing-box/config.json" }) },
     "no_clash_api",
   );
-  set("[Metix]-VIRCS-ATT-VDS", { enabled: true, collector: { state: "no_clash_api", reported_by: "server" } }, "no_clash_api");
+  set("[Team-B]-STORE-DSL-VDS", { enabled: true, collector: { state: "no_clash_api", reported_by: "server" } }, "no_clash_api");
   set(
     "kenji-tokyo",
     {
@@ -252,27 +252,27 @@ if (READINESS) {
     },
     "stream_failing",
   );
-  set("openjobs-vpn-dmit-1", {
+  set("workshop-vpn-door-1", {
     enabled: true,
     clash_api_addr: "127.0.0.1:9090",
     budget_lines_per_sec: 500,
     collector: { state: "agent_too_old", reported_by: "server" },
   });
   set(
-    "openjobs-vpn-dmit-2",
+    "workshop-vpn-door-2",
     { enabled: true, updated_at: iso(-2_000), collector: agentReport("off", { pending: true, received_at: iso(-6_000) }) },
     "no_clash_api",
   );
-  set("cd-xenolith-jp-nat", { enabled: true, updated_at: iso(-3_000) });
-  set("bwg-la-cn2", {
+  set("team-a-xenolith-jp-nat", { enabled: true, updated_at: iso(-3_000) });
+  set("backup-la-cn2", {
     enabled: true,
     collector: agentReport("ready", { level: "debug", stale: true, received_at: iso(-3 * MIN - 12_000) }),
   });
-  set("racknerd-sj", { enabled: true, collector: agentReport("warming_up") }, "ready");
+  set("render-sj", { enabled: true, collector: agentReport("warming_up") }, "ready");
   // Records on, and the agent's report (after the change) still says off.
-  set("hetzner-hel-cx22", { enabled: true, updated_at: iso(-20 * MIN), collector: agentReport("off") });
+  set("harvest-hel-cx22", { enabled: true, updated_at: iso(-20 * MIN), collector: agentReport("off") });
   // Written before the raw switch existed: no raw key, raw lines follow records.
-  set("vultr-tokyo-hp", {
+  set("video-tokyo-hp", {
     enabled: true,
     raw: undefined,
     raw_effective: true,
@@ -280,9 +280,9 @@ if (READINESS) {
     collector: agentReport("ready", { level: "debug", raw_lines: true, lines_per_sec: 3.1 }),
   });
   // Records off, but a capture covers it and its collector has no Clash API.
-  set("vultr-seoul", { enabled: false, collector: agentReport("no_clash_api", { detail: "no experimental.clash_api in /etc/sing-box/config.json" }) }, "no_clash_api");
+  set("video-seoul", { enabled: false, collector: agentReport("no_clash_api", { detail: "no experimental.clash_api in /etc/sing-box/config.json" }) }, "no_clash_api");
   // Records off with a stored raw choice, kept for when records are on again.
-  set("oracle-osaka-arm", { enabled: false, raw: { enabled: true }, raw_effective: false });
+  set("ocr-osaka-arm", { enabled: false, raw: { enabled: true }, raw_effective: false });
 }
 
 /** The last policy body the console sent, for the harness to inspect. */
@@ -347,8 +347,8 @@ if (FIXTURE === "capture") {
   sessions.push(
     {
       id: "trace_k2m9q4c1",
-      name: "capture [Metix]-DMIT-1, hk-turin-mini 2026-09-29 07:20Z",
-      filter: { node_ids: [DMIT, TURIN] },
+      name: "capture [Team-B]-DOOR-1, hk-metro-mini 2026-09-29 07:20Z",
+      filter: { node_ids: [DOOR, METRO] },
       level: "debug",
       started_at: iso(-52 * MIN),
       expires_at: iso(68 * MIN),
@@ -361,7 +361,7 @@ if (FIXTURE === "capture") {
     {
       id: "trace_p7x3v8n2",
       name: "user alice slow uploads",
-      filter: { node_ids: [VIRCS], user_ids: ["usr_alice"] },
+      filter: { node_ids: [STORE], user_ids: ["usr_alice"] },
       level: "trace",
       started_at: iso(-20 * MIN),
       expires_at: iso(10 * MIN),
@@ -373,8 +373,8 @@ if (FIXTURE === "capture") {
     },
     {
       id: "trace_a1b2c3d4",
-      name: "capture legend-sg 2026-09-27 13:02Z",
-      filter: { node_ids: [LEGEND] },
+      name: "capture origin-sg 2026-09-27 13:02Z",
+      filter: { node_ids: [ORIGIN] },
       level: "debug",
       started_at: iso(-2 * DAY),
       expires_at: iso(-2 * DAY + HOUR),
@@ -391,8 +391,8 @@ if (FIXTURE === "capture") {
 if (READINESS) {
   sessions.push({
     id: "trace_r3v1s9e0",
-    name: "capture vultr-seoul 2026-10-05",
-    filter: { node_ids: [nodeByName("vultr-seoul")] },
+    name: "capture video-seoul 2026-10-05",
+    filter: { node_ids: [nodeByName("video-seoul")] },
     level: "debug",
     started_at: iso(-12 * MIN),
     expires_at: iso(48 * MIN),
@@ -437,7 +437,7 @@ const USERS = [
   { user_kind: "managed", user_id: "usr_bob", user_name: "u_2c90e4d1" },
   { user_kind: "managed", user_id: "usr_kenji", user_name: "u_91b0aa37" },
   { user_kind: "discovered", user_name: "iphone-cdcd" },
-  { user_kind: "legacy", user_name: "openjobs-shenzhen" },
+  { user_kind: "legacy", user_name: "workshop-shenzhen" },
   { user_kind: "unnamed" },
 ] as const;
 
@@ -447,7 +447,7 @@ const records: ConnRecord[] = [];
 
 if (FIXTURE === "capture") {
   for (let i = 0; i < 312; i++) {
-    const node = rand() < 0.68 ? DMIT : TURIN;
+    const node = rand() < 0.68 ? DOOR : METRO;
     const [host, port] = pick(DESTINATIONS);
     const user = pick(USERS);
     const open = rand() < 0.03;
@@ -459,8 +459,8 @@ if (FIXTURE === "capture") {
     records.push({
       node_id: node,
       line_uuid: pick(LINES),
-      inbound_tag: node === DMIT ? "vless-in-17893" : "trojan-in-8443",
-      inbound_type: node === DMIT ? "vless" : "trojan",
+      inbound_tag: node === DOOR ? "vless-in-17893" : "trojan-in-8443",
+      inbound_type: node === DOOR ? "vless" : "trojan",
       ...user,
       log_id: 400000 + i * 7,
       network: port === 123 ? "udp" : "tcp",
@@ -471,8 +471,8 @@ if (FIXTURE === "capture") {
       sniffed_protocol: port === 443 ? "tls" : undefined,
       sniffed_domain: port === 443 ? host : undefined,
       rule_index: 3,
-      rule_text: "rule_set=geosite-openai => exit-vircs",
-      outbound_tag: host.includes("openai") ? "exit-vircs" : "direct",
+      rule_text: "rule_set=geosite-openai => exit-store",
+      outbound_tag: host.includes("openai") ? "exit-store" : "direct",
       outbound_type: host.includes("openai") ? "vless" : "direct",
       started_at: new Date(started).toISOString(),
       ended_at: open ? undefined : new Date(started + durationMs).toISOString(),
@@ -493,7 +493,7 @@ if (FIXTURE === "capture") {
   for (let i = 0; i < 9; i++) {
     const started = NOW - (i * 5 + 2) * MIN;
     records.push({
-      node_id: TURIN,
+      node_id: METRO,
       line_uuid: LINES[1],
       inbound_tag: "trojan-in-8443",
       user_kind: "managed",
@@ -503,7 +503,7 @@ if (FIXTURE === "capture") {
       network: "tcp",
       dst_host: "api.telegram.org",
       dst_port: 443,
-      outbound_tag: "exit-vircs",
+      outbound_tag: "exit-store",
       started_at: new Date(started).toISOString(),
       ended_at: new Date(started + 10_000).toISOString(),
       duration_ms: 10_000,
@@ -511,7 +511,7 @@ if (FIXTURE === "capture") {
       upload: 0,
       download: 0,
       close_reason: "dial_failed",
-      close_error: "dial tcp 149.154.167.220:443: connect: connection refused",
+      close_error: "dial tcp 192.0.2.129:443: connect: connection refused",
       core_generation: 3,
       session_ids: ["trace_k2m9q4c1"],
     });
@@ -522,7 +522,7 @@ if (FIXTURE === "capture") {
 if (READINESS) {
   // A 0.3.9 agent the server can only call too old to report, whose records
   // still arrive: 228 in the last hour, as the integrated check saw.
-  const node = nodeByName("openjobs-vpn-dmit-1");
+  const node = nodeByName("workshop-vpn-door-1");
   for (let i = 0; i < 228; i++) {
     const [host, port] = pick(DESTINATIONS);
     const started = NOW - Math.floor(rand() * 55 * MIN) - 30_000;
@@ -601,16 +601,16 @@ function managedSource(id: string, name: string, node: string, path: string): Lo
 
 if (FIXTURE === "empty" || FIXTURE === "capture") {
   // Production: the one source, a month stale (last ingest 2026-08-27).
-  addSource(managedSource("logsrc_singbox_legend", `sing-box - legend-sg`, LEGEND, `singbox://${LEGEND}`), 82, -33 * DAY, 40_000, -33 * DAY);
+  addSource(managedSource("logsrc_singbox_origin", `sing-box - origin-sg`, ORIGIN, `singbox://${ORIGIN}`), 82, -33 * DAY, 40_000, -33 * DAY);
 }
 if (FIXTURE === "rawlog") {
-  addSource(managedSource("logsrc_singbox_legend", `sing-box - legend-sg`, LEGEND, `singbox://${LEGEND}`), 1480, -2 * MIN, 9_000, -1 * MIN);
+  addSource(managedSource("logsrc_singbox_origin", `sing-box - origin-sg`, ORIGIN, `singbox://${ORIGIN}`), 1480, -2 * MIN, 9_000, -1 * MIN);
   addSource(managedSource("logsrc_singbox_kenji", `sing-box - kenji-tokyo`, KENJI, `singbox://${KENJI}`), 82, -33 * DAY, 40_000, -33 * DAY);
   addSource(
     {
-      id: "logsrc_nginx_dmit",
+      id: "logsrc_nginx_door",
       name: "nginx-access",
-      node_id: DMIT,
+      node_id: DOOR,
       path: "/var/log/nginx/access.log",
       enabled: false,
       max_line_bytes: 16384,
@@ -854,7 +854,7 @@ export const api = {
       if (!record) return fail(404, "not_found", "connection record not found");
       const exit: ConnRecord = {
         ...record,
-        node_id: VIRCS,
+        node_id: STORE,
         log_id: record.log_id + 3,
         inbound_tag: "vless-relay-in",
         outbound_tag: "direct",
@@ -862,16 +862,16 @@ export const api = {
       };
       const path: HopPath = {
         id: `hop_${record.log_id}`,
-        confidence: record.outbound_tag === "exit-vircs" ? "inferred" : "exact",
+        confidence: record.outbound_tag === "exit-store" ? "inferred" : "exact",
         record_keys:
-          record.outbound_tag === "exit-vircs"
+          record.outbound_tag === "exit-store"
             ? [
                 { node_id: record.node_id, core_generation: 3, log_id: record.log_id },
-                { node_id: VIRCS, core_generation: 3, log_id: exit.log_id },
+                { node_id: STORE, core_generation: 3, log_id: exit.log_id },
               ]
             : [{ node_id: record.node_id, core_generation: 3, log_id: record.log_id }],
       };
-      return delay({ path, records: record.outbound_tag === "exit-vircs" ? [{ ...record }, exit] : [{ ...record }] });
+      return delay({ path, records: record.outbound_tag === "exit-store" ? [{ ...record }, exit] : [{ ...record }] });
     },
     stats: (): Promise<TraceStatsResponse> =>
       traceGuard() ??

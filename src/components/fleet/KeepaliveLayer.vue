@@ -6,10 +6,10 @@
  *
  *   [banner per active window]                                [End now] [Edit]
  *   [State: Active 5 v] [Kind v] [search........]      [New maintenance window]
- *   (!) sing-box down on DMIT-4        14 min    [Acknowledge] [Snooze v] [Open]
+ *   (!) sing-box down on DOOR-4        14 min    [Acknowledge] [Snooze v] [Open]
  *       Paged 14:02 · not acknowledged
  *   Maintenance windows
- *   kernel upgrade · vultr-sg, edge · until 15:00                 [Edit] [Delete]
+ *   kernel upgrade · video-sg, edge · until 15:00                 [Edit] [Delete]
  *
  * The incident list belongs to MonitoringView (its count rides on the layer
  * tab); this component reads the windows and groups itself.
@@ -310,7 +310,7 @@ function requestEnd(window: MaintenanceWindow): void {
   else void endWindow(window, []);
 }
 
-/** Hyphens that do not break: "sing-box" and "[cd]-hetzner-hel" stay whole in a wrapped sentence. */
+/** Hyphens that do not break: "sing-box" and "[team-a]-harvest-hel" stay whole in a wrapped sentence. */
 function unbroken(text: string): string {
   return text.replace(/-/g, "\u2011");
 }

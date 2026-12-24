@@ -38,7 +38,7 @@ test("filterGraphEntities matches kind, scope, labels, and text", () => {
       id: "service:node-hk/nginx",
       kind: "service",
       name: "nginx",
-      scope: "metix",
+      scope: "team-b",
       labels: { process: "nginx", service_kind: "nginx" },
       origin: "observed",
       source: "agent:node-hk/services",
@@ -47,18 +47,18 @@ test("filterGraphEntities matches kind, scope, labels, and text", () => {
     {
       id: "cert:node-eb/ab12",
       kind: "cert",
-      name: "notes.lichenfolio.com",
-      scope: "cd",
+      name: "notes.example.com",
+      scope: "team-a",
       origin: "observed",
       source: "agent:node-eb/certs",
       observed_at: "2026-12-01T00:00:00Z",
     },
   ];
   assert.deepEqual(distinctKinds(entities), ["cert", "service"]);
-  assert.deepEqual(distinctScopes(entities), ["cd", "metix"]);
+  assert.deepEqual(distinctScopes(entities), ["team-a", "team-b"]);
   assert.equal(filterGraphEntities(entities, { kind: "cert" }).length, 1);
-  assert.equal(filterGraphEntities(entities, { scope: "metix" }).length, 1);
-  assert.equal(filterGraphEntities(entities, { query: "lichenfolio" }).length, 1);
+  assert.equal(filterGraphEntities(entities, { scope: "team-b" }).length, 1);
+  assert.equal(filterGraphEntities(entities, { query: "notes" }).length, 1);
   assert.equal(filterGraphEntities(entities, { query: "nginx" }).length, 1);
 });
 

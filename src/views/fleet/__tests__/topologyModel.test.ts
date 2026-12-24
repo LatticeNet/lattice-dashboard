@@ -70,13 +70,13 @@ function node(id: string, name: string, country: string | undefined, over: Parti
 
 const NODES: Node[] = [
   node("sh", "cd-hs-sh", "CN"),
-  node("bj", "cd-bj-iplc", "CN"),
-  node("hk", "gomami-hk", "HK"),
+  node("bj", "team-a-bj-iplc", "CN"),
+  node("hk", "gate-hk", "HK"),
   node("jp", "xenolith-jp", "JP"),
-  node("us1", "DMIT-pro-malibu", "US"),
-  node("us2", "VIRCS-ATT", "US"),
-  node("us4", "DMIT-4", "US", { status: "offline", online: false, last_seen: ago(6 * 86_400_000) }),
-  node("de", "hetzner-fsn", "DE"),
+  node("us1", "DOOR-pro-harbor", "US"),
+  node("us2", "STORE-DSL", "US"),
+  node("us4", "DOOR-4", "US", { status: "offline", online: false, last_seen: ago(6 * 86_400_000) }),
+  node("de", "harvest-fsn", "DE"),
   node("x", "no-country", undefined),
 ];
 
@@ -99,13 +99,13 @@ function plan(over: Partial<LatencyProbePlan> = {}): LatencyProbePlan {
     default_source_name: "cd-hs-sh",
     nodes: [
       { node_id: "sh", name: "cd-hs-sh", country: "CN", region: "mainland", source: true, target: "none", target_reason: "mainland" },
-      { node_id: "bj", name: "cd-bj-iplc", country: "CN", region: "mainland", source: false, target: "none", target_reason: "mainland" },
-      target("hk", "gomami-hk", "HK"),
+      { node_id: "bj", name: "team-a-bj-iplc", country: "CN", region: "mainland", source: false, target: "none", target_reason: "mainland" },
+      target("hk", "gate-hk", "HK"),
       target("jp", "xenolith-jp", "JP", { target: "not_probeable", endpoint: undefined, endpoint_note: "udp_only", monitor_id: undefined }),
-      target("us1", "DMIT-pro-malibu", "US"),
-      target("us2", "VIRCS-ATT", "US"),
-      target("us4", "DMIT-4", "US", { endpoint_note: "last_known" }),
-      target("de", "hetzner-fsn", "DE", { target: "paused", target_reason: "pairs_off" }),
+      target("us1", "DOOR-pro-harbor", "US"),
+      target("us2", "STORE-DSL", "US"),
+      target("us4", "DOOR-4", "US", { endpoint_note: "last_known" }),
+      target("de", "harvest-fsn", "DE", { target: "paused", target_reason: "pairs_off" }),
     ],
     pairs: [
       { source: "sh", target: "hk", enabled: true, active: true, monitor_id: "mon_lat_hk" },
@@ -312,7 +312,7 @@ test("a target no measured pair reaches leaves the graph and its region's count 
 });
 
 test("an address keeps one terminal however many checks and sources dial it; a certificate check leaves the control plane", () => {
-  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "cd-bj-iplc" }, { node_id: "", name: "Control plane" }];
+  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "team-a-bj-iplc" }, { node_id: "", name: "Control plane" }];
   const url = "https://status.example.net/healthz";
   const paths = [
     ...PATHS,
@@ -391,7 +391,7 @@ test("the picker's choice draws those sources in the path set's order; one that 
 });
 
 test("a source the plan notes as gone comes last but can still be drawn, so every path the page counts can be", () => {
-  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "old", name: "retired" }, { node_id: "bj", name: "cd-bj-iplc" }];
+  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "old", name: "retired" }, { node_id: "bj", name: "team-a-bj-iplc" }];
   const paths = [...PATHS, probe("old", "hk", { state: "unknown", reason: "source_unavailable", samples: 0 }), probe("bj", "hk", { state: "up", p50_ms: 30 })];
   const p = plan({ config: { ...plan().config, sources: ["old", "sh", "bj"] }, source_notes: { old: "deleted" } } as Partial<LatencyProbePlan>);
   assert.deepEqual(sourceOrder(p, matrixOf(paths, sources)), ["sh", "bj", "old"]);
@@ -404,7 +404,7 @@ test("a source the plan notes as gone comes last but can still be drawn, so ever
 });
 
 test("a check's own sources are offered after the path set's, so a check from any node can be drawn", () => {
-  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "us1", name: "DMIT-pro-malibu" }];
+  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "us1", name: "DOOR-pro-harbor" }];
   const relay = check("us1", "relay", { target_node: "hk", target: "203.0.113.21:443", state: "up", p50_ms: 160 });
   const m = buildTopology(input({ matrix: matrixOf([...PATHS, relay], sources) }));
   assert.deepEqual(m.sourceChoices.map((c) => c.node.id), ["sh", "us1"]);
@@ -611,7 +611,7 @@ test("the control plane counts heartbeat freshness over the node list, and says 
   assert.equal(m.nodes.get("never")!.lastSeenAt, undefined, "the Go zero time is no beat");
   const blind = buildTopology(input({ nodes: undefined }));
   assert.equal(blind.cp.known, false);
-  assert.equal(blind.nodes.get("hk")!.name, "gomami-hk", "names still come from the plan");
+  assert.equal(blind.nodes.get("hk")!.name, "gate-hk", "names still come from the plan");
   assert.equal(blind.nodes.get("hk")!.freshness, undefined);
 });
 
@@ -630,7 +630,7 @@ test("open and acknowledged incidents mark their node; pending and resolved do n
 test("a row reports its worst path and how many there are", () => {
   const two = plan({ config: { ...plan().config, sources: ["sh", "bj"] } });
   const paths = [...PATHS, probe("bj", "hk", { state: "down", loss: 1 })];
-  const m = buildTopology(input({ plan: two, matrix: matrixOf(paths, [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "cd-bj-iplc" }]) }));
+  const m = buildTopology(input({ plan: two, matrix: matrixOf(paths, [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "team-a-bj-iplc" }]) }));
   const row = rowPath(m, "hk")!;
   assert.equal(row.count, 2);
   assert.equal(row.edge.state, "down");
@@ -673,7 +673,7 @@ test("the sources sit right under the control plane and the addresses start at t
   }
   // Three sources stack down from the same place.
   const three = plan({ config: { ...plan().config, sources: ["sh", "bj", "x"] } });
-  const threeMatrix = matrixOf([...PATHS, probe("bj", "hk", { state: "up", p50_ms: 30 }), probe("x", "hk", { state: "up", p50_ms: 31 })], [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "cd-bj-iplc" }, { node_id: "x", name: "no-country" }]);
+  const threeMatrix = matrixOf([...PATHS, probe("bj", "hk", { state: "up", p50_ms: 30 }), probe("x", "hk", { state: "up", p50_ms: 31 })], [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "team-a-bj-iplc" }, { node_id: "x", name: "no-country" }]);
   const stacked = layoutTopology(buildTopology(input({ plan: three, matrix: threeMatrix })), { width: 1200 });
   assert.deepEqual(stacked.sources.map((s) => s.box.y), [SOURCES_TOP, SOURCES_TOP + 68, SOURCES_TOP + 136]);
 });
@@ -702,7 +702,7 @@ test("a certificate check's line leaves the control plane over the top of the no
 });
 
 test("the arrow keys walk the lines source by source, each source's the tall column top to bottom before the addresses", () => {
-  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "cd-bj-iplc" }];
+  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "team-a-bj-iplc" }];
   const two = plan({ config: { ...plan().config, sources: ["sh", "bj"] } });
   const paths = [...PATHS, ADDRESS_CHECK("sh"), probe("bj", "hk", { state: "up", p50_ms: 30 })];
   const a = layoutTopology(buildTopology(input({ plan: two, matrix: matrixOf(paths, sources), chains: [] })), { width: 1200 });
@@ -808,7 +808,7 @@ test("the row column grows with the drawn sources, from width the fan does not n
   const three = plan({ config: { ...plan().config, sources: ["sh", "bj", "x"] } });
   const threeMatrix = matrixOf(
     [...PATHS, ADDRESS_CHECK(), probe("bj", "hk", { state: "up", p50_ms: 30 }), probe("x", "hk", { state: "up", p50_ms: 31 })],
-    [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "cd-bj-iplc" }, { node_id: "x", name: "no-country" }],
+    [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "team-a-bj-iplc" }, { node_id: "x", name: "no-country" }],
   );
   const several = buildTopology(input({ plan: three, matrix: threeMatrix }));
   const one = buildTopology(input({ matrix: matrixOf([...PATHS, ADDRESS_CHECK()]) }));
@@ -879,7 +879,7 @@ function fleet(count: number, over: Partial<TopologyInput> & { shape?: (id: stri
 
 test("a row speaks for its live paths: one source whose path went unknown does not grey what the others measure", () => {
   const three = plan({ config: { ...plan().config, sources: ["sh", "bj", "gz"] } });
-  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "cd-bj-iplc" }, { node_id: "gz", name: "cd-gz" }];
+  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "bj", name: "team-a-bj-iplc" }, { node_id: "gz", name: "team-a-gz" }];
   const paths = [
     ...PATHS,
     probe("bj", "hk", { state: "unknown", reason: "agent_offline", samples: 0 }),
@@ -951,7 +951,7 @@ test("a chain from a row into a source lands below the source's middle, where it
 });
 
 test("two sources that measure each other draw two arcs, each with its arrow at the source it measures", () => {
-  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "hk", name: "cd-hk-hkt" }];
+  const sources = [{ node_id: "sh", name: "cd-hs-sh" }, { node_id: "hk", name: "team-a-hk-hkt" }];
   const p = plan({ config: { ...plan().config, sources: ["sh", "hk"] } });
   const paths = [...PATHS, probe("hk", "sh", { state: "down", loss: 1 })];
   const a = layoutTopology(buildTopology(input({ plan: p, matrix: matrixOf(paths, sources), chains: [], layer: "paths" })), { width: 1200 });

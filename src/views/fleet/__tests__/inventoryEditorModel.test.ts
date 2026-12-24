@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { advanceRenewal, daysBetween, manualRenewalTarget, monthlyEquivalentCents, parseDay, parseReminderDaysInput, renewalChoice, renewalDefault, rollForwardPast } from "../inventoryEditorModel.ts";
 
 test("a price per cycle becomes a monthly figure", () => {
-  // CHY 804.60 every six months, the production AaiTr box.
+  // CHY 804.60 every six months, the production Cache box.
   assert.equal(monthlyEquivalentCents(80460, "semiannual", 0), 13410);
   assert.equal(monthlyEquivalentCents(29800, "annual", 0), 29800 / 12);
   assert.equal(monthlyEquivalentCents(2900, "monthly", 0), 2900);

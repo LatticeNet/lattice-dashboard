@@ -80,7 +80,7 @@ function read<T>(name: string, value: () => T): Promise<T> {
   READS[name] = (READS[name] ?? 0) + 1;
   if (FAILING.has(name)) {
     return new Promise((_, reject) =>
-      setTimeout(() => reject(new ApiError(502, "bad_gateway", `502 Bad Gateway from lattice.roobli.org (${name})`)), 120),
+      setTimeout(() => reject(new ApiError(502, "bad_gateway", `502 Bad Gateway from lattice.example.org (${name})`)), 120),
     );
   }
   return delay(value());

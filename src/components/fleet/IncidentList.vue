@@ -4,7 +4,7 @@
  * layer): what is wrong, for how long, what the operator's phone was told,
  * and the two things an operator does about it.
  *
- *   (!) sing-box down on DMIT-4                      14 min   [Acknowledge] [Snooze v] [Open]
+ *   (!) sing-box down on DOOR-4                      14 min   [Acknowledge] [Snooze v] [Open]
  *       Affects proxy connections.
  *       Paged 14:02 · not acknowledged
  *

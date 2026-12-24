@@ -88,7 +88,7 @@ const SYD: Place = ["AU", "NSW", "Sydney", -33.87, 151.2];
 
 export const GEO_SHAPE = (PARAMS.get("geo") ?? "jitter") as "jitter" | "exact" | "six";
 /** `?geo=six`: the six that keep the Los Angeles point. */
-const LA_SIX = new Set(["[cd]-DMIT-pro-malibu", "[cd]-racknerd-la", "[Metix]-DMIT-1", "[Metix]-DMIT-2", "[Metix]-DMIT-3", "[Metix]-DMIT-4"]);
+const LA_SIX = new Set(["[team-a]-DOOR-pro-harbor", "[team-a]-render-la", "[Team-B]-DOOR-1", "[Team-B]-DOOR-2", "[Team-B]-DOOR-3", "[Team-B]-DOOR-4"]);
 /** `?geo=six`: where the other Los Angeles nodes go, in fleet order: far enough apart that the deepest zoom at 1440 parts them from the six. */
 const REGION: Place[] = [
   ["US", "California", "Santa Barbara", 34.42, -119.7],
@@ -124,64 +124,64 @@ interface Entry {
   noTerminal?: boolean;
 }
 
-// Tags follow FACTS.md (cd 16, Metix 13, VDS 12, HOME 11, 三网优化 8, Aaitr 6,
-// openjobs-vpn 6, DMIT 6, NAT 5, OpenJobs-Data 5, AWS 5). Prices, dates,
+// Tags follow FACTS.md (team-a 16, Team-B 13, VDS 12, HOME 11, 三网优化 8, Cache 6,
+// workshop-vpn 6, DOOR 6, NAT 5, Workshop-Data 5, AWS 5). Prices, dates,
 // vendors, places and CPU are invented.
 const FLEET: Entry[] = [
-  { name: "[cd]-DMIT-pro-malibu", tags: ["cd", "VDS", "DMIT", "三网优化"], place: LA, version: "0.3.9", cpu: 41, price: [3990, "USD", "annual"], due: 93, auto: true, vendor: "DMIT" },
-  { name: "[cd]-mac-air", tags: ["cd", "HOME"], place: SHA, version: "0.3.9", cpu: 23, os: "macOS 15.6", arch: "arm64" },
-  { name: "[cd]-homeserver", tags: ["cd", "HOME", "NAT"], version: "0.3.9", cpu: 12, vendor: "China Telecom", root: true },
-  { name: "[cd]-hetzner-fsn", tags: ["cd", "HOME"], place: FSN, version: "0.3.9", cpu: 14, price: [550, "USD", "monthly"], due: 9, auto: true, vendor: "Hetzner" },
-  { name: "[cd]-hetzner-hel", tags: ["cd", "HOME"], place: HEL, version: "0.3.8", cpu: 10, price: [550, "USD", "monthly"], due: 9, auto: true, vendor: "Hetzner" },
-  { name: "[cd]-racknerd-la", tags: ["cd", "VDS"], place: LA, version: "0.3.9", cpu: 21, os: "AlmaLinux 9", price: [3000, "USD", "annual"], due: 76, auto: true, vendor: "RackNerd" },
-  { name: "[cd]-bandwagon-dc6", tags: ["cd", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 33, price: [4999, "USD", "quarterly"], due: 19, auto: true, vendor: "BandwagonHost" },
-  { name: "[cd]-vultr-syd", tags: ["cd", "HOME"], place: SYD, version: "0.3.9", cpu: 12, price: [600, "USD", "monthly"], due: 25, auto: true, vendor: "Vultr" },
-  { name: "[cd]-linode-sgp", tags: ["cd", "HOME"], place: SGP, version: "0.3.9", cpu: 17, price: [2800, "USD", "monthly"], due: 25, auto: true, vendor: "Linode" },
-  { name: "[cd]-Akkocloud-UK-London-KVM", tags: ["cd", "VDS"], place: LON, version: "0.3.9", cpu: 26, os: "Ubuntu 24.04", price: [29800, "CHY", "annual"], due: 293, auto: true, vendor: "AkkoCloud" },
-  { name: "[cd]-Oracle-KIX-arm", tags: ["cd", "HOME"], place: OSA, version: "0.3.6", cpu: 5, arch: "arm64", vendor: "Oracle" },
-  { name: "[cd]-gomami-hk-turin-mini", tags: ["cd", "三网优化"], place: HKG, version: "0.3.9", cpu: 22, price: [2900, "USD", "monthly"], due: 18, vendor: "Turin", quiet: true },
-  { name: "[cd]-qqpw-vds-cd1", tags: ["cd", "VDS"], place: HI, version: "0.3.9", cpu: 31, price: [3500, "USD", "monthly"], due: 28, auto: true, vendor: "QQPW" },
-  { name: "[cd]-volcengine-shanghai", tags: ["cd", "HOME"], place: SHA, version: "0.3.9", cpu: 18, price: [2890, "CHY", "monthly"], due: 11, auto: true, vendor: "火山云" },
-  { name: "[cd]-xenolith-jp-nat", tags: ["cd", "NAT", "HOME"], place: TYO, version: "0.3.9", cpu: 9, price: [3500, "CHY", "monthly"], due: 8, vendor: "xenolith" },
-  { name: "[cd]-cloudcone-la", tags: ["cd", "VDS", "HOME"], place: LA, version: "0.3.9", cpu: 7, price: [1999, "USD", "monthly"], due: 11, auto: true, vendor: "CloudCone" },
-  { name: "[Metix]-DMIT-1", tags: ["Metix", "DMIT", "openjobs-vpn"], place: LA, version: "0.3.9", cpu: 12, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DMIT" },
-  { name: "[Metix]-DMIT-2", tags: ["Metix", "DMIT", "openjobs-vpn"], place: LA, version: "0.3.9", cpu: 18, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DMIT" },
-  { name: "[Metix]-DMIT-3", tags: ["Metix", "DMIT", "openjobs-vpn"], place: LA, version: "0.3.9", cpu: 7, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DMIT" },
+  { name: "[team-a]-DOOR-pro-harbor", tags: ["team-a", "VDS", "DOOR", "三网优化"], place: LA, version: "0.3.9", cpu: 41, price: [3990, "USD", "annual"], due: 93, auto: true, vendor: "DOOR" },
+  { name: "[team-a]-mac-air", tags: ["team-a", "HOME"], place: SHA, version: "0.3.9", cpu: 23, os: "macOS 15.6", arch: "arm64" },
+  { name: "[team-a]-homeserver", tags: ["team-a", "HOME", "NAT"], version: "0.3.9", cpu: 12, vendor: "China Telecom", root: true },
+  { name: "[team-a]-harvest-fsn", tags: ["team-a", "HOME"], place: FSN, version: "0.3.9", cpu: 14, price: [550, "USD", "monthly"], due: 9, auto: true, vendor: "Hetzner" },
+  { name: "[team-a]-harvest-hel", tags: ["team-a", "HOME"], place: HEL, version: "0.3.8", cpu: 10, price: [550, "USD", "monthly"], due: 9, auto: true, vendor: "Hetzner" },
+  { name: "[team-a]-render-la", tags: ["team-a", "VDS"], place: LA, version: "0.3.9", cpu: 21, os: "AlmaLinux 9", price: [3000, "USD", "annual"], due: 76, auto: true, vendor: "RackNerd" },
+  { name: "[team-a]-backup-dc6", tags: ["team-a", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 33, price: [4999, "USD", "quarterly"], due: 19, auto: true, vendor: "BandwagonHost" },
+  { name: "[team-a]-video-syd", tags: ["team-a", "HOME"], place: SYD, version: "0.3.9", cpu: 12, price: [600, "USD", "monthly"], due: 25, auto: true, vendor: "Vultr" },
+  { name: "[team-a]-log-sgp", tags: ["team-a", "HOME"], place: SGP, version: "0.3.9", cpu: 17, price: [2800, "USD", "monthly"], due: 25, auto: true, vendor: "Linode" },
+  { name: "[team-a]-Depot-UK-London-KVM", tags: ["team-a", "VDS"], place: LON, version: "0.3.9", cpu: 26, os: "Ubuntu 24.04", price: [29800, "CHY", "annual"], due: 293, auto: true, vendor: "Depot" },
+  { name: "[team-a]-Ocr-KIX-arm", tags: ["team-a", "HOME"], place: OSA, version: "0.3.6", cpu: 5, arch: "arm64", vendor: "Oracle" },
+  { name: "[team-a]-gate-hk-metro-mini", tags: ["team-a", "三网优化"], place: HKG, version: "0.3.9", cpu: 22, price: [2900, "USD", "monthly"], due: 18, vendor: "Metro", quiet: true },
+  { name: "[team-a]-queue-vds-vm1", tags: ["team-a", "VDS"], place: HI, version: "0.3.9", cpu: 31, price: [3500, "USD", "monthly"], due: 28, auto: true, vendor: "QUEUE" },
+  { name: "[team-a]-mirror-shanghai", tags: ["team-a", "HOME"], place: SHA, version: "0.3.9", cpu: 18, price: [2890, "CHY", "monthly"], due: 11, auto: true, vendor: "示例云" },
+  { name: "[team-a]-xenolith-jp-nat", tags: ["team-a", "NAT", "HOME"], place: TYO, version: "0.3.9", cpu: 9, price: [3500, "CHY", "monthly"], due: 8, vendor: "xenolith" },
+  { name: "[team-a]-cron-la", tags: ["team-a", "VDS", "HOME"], place: LA, version: "0.3.9", cpu: 7, price: [1999, "USD", "monthly"], due: 11, auto: true, vendor: "CloudCone" },
+  { name: "[Team-B]-DOOR-1", tags: ["Team-B", "DOOR", "workshop-vpn"], place: LA, version: "0.3.9", cpu: 12, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DOOR" },
+  { name: "[Team-B]-DOOR-2", tags: ["Team-B", "DOOR", "workshop-vpn"], place: LA, version: "0.3.9", cpu: 18, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DOOR" },
+  { name: "[Team-B]-DOOR-3", tags: ["Team-B", "DOOR", "workshop-vpn"], place: LA, version: "0.3.9", cpu: 7, price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DOOR" },
   {
-    name: "[Metix]-DMIT-4", tags: ["Metix", "DMIT", "openjobs-vpn"], place: LA, version: "0.3.8", status: "offline",
+    name: "[Team-B]-DOOR-4", tags: ["Team-B", "DOOR", "workshop-vpn"], place: LA, version: "0.3.8", status: "offline",
     sinceMs: 6 * DAY + 3 * HOUR, reason: "No report since the agent went quiet; the control plane stops trusting a node after 1m30s of silence.",
-    price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DMIT",
+    price: [1298, "USD", "monthly"], due: 21, auto: true, vendor: "DOOR",
   },
-  { name: "[Metix]-DMIT-eb-wee", tags: ["Metix", "DMIT", "VDS"], place: SJ, version: "0.3.9", cpu: 8, price: [2990, "USD", "monthly"], due: 58, auto: true, vendor: "DMIT" },
-  { name: "[Metix]-Aaitr-ATT-VDS", tags: ["Metix", "Aaitr", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 4, price: [80460, "CHY", "semiannual"], due: 98, auto: true, vendor: "AaiTr" },
-  { name: "[Metix]-Aaitr-Frontier-VDS", tags: ["Metix", "Aaitr", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 6, price: [3000, "CHY", "monthly"], due: 16, auto: true, vendor: "AaiTr" },
-  { name: "[Metix]-Aaitr-Frontier-NAT", tags: ["Metix", "Aaitr", "NAT"], place: LA, version: "0.3.9", cpu: 3, os: "Alpine 3.20", price: [3000, "CHY", "monthly"], due: 16, auto: true, vendor: "AaiTr" },
-  { name: "[Metix]-Aaitr-jp-softbank-NAT", tags: ["Metix", "Aaitr", "NAT", "三网优化"], place: TYO, version: "0.3.6", cpu: 2, os: "Alpine 3.20", price: [3500, "CHY", "monthly"], due: 12, vendor: "AaiTr" },
-  { name: "[Metix]-VIRCS-ATT-VDS", tags: ["Metix", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 11, price: [4500, "USD", "monthly"], due: 23, vendor: "VIRCS" },
-  { name: "[Metix]-qqpw-cd2-VDS", tags: ["Metix", "openjobs-vpn", "VDS"], place: HI, version: "0.3.9", cpu: 31, price: [3782, "USD", "monthly"], due: 28, auto: true, vendor: "QQPW" },
-  { name: "[Metix]-qqpw-cd3-VDS", tags: ["Metix", "openjobs-vpn", "VDS"], place: HI, version: "0.3.9", cpu: 28, price: [3782, "USD", "monthly"], due: 28, auto: true, vendor: "QQPW" },
-  { name: "[Metix]-mkcloud-hr-iplc", tags: ["Metix", "三网优化", "HOME"], place: HEB, version: "0.3.9", cpu: 15, price: [310900, "CHY", "monthly"], due: 14, vendor: "McCloud" },
-  { name: "[OpenJobs-Data]-TiDB-1", tags: ["OpenJobs-Data", "AWS", "VDS"], place: SGP, version: "0.3.9", cpu: 63, os: "Ubuntu 22.04", vendor: "AWS", noTerminal: true },
-  { name: "[OpenJobs-Data]-TiDB-2", tags: ["OpenJobs-Data", "AWS"], place: SGP, version: "0.3.8", cpu: 58, os: "Ubuntu 22.04", vendor: "AWS", noTerminal: true },
-  { name: "[OpenJobs-Data]-scripts", tags: ["OpenJobs-Data", "AWS"], place: SGP, version: "0.3.9", cpu: 19, os: "Ubuntu 22.04", vendor: "AWS" },
+  { name: "[Team-B]-DOOR-lb-two", tags: ["Team-B", "DOOR", "VDS"], place: SJ, version: "0.3.9", cpu: 8, price: [2990, "USD", "monthly"], due: 58, auto: true, vendor: "DOOR" },
+  { name: "[Team-B]-Cache-DSL-VDS", tags: ["Team-B", "Cache", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 4, price: [80460, "CHY", "semiannual"], due: 98, auto: true, vendor: "Cache" },
+  { name: "[Team-B]-Cache-Fiber-VDS", tags: ["Team-B", "Cache", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 6, price: [3000, "CHY", "monthly"], due: 16, auto: true, vendor: "Cache" },
+  { name: "[Team-B]-Cache-Fiber-NAT", tags: ["Team-B", "Cache", "NAT"], place: LA, version: "0.3.9", cpu: 3, os: "Alpine 3.20", price: [3000, "CHY", "monthly"], due: 16, auto: true, vendor: "Cache" },
+  { name: "[Team-B]-Cache-jp-mobile-NAT", tags: ["Team-B", "Cache", "NAT", "三网优化"], place: TYO, version: "0.3.6", cpu: 2, os: "Alpine 3.20", price: [3500, "CHY", "monthly"], due: 12, vendor: "Cache" },
+  { name: "[Team-B]-STORE-DSL-VDS", tags: ["Team-B", "VDS", "三网优化"], place: LA, version: "0.3.9", cpu: 11, price: [4500, "USD", "monthly"], due: 23, vendor: "STORE" },
+  { name: "[Team-B]-queue-vm2-VDS", tags: ["Team-B", "workshop-vpn", "VDS"], place: HI, version: "0.3.9", cpu: 31, price: [3782, "USD", "monthly"], due: 28, auto: true, vendor: "QUEUE" },
+  { name: "[Team-B]-queue-vm3-VDS", tags: ["Team-B", "workshop-vpn", "VDS"], place: HI, version: "0.3.9", cpu: 28, price: [3782, "USD", "monthly"], due: 28, auto: true, vendor: "QUEUE" },
+  { name: "[Team-B]-portal-hr-iplc", tags: ["Team-B", "三网优化", "HOME"], place: HEB, version: "0.3.9", cpu: 15, price: [310900, "CHY", "monthly"], due: 14, vendor: "McCloud" },
+  { name: "[Workshop-Data]-TiDB-1", tags: ["Workshop-Data", "AWS", "VDS"], place: SGP, version: "0.3.9", cpu: 63, os: "Ubuntu 22.04", vendor: "AWS", noTerminal: true },
+  { name: "[Workshop-Data]-TiDB-2", tags: ["Workshop-Data", "AWS"], place: SGP, version: "0.3.8", cpu: 58, os: "Ubuntu 22.04", vendor: "AWS", noTerminal: true },
+  { name: "[Workshop-Data]-scripts", tags: ["Workshop-Data", "AWS"], place: SGP, version: "0.3.9", cpu: 19, os: "Ubuntu 22.04", vendor: "AWS" },
   {
-    name: "[OpenJobs-Data]-tmp", tags: ["OpenJobs-Data", "AWS"], version: "0.3.3", status: "offline",
+    name: "[Workshop-Data]-tmp", tags: ["Workshop-Data", "AWS"], version: "0.3.3", status: "offline",
     sinceMs: 19 * DAY, reason: "No report since the agent went quiet; the control plane stops trusting a node after 1m30s of silence.",
     os: "Ubuntu 22.04", vendor: "AWS",
   },
-  { name: "[OpenJobs-Data]-gpu-box", tags: ["OpenJobs-Data", "AWS", "HOME"], version: "0.3.9", cpu: 71, os: "Ubuntu 22.04", vendor: "AWS" },
+  { name: "[Workshop-Data]-gpu-box", tags: ["Workshop-Data", "AWS", "HOME"], version: "0.3.9", cpu: 71, os: "Ubuntu 22.04", vendor: "AWS" },
 ];
 
 /** Dense adds the states production did not have that day. */
 function denseStatus(e: Entry): Pick<Entry, "status" | "sinceMs" | "reason"> | undefined {
   if (SHAPE !== "dense") return undefined;
-  if (e.name === "[cd]-DMIT-pro-malibu") {
+  if (e.name === "[team-a]-DOOR-pro-harbor") {
     return { status: "degraded", sinceMs: 35 * MINUTE, reason: "Reporting, but sing-box has been restarting for 35m (unit activating/auto-restart, 412 restarts)." };
   }
-  if (e.name === "[OpenJobs-Data]-gpu-box") {
+  if (e.name === "[Workshop-Data]-gpu-box") {
     return { status: "never_reported", sinceMs: 11 * HOUR, reason: "No report has arrived since enrollment 11h ago." };
   }
-  if (e.name === "[cd]-Oracle-KIX-arm") {
+  if (e.name === "[team-a]-Ocr-KIX-arm") {
     return { status: "disabled", sinceMs: 2 * DAY, reason: "Disabled by an operator; the agent token is refused until the node is enabled again." };
   }
   return undefined;
@@ -261,7 +261,7 @@ function toNode(e: Entry, index: number): Node {
       ? { allow_exec: true, allow_root_exec: e.root === true, no_exec: false, allow_terminal: !e.noTerminal, terminal_transport: "poll", ssh_alerts: true, singbox_discover: true, reported_at: iso(-3000) }
       : null,
     // Production: 33 of 34 nodes have no source policy.
-    agent_source_allowlist: e.name === "[cd]-hetzner-fsn" ? ["https://github.com/LatticeNet/"] : [],
+    agent_source_allowlist: e.name === "[team-a]-harvest-fsn" ? ["https://github.com/LatticeNet/"] : [],
     group_ids: [],
   } as Node;
 }
@@ -302,9 +302,9 @@ export const GROUPS: GroupView[] =
   SHAPE === "empty"
     ? []
     : [
-        group("grp_openjobs_vpn", "openjobs-vpn exits", "blue", 0, idsWhere((n) => (n.tags ?? []).includes("openjobs-vpn")), "Exits the OpenJobs VPN users are routed through."),
+        group("grp_workshop_vpn", "workshop-vpn exits", "blue", 0, idsWhere((n) => (n.tags ?? []).includes("workshop-vpn")), "Exits the Workshop VPN users are routed through."),
         group("grp_cn_optimized", "三网优化 relays", "green", 1, idsWhere((n) => (n.tags ?? []).includes("三网优化")), "Relays on CN2 GIA and other China-optimized routes."),
-        group("grp_data", "OpenJobs data", "amber", 2, idsWhere((n) => (n.tags ?? []).includes("OpenJobs-Data")), "The data team's AWS machines."),
+        group("grp_data", "Workshop data", "amber", 2, idsWhere((n) => (n.tags ?? []).includes("Workshop-Data")), "The data team's AWS machines."),
       ];
 
 for (const g of GROUPS) {
@@ -325,11 +325,11 @@ export const MACHINES: MachineView[] = FLEET.flatMap((e, index): MachineView[] =
   if (SHAPE === "empty") return [];
   const id = nodeId(index);
   const node = NODES[index]!;
-  const dueShift = SHAPE === "dense" && e.name === "[cd]-xenolith-jp-nat" ? -10 : SHAPE === "dense" && e.name === "[Metix]-Aaitr-jp-softbank-NAT" ? -9 : 0;
-  // Dense: DMIT-4, offline 6d, was due 7d ago and is billed by hand (an unpaid
+  const dueShift = SHAPE === "dense" && e.name === "[team-a]-xenolith-jp-nat" ? -10 : SHAPE === "dense" && e.name === "[Team-B]-Cache-jp-mobile-NAT" ? -9 : 0;
+  // Dense: DOOR-4, offline 6d, was due 7d ago and is billed by hand (an unpaid
   // renewal the node sheet names), and the GPU box has no machine profile.
-  const unpaid = SHAPE === "dense" && e.name === "[Metix]-DMIT-4";
-  if (SHAPE === "dense" && e.name === "[OpenJobs-Data]-gpu-box") {
+  const unpaid = SHAPE === "dense" && e.name === "[Team-B]-DOOR-4";
+  if (SHAPE === "dense" && e.name === "[Workshop-Data]-gpu-box") {
     return [{ node_id: id, node_name: e.name, online: node.status === "online" || node.status === "degraded", host_facts: node.host_facts } as MachineView];
   }
   const due = unpaid ? -7 : e.due === undefined ? undefined : e.due + dueShift;
@@ -384,7 +384,7 @@ export function expiringItems(within: number, machines: readonly MachineView[] =
   const extra: ExpiringItem[] =
     SHAPE === "dense"
       ? [
-          { kind: "vpn_user", id: "pu_shenzhen", title: "openjobs-shenzhen", due_at: dateIn(5), days: 5, state: "due", cost_cents: 0, currency: "", href: "/plugins/latticenet.vpn-core/users", used_bytes: 164 * 1024 ** 3, quota_bytes: 200 * 1024 ** 3 },
+          { kind: "vpn_user", id: "pu_shenzhen", title: "workshop-shenzhen", due_at: dateIn(5), days: 5, state: "due", cost_cents: 0, currency: "", href: "/plugins/latticenet.vpn-core/users", used_bytes: 164 * 1024 ** 3, quota_bytes: 200 * 1024 ** 3 },
           { kind: "tls_certificate", id: "mon_tls_sub", title: "sub.example.net", subtitle: "sub.example.net:443", due_at: dateIn(6), days: 6, state: "due", cost_cents: 0, currency: "", href: "/monitoring/mon_tls_sub" },
         ]
       : [];
@@ -395,14 +395,14 @@ export function expiringItems(within: number, machines: readonly MachineView[] =
 /* Tasks                                                               */
 /* ------------------------------------------------------------------ */
 
-const dmit4 = () => nodeByName("[Metix]-DMIT-4")?.id ?? "node_020";
-const racknerd = () => nodeByName("[cd]-racknerd-la")?.id ?? "node_006";
+const door4 = () => nodeByName("[Team-B]-DOOR-4")?.id ?? "node_020";
+const render = () => nodeByName("[team-a]-render-la")?.id ?? "node_006";
 
 export function tasksFor(nodeIdValue: string): TaskView[] {
   const all: TaskView[] = [
     {
       id: "tsk_stalled_fanout",
-      targets: [nodeByName("[Metix]-DMIT-3")?.id ?? "node_019", dmit4()],
+      targets: [nodeByName("[Team-B]-DOOR-3")?.id ?? "node_019", door4()],
       interpreter: "sh",
       status: "leased",
       script_size_bytes: 412,
@@ -410,11 +410,11 @@ export function tasksFor(nodeIdValue: string): TaskView[] {
       created_at: iso(-(6 * DAY + 3 * HOUR)),
       started_at: iso(-(6 * DAY + 3 * HOUR)),
       target_states: {
-        [dmit4()]: { status: "stalled", attempts: 3, max_attempts: 3, lease_age_seconds: 6 * 86400 + 3 * 3600, stalled_reason: "The store stopped re-leasing after 3 attempts." },
+        [door4()]: { status: "stalled", attempts: 3, max_attempts: 3, lease_age_seconds: 6 * 86400 + 3 * 3600, stalled_reason: "The store stopped re-leasing after 3 attempts." },
       },
     } as TaskView,
-    { id: "tsk_running", targets: [racknerd()], interpreter: "bash", status: "leased", script_size_bytes: 96, created_at: iso(-4 * MINUTE), started_at: iso(-4 * MINUTE), attempts: 1, max_attempts: 3, lease_age_seconds: 240 } as TaskView,
-    { id: "tsk_done", targets: [racknerd()], interpreter: "sh", status: "finished", script_size_bytes: 88, created_at: iso(-3 * HOUR), finished_at: iso(-3 * HOUR + 2200) } as TaskView,
+    { id: "tsk_running", targets: [render()], interpreter: "bash", status: "leased", script_size_bytes: 96, created_at: iso(-4 * MINUTE), started_at: iso(-4 * MINUTE), attempts: 1, max_attempts: 3, lease_age_seconds: 240 } as TaskView,
+    { id: "tsk_done", targets: [render()], interpreter: "sh", status: "finished", script_size_bytes: 88, created_at: iso(-3 * HOUR), finished_at: iso(-3 * HOUR + 2200) } as TaskView,
   ];
   return all.filter((task) => task.targets.includes(nodeIdValue));
 }
@@ -434,12 +434,12 @@ export function taskCounts() {
 function flipEvents(): AuditEvent[] {
   const out: AuditEvent[] = [];
   const flappers: [string, number][] = [
-    ["[cd]-mac-air", 14],
-    ["[Metix]-Aaitr-jp-softbank-NAT", 4],
-    ["[cd]-homeserver", 2],
-    ["[Metix]-DMIT-2", 1],
+    ["[team-a]-mac-air", 14],
+    ["[Team-B]-Cache-jp-mobile-NAT", 4],
+    ["[team-a]-homeserver", 2],
+    ["[Team-B]-DOOR-2", 1],
   ];
-  if (SHAPE === "dense") flappers.push(["[cd]-gomami-hk-turin-mini", 6]);
+  if (SHAPE === "dense") flappers.push(["[team-a]-gate-hk-metro-mini", 6]);
   let n = 0;
   for (const [name, count] of flappers) {
     const node = nodeByName(name);
@@ -458,14 +458,14 @@ function changeEvents(): AuditEvent[] {
   const at = (ms: number) => iso(-ms);
   const id = (name: string) => nodeByName(name)?.id;
   const rows: AuditEvent[] = [
-    { id: "aud_c1", at: at(12 * MINUTE), actor_id: "cdcd", node_id: id("[cd]-racknerd-la"), action: "task.create", decision: "allow" },
-    { id: "aud_c2", at: at(2 * HOUR), actor_id: "cdcd", node_id: id("[Metix]-DMIT-2"), action: "network.singbox-linemeta.approve", decision: "allow", metadata: { approval_id: "approval_9f2kx81mzq4tw7dn" } },
-    { id: "aud_c3", at: at(5 * HOUR), actor_id: "cdcd", node_id: id("[cd]-mac-air"), action: "node.update", decision: "allow" },
-    { id: "aud_c4", at: at(9 * HOUR), actor_id: "system", node_id: id("[cd]-hetzner-fsn"), action: "inventory.auto_roll", decision: "allow" },
+    { id: "aud_c1", at: at(12 * MINUTE), actor_id: "cdcd", node_id: id("[team-a]-render-la"), action: "task.create", decision: "allow" },
+    { id: "aud_c2", at: at(2 * HOUR), actor_id: "cdcd", node_id: id("[Team-B]-DOOR-2"), action: "network.singbox-linemeta.approve", decision: "allow", metadata: { approval_id: "approval_9f2kx81mzq4tw7dn" } },
+    { id: "aud_c3", at: at(5 * HOUR), actor_id: "cdcd", node_id: id("[team-a]-mac-air"), action: "node.update", decision: "allow" },
+    { id: "aud_c4", at: at(9 * HOUR), actor_id: "system", node_id: id("[team-a]-harvest-fsn"), action: "inventory.auto_roll", decision: "allow" },
     { id: "aud_c5", at: at(26 * HOUR), actor_id: "cdcd", action: "ddns.update", decision: "allow" },
-    { id: "aud_c6", at: at(30 * HOUR), actor_id: "cdcd", node_id: id("[Metix]-Aaitr-ATT-VDS"), action: "agent.update.plan", decision: "allow" },
+    { id: "aud_c6", at: at(30 * HOUR), actor_id: "cdcd", node_id: id("[Team-B]-Cache-DSL-VDS"), action: "agent.update.plan", decision: "allow" },
     { id: "aud_c7", at: at(31 * HOUR), actor_id: "cdcd", action: "auth.login", decision: "observe" },
-    { id: "aud_c8", at: at(40 * HOUR), actor_id: "cdcd", node_id: id("[cd]-Oracle-KIX-arm"), action: "ssh.login", decision: "observe" },
+    { id: "aud_c8", at: at(40 * HOUR), actor_id: "cdcd", node_id: id("[team-a]-Ocr-KIX-arm"), action: "ssh.login", decision: "observe" },
   ];
   return rows;
 }
@@ -505,7 +505,7 @@ export const DDNS: DDNSView[] = SHAPE === "empty"
 export const AGENT_POLICIES: AgentUpdatePolicy[] = NODES.slice(0, 33).map((node) => ({
   node_id: node.id,
   enabled: true,
-  auto_plan: node.name.startsWith("[cd]"),
+  auto_plan: node.name.startsWith("[team-a]"),
   target_version: "0.3.9",
   binary_url: "https://github.com/LatticeNet/lattice-node-agent/releases/download/v0.3.9/lattice-agent-linux-amd64",
   sha256: "0".repeat(64),
@@ -518,7 +518,7 @@ export const AGENT_POLICIES: AgentUpdatePolicy[] = NODES.slice(0, 33).map((node)
 export function sshGuardFor(id: string): SSHGuardNodeStatus | undefined {
   const node = NODES.find((n) => n.id === id);
   if (!node) return undefined;
-  const open = node.name.includes("homeserver") || node.name.includes("jp-softbank");
+  const open = node.name.includes("homeserver") || node.name.includes("jp-mobile");
   return {
     node_id: id,
     node_name: node.name,

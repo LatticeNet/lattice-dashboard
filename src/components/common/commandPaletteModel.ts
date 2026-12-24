@@ -205,7 +205,7 @@ function wordsOf(text: string): string[] {
 
 /**
  * How well one entry answers the query, 0 for not at all. Every token must
- * land somewhere (label, detail or a term), so "dmit la" narrows to the DMIT
+ * land somewhere (label, detail or a term), so "door la" narrows to the DOOR
  * machines in Los Angeles rather than widening to anything with "la". A hit
  * on the label outranks a hit on a term, and a prefix outranks a hit in the
  * middle, so "nod" puts Nodes above "Node Profiles" only by its label.

@@ -42,12 +42,12 @@ function plan(over: Partial<LatencyProbePlan> = {}): LatencyProbePlan {
     default_source_name: "cd-hs-sh",
     nodes: [
       { node_id: "sh", name: "cd-hs-sh", country: "CN", region: "mainland", source: true, target: "none", target_reason: "mainland" },
-      { node_id: "jp", name: "gomami-jp", country: "JP", region: "outside_mainland", source: false, target: "probed", target_reason: "auto", endpoint: "203.0.113.3:443", monitor_id: "mon_lat_jp" },
+      { node_id: "jp", name: "gate-jp", country: "JP", region: "outside_mainland", source: false, target: "probed", target_reason: "auto", endpoint: "203.0.113.3:443", monitor_id: "mon_lat_jp" },
       { node_id: "hk", name: "hk-relay", country: "HK", region: "outside_mainland", source: false, target: "not_probeable", target_reason: "auto", endpoint_note: "udp_only" },
       { node_id: "us", name: "us-nat", country: "US", region: "outside_mainland", source: false, target: "probed", target_reason: "auto", endpoint: "edge.example.net:50100", monitor_id: "mon_lat_us" },
       { node_id: "de", name: "de-fsn", country: "DE", region: "outside_mainland", source: false, target: "probed", target_reason: "auto", endpoint: "203.0.113.9:443", monitor_id: "mon_lat_de" },
       { node_id: "sg", name: "sg-1", country: "SG", region: "outside_mainland", source: false, target: "paused", target_reason: "pairs_off", endpoint: "203.0.113.8:443", monitor_id: "mon_lat_sg" },
-      { node_id: "bj", name: "cd-bj", country: "CN", region: "mainland", source: false, target: "none", target_reason: "mainland" },
+      { node_id: "bj", name: "team-a-bj", country: "CN", region: "mainland", source: false, target: "none", target_reason: "mainland" },
     ],
     pairs: [
       { source: "sh", target: "jp", enabled: true, active: true, monitor_id: "mon_lat_jp" },
@@ -74,7 +74,7 @@ const rollups: LatencyRollups = {
 test("targets are rows and sources columns, in name order, mainland nodes left out", () => {
   const m = buildLatencyMatrix(plan(), rollups, "1h", "p50");
   assert.deepEqual(m.sources.map((s) => s.name), ["cd-hs-sh"]);
-  assert.deepEqual(m.rows.map((r) => r.node.name), ["de-fsn", "gomami-jp", "hk-relay", "sg-1", "us-nat"]);
+  assert.deepEqual(m.rows.map((r) => r.node.name), ["de-fsn", "gate-jp", "hk-relay", "sg-1", "us-nat"]);
   assert.deepEqual(m.counts, { targets: 5, measured: 1, unknown: 1, failing: 1, paused: 1, notProbeable: 1 });
 });
 
@@ -272,7 +272,7 @@ test("matrix rows group by region, near mainland China first, then country and n
   assert.deepEqual(
     groups.map((g) => [g.region, g.rows.map((r) => r.node.name)]),
     [
-      ["eastAsia", ["hk-relay", "gomami-jp"]],
+      ["eastAsia", ["hk-relay", "gate-jp"]],
       ["southeastAsia", ["sg-1"]],
       ["northAmerica", ["us-nat"]],
       ["europe", ["de-fsn"]],
@@ -328,7 +328,7 @@ test("the preview counts each source's targets by the method it will use", () =>
   });
   const nodes = [
     { id: "sh", name: "cd-hs-sh", online: true, probe_methods: ["http", "icmp", "tcp"] },
-    { id: "bj", name: "cd-bj", online: true, probe_methods: ["http", "tcp"] },
+    { id: "bj", name: "team-a-bj", online: true, probe_methods: ["http", "tcp"] },
     { id: "us", name: "us-nat", online: true },
     { id: "sg", name: "sg-1", online: true, public_ip: "203.0.113.8" },
   ];
@@ -379,7 +379,7 @@ test("the preview follows D12's order: Beacon where the plan admits the source, 
   };
   const nodes = [
     { id: "sh", name: "cd-hs-sh", online: true, public_ip: "203.0.113.1", probe_methods: ["beacon", "http", "icmp", "tcp"] },
-    { id: "jp", name: "gomami-jp", online: true, public_ip: "203.0.113.3", beacon: { responder: true, state: "listening" as const } },
+    { id: "jp", name: "gate-jp", online: true, public_ip: "203.0.113.3", beacon: { responder: true, state: "listening" as const } },
     { id: "de", name: "de-fsn", online: true, public_ip: "203.0.113.9", beacon: { responder: true, state: "listening" as const } },
     { id: "sg", name: "sg-1", online: true, public_ip: "203.0.113.8" },
     { id: "us", name: "us-nat", online: true },
