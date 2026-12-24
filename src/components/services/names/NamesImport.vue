@@ -48,7 +48,7 @@ const headline = computed((): string => {
     default: {
       const zones = zoneCount(state.value);
       const line = read ? t("names.import.read", { age: read }) : t("names.import.readBare");
-      return zones === undefined ? line : joinTexts(line, t("names.import.zones", { n: formatCount(zones) }, zones));
+      return zones === undefined ? line : joinTexts(line, t(zones.atLeast ? "names.import.zonesAtLeast" : "names.import.zones", { n: formatCount(zones.n) }, zones.n));
     }
   }
 });
@@ -68,7 +68,12 @@ const open = ref(false);
 const folds = computed(() => notes.value.length > NOTES_SHOWN + 1);
 const shown = computed(() => (folds.value && !open.value ? notes.value.slice(0, NOTES_SHOWN) : notes.value));
 const cut = computed(() => props.report.cut === true);
-const loud = computed(() => cut.value || notes.value.length > 0 || !!old.value || state.value.status === "failed" || state.value.status === "refused");
+/** Off and before the first read there is no list that a name could be missing from. Any other state but "ok" is told, one without a sentence too. */
+const loud = computed(() => {
+  const { status } = state.value;
+  const quiet = status === "ok" || ((status === "off" || status === "never") && !props.report.names.length);
+  return !quiet || cut.value || notes.value.length > 0 || !!old.value;
+});
 
 const LISTED = 3;
 function listOf(items: readonly string[]): string {

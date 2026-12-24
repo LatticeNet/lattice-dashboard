@@ -166,7 +166,7 @@ test("host: reads the names of the services when a query asks for them, and not 
   clearGetCache();
   index = () => new Response(JSON.stringify({ error: { code: "internal", message: "index failed" } }), { status: 500 });
   page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, url: "/services?services.q=host:push" });
-  assert.match(page.text(), /Names were not read, so host finds nothing: index failed/);
+  assert.match(page.text(), /Names were not read, so host cannot be answered: index failed/);
 });
 
 /** Types in the search field, as the bar hands it on. */

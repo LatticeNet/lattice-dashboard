@@ -249,6 +249,8 @@ export const IMPORTS: Readonly<Record<string, string>> = {
   waiting: "Cloudflare asked to wait",
   running: "a read that does not end",
   codes: "codes the console has no words for",
+  bare: "partial, and no part says why",
+  zones: "the list of zones is cut",
 };
 
 export function importState(readAt: number, running: boolean): NamesImport {
@@ -287,6 +289,10 @@ function stateOf(readAt: number, running: boolean): NamesImport {
       return { ...base, wait_until: ago(-4 * MINUTE), next_at: ago(-4 * MINUTE) };
     case "running":
       return { ...base, running: true };
+    case "bare":
+      return { ...base, status: "partial", parts: undefined };
+    case "zones":
+      return { ...base, status: "partial", parts: change({ 0: { status: "cut", count: 50 } }) };
     case "codes":
       return { ...base, status: "a_new_status", parts: [...base.parts!, { part: "a_new_part", status: "a_new_problem", code: 1, message: "something new" }] };
     default:

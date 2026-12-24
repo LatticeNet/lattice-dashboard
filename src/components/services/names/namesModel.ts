@@ -272,8 +272,8 @@ export function importNotes(state: Pick<NamesImport, "parts">): ImportNote[] {
   return [...notes.values()];
 }
 
-/** How many zones the token can read; undefined while the list of zones was never read. */
-export function zoneCount(state: Pick<NamesImport, "parts">): number | undefined {
+/** How many zones the token can read, or at least; undefined while the list of zones was never read. */
+export function zoneCount(state: Pick<NamesImport, "parts">): { n: number; atLeast: boolean } | undefined {
   const zones = state.parts?.find((part) => part.part === "zones");
-  return zones?.read_at ? zones.count : undefined;
+  return zones?.read_at && zones.count !== undefined ? { n: zones.count, atLeast: zones.status === "cut" } : undefined;
 }

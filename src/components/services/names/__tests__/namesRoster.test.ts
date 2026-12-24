@@ -323,6 +323,17 @@ test("Read now asks once, and says why when the server does not take it", async 
   assert.equal(rows().length, 2);
 });
 
+test("a state that is not whole is told, also without a part or a word for it", async () => {
+  for (const status of ["partial", "a_later_state"]) assert.match(await lineOf({ status }), /A name that is missing here proves nothing/, status);
+  assert.doesNotMatch(await lineOf({ status: "off", code: "not_configured", read_at: undefined, next_at: undefined, parts: undefined }, []), /proves nothing/, "there is no list");
+});
+
+test("of a list of zones that is cut the number is only the least", async () => {
+  const cut = { status: "partial", parts: [{ ...whole.parts![0]!, status: "cut", count: 50 }] };
+  assert.match(await lineOf(cut), /This token can read at least 50 zones\./);
+  assert.match(await lineOf(cut, undefined, "zh-CN"), /此令牌至少能读取 50 个区域。/);
+});
+
 test("while Cloudflare asked to wait, the button is off and says until when", async () => {
   const text = await lineOf({ wait_until: "2026-12-24T09:34:00Z" });
   assert.match(text, /Cloudflare asked to wait\. The next read is not before \d\d:\d\d/);

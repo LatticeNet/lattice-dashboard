@@ -13,7 +13,7 @@
 import type { QueryField, QuerySchema } from "@/lib/query/engine";
 import type { QueryParamCodec } from "@/composables/useQueryParam";
 
-import { ACCESS_STATES } from "../servicePageModel";
+import { ACCESS_STATES, isKnown } from "../servicePageModel";
 import { NAME_CLASSES, classRank, nameTexts, type NameClass, type NameEntry } from "./namesModel";
 import { NAMES_PARAMS } from "./namesRoutes";
 
@@ -48,11 +48,13 @@ export const NAME_QUERY_SAMPLES: Readonly<Record<string, string>> = {
 const hint = (key: string) => `names.query.fields.${key}`;
 const labels = (entry: NameEntry, kind: string): string[] => entry.ways.flatMap((way) => way.path.flatMap((hop) => (hop.kind === kind ? [hop.label ?? "", hop.id ?? ""] : []))).filter(Boolean);
 const shown = (entry: NameEntry, kind: string): string[] => entry.ways.flatMap((way) => way.path.flatMap((hop) => (hop.kind === kind ? (hop.label ?? hop.id ?? []) : [])));
+/** A word of a later server is not known, as the filter counts it. */
+const knownOr = (words: readonly string[], word: string): string => (isKnown(words, word) ? word : "not_known");
 const each = (get: (entry: NameEntry) => readonly string[]) => (entries: readonly NameEntry[]) => [...new Set(entries.flatMap(get))];
 
 const fields: readonly Field[] = [
   { key: "name", aliases: ["host"], type: "string", hint: hint("name"), get: (entry) => entry.name, suggest: each((entry) => [entry.name]) },
-  { key: "end", aliases: ["leads"], type: "enum", hint: hint("end"), values: NAME_ENDS, valueAliases: END_WORDS, get: (entry) => entry.ways.map((way) => way.end), sort: (entry) => classRank(entry.ends[0]!) },
+  { key: "end", aliases: ["leads"], type: "enum", hint: hint("end"), values: NAME_ENDS, valueAliases: END_WORDS, get: (entry) => entry.ways.map((way) => knownOr(NAME_ENDS, way.end)), sort: (entry) => classRank(entry.ends[0]!) },
   { key: "reason", type: "list", hint: hint("reason"), get: (entry) => entry.ways.flatMap((way) => way.reason ?? []), suggest: each((entry) => entry.ways.flatMap((way) => way.reason ?? [])), sort: false },
   { key: "zone", type: "string", hint: hint("zone"), get: (entry) => entry.zone, suggest: each((entry) => [entry.zone]) },
   { key: "machine", aliases: ["node"], type: "list", hint: hint("machine"), get: (entry) => labels(entry, "machine"), suggest: each((entry) => shown(entry, "machine")), sort: (entry) => shown(entry, "machine")[0] },
@@ -60,7 +62,7 @@ const fields: readonly Field[] = [
   { key: "tunnel", type: "list", hint: hint("tunnel"), get: (entry) => labels(entry, "tunnel"), suggest: each((entry) => shown(entry, "tunnel")), sort: false },
   { key: "type", aliases: ["record"], type: "enum", hint: hint("type"), values: ["A", "AAAA", "CNAME"], get: (entry) => entry.ways.map((way) => way.type), sort: false },
   { key: "content", aliases: ["address", "target"], type: "list", hint: hint("content"), get: (entry) => entry.ways.map((way) => way.content), sort: false },
-  { key: "access", type: "enum", hint: hint("access"), values: ACCESS_STATES, valueAliases: { unknown: "not_known" }, get: (entry) => entry.ways.map((way) => way.access.state), sort: false },
+  { key: "access", type: "enum", hint: hint("access"), values: ACCESS_STATES, valueAliases: { unknown: "not_known" }, get: (entry) => entry.ways.map((way) => knownOr(ACCESS_STATES, way.access.state)), sort: false },
   { key: "proxied", type: "bool", flag: true, hint: hint("proxied"), get: (entry) => entry.ways.some((way) => way.proxied), sort: false },
   { key: "wildcard", type: "bool", flag: true, hint: hint("wildcard"), get: (entry) => entry.ways.some((way) => !!way.path[0]?.wildcard) || entry.name.startsWith("*."), sort: false },
 ];

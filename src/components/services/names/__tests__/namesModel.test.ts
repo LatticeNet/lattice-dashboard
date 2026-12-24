@@ -115,7 +115,7 @@ test("a read is due or running until the server names the next one, and never wi
   assert.equal(isImportBusy(state({ next_at: undefined })), true);
   assert.equal(isImportBusy(state({ status: "off", next_at: undefined })), false);
   assert.equal(isImportBusy(state({ status: "refused", next_at: undefined })), false);
-  assert.equal(zoneCount({ parts: [part({ part: "zones", count: 2 })] }), 2);
+  assert.deepEqual(zoneCount({ parts: [part({ part: "zones", count: 2 })] }), { n: 2, atLeast: false });
   assert.equal(zoneCount({ parts: [part({ part: "zones", status: "denied", read_at: undefined, count: 0 })] }), undefined);
 });
 
@@ -157,6 +157,13 @@ test("names are found by end, zone and machine, and by a part of a name or an ad
   assert.deepEqual(find("reason:address_released", rows), ["old"]);
   assert.deepEqual(find("sort:-name", rows), ["push", "old", "blog"]);
   assert.deepEqual(find("sort:end", rows), ["old", "push", "blog"]);
+});
+
+test("an end or an answer of Access that the console does not know is found as not known", () => {
+  const rows = [row("push.example.org"), stopped("later.example.org", "a_later_end", "a_later_reason", { access: { state: "a_later_state" } })];
+  assert.deepEqual(find("end:not_known", rows), ["later"]);
+  assert.deepEqual(find("access:not_known", rows), ["later"]);
+  assert.deepEqual(find("-end:not_known", rows), ["push"]);
 });
 
 test("every example and sample of the help reads on this page", () => {
