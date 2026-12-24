@@ -20,7 +20,9 @@ const props = defineProps<{
   now: number;
 }>();
 
-const own = computed(() => ("reason" in props.view && props.view.reason ? props.sentences?.[props.view.reason] : undefined));
+const reason = computed(() => ("reason" in props.view ? props.view.reason : undefined));
+const code = computed(() => ("code" in props.view ? props.view.code : undefined));
+const own = computed(() => (reason.value ? props.sentences?.[reason.value] : undefined));
 
 const { t } = useI18n();
 const words = useServicePageWords(toRef(props, "now"));
@@ -29,15 +31,18 @@ const words = useServicePageWords(toRef(props, "now"));
 <template>
   <p v-if="view.state !== 'ok'" class="text-sm text-muted-foreground [overflow-wrap:anywhere]" :data-state="view.state" data-testid="service-section-note">
     <template v-if="own">{{ own }}</template>
-    <template v-else-if="view.state === 'none'">{{ none }}</template>
+    <!-- No sentence says why there is none, so a reason for it is one the console does not know. -->
+    <template v-else-if="view.state === 'none'">{{ none }}<template v-if="reason">{{ " " }}<ServerCode kind="reason" :code="reason" /></template></template>
     <template v-else-if="view.state === 'refused'">
       <i18n-t v-if="view.scope" keypath="servicePage.section.refused" tag="span" scope="global">
         <template #scope><code class="font-mono text-xs text-foreground">{{ view.scope }}</code></template>
       </i18n-t>
       <template v-else>{{ t("servicePage.section.refusedBare") }}</template>
     </template>
-    <template v-else-if="!view.reason">{{ t("servicePage.section.notKnownBare") }}</template>
-    <template v-else-if="words.reason(view.reason)">{{ t("servicePage.section.notKnown", { reason: words.reason(view.reason) }) }}</template>
-    <template v-else>{{ t("servicePage.reached.gap") }}. <ServerCode kind="reason" :code="view.reason" /></template>
+    <template v-else-if="words.reason(reason)">{{ t("servicePage.section.notKnown", { reason: words.reason(reason) }) }}</template>
+    <template v-else-if="reason">{{ t("servicePage.reached.gap") }}. <ServerCode kind="reason" :code="reason" /></template>
+    <template v-else-if="code">{{ t("servicePage.reached.gap") }}.</template>
+    <template v-else>{{ t("servicePage.section.notKnownBare") }}</template>
+    <template v-if="code">{{ " " }}<ServerCode kind="state" :code="code" /></template>
   </p>
 </template>

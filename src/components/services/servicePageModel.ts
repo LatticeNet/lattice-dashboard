@@ -34,7 +34,7 @@ import { REACH_ORDER, isGone, parseListener, reachOfHost, type PortReach } from 
 /* Sections                                                            */
 /* ------------------------------------------------------------------ */
 
-export type SectionView = { state: "ok" } | { state: "none"; reason?: string } | { state: "not_known"; reason?: string } | { state: "refused"; scope?: string };
+export type SectionView = { state: "ok" } | { state: "none"; reason?: string } | { state: "not_known"; reason?: string; /** A state the console does not know, beside its reason. */ code?: string } | { state: "refused"; scope?: string };
 
 /** What a section may claim. `filled` says whether an "ok" brought anything: an empty list without "none" proves nothing. */
 export function sectionView(section: ServiceSection | undefined, filled = true): SectionView {
@@ -48,7 +48,7 @@ export function sectionView(section: ServiceSection | undefined, filled = true):
     case "not_known":
       return { state: "not_known", reason: section.reason };
     default:
-      return { state: "not_known", reason: section?.reason ?? section?.state };
+      return { state: "not_known", reason: section?.reason, code: section?.state };
   }
 }
 
@@ -344,8 +344,8 @@ export const PORT_VERDICTS = ["loopback", "container", "noRuleDrop", "noRuleAcce
 /** The verdicts that tell what the machine does. Until it confirmed the rules, they are said of the rules only (servicePage.ports.plan). */
 export const PLANNED_VERDICTS = ["noRuleDrop", "noRuleAccept", "noRuleUnknown"] as const satisfies readonly PortVerdict[];
 
-/** What the page may say about a row. `reason` is a code that has no sentence of its own. */
-export function portVerdict(row: PortRow, firewall: Pick<ServiceFirewall, "default" | "managed">): { verdict: PortVerdict; reason?: string } {
+/** What the page may say about a row. `reason` and `applies` are codes that have no sentence of their own. */
+export function portVerdict(row: PortRow, firewall: Pick<ServiceFirewall, "default" | "managed">): { verdict: PortVerdict; reason?: string; applies?: string } {
   const answer = row.firewall;
   if (!answer) return { verdict: firewall.managed === false ? "notManaged" : "notSaid" };
   if (isKnown(["loopback", "container"] as const, answer.reason)) return { verdict: answer.reason };
@@ -357,7 +357,7 @@ export function portVerdict(row: PortRow, firewall: Pick<ServiceFirewall, "defau
     return { verdict: firewall.default === "drop" ? "noRuleDrop" : firewall.default === "accept" ? "noRuleAccept" : "noRuleUnknown" };
   }
   if (answer.applies === "no") return { verdict: "notApplied", reason: answer.reason };
-  return { verdict: "notKnown", reason: answer.reason ?? (answer.applies === "not_known" ? undefined : answer.applies) };
+  return { verdict: "notKnown", reason: answer.reason, ...(answer.applies !== "not_known" && { applies: answer.applies }) };
 }
 
 /* ------------------------------------------------------------------ */

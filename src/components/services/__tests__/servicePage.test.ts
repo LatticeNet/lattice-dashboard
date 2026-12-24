@@ -295,6 +295,23 @@ test("not known has its reason, and a reason without a sentence is printed after
   assert.doesNotMatch(text, /No check in Monitoring/);
 });
 
+test("a code the console does not know is printed also when another one stands beside it", async () => {
+  await open(
+    item({
+      service: bark({ ports: ["tcp/0.0.0.0:443"] }),
+      reaches: { state: "a_later_state", reason: "node_silent" },
+      certificates: { state: "a_later_state" },
+      checks: { state: "none", reason: "a_later_reason" },
+      firewall: { state: "ok", managed: true, default: "drop", listeners: [{ listen: "tcp/0.0.0.0:443", applies: "a_later_answer", reason: "a_later_cause" }] },
+    }),
+  );
+  const text = page!.text();
+  assert.match(text, /Not known: the machine sent no current report\. State given by the server: a_later_state/);
+  assert.match(text, /Not known\. State given by the server: a_later_state/);
+  assert.match(text, /No check in Monitoring is aimed at it\. Reason given by the server: a_later_reason/);
+  assert.match(text, /State given by the server: a_later_answer Reason given by the server: a_later_cause/);
+});
+
 test("nothing found is not nothing there", async () => {
   await open(item({ reached_by: { state: "not_known", reason: "not_visible", not_visible: ["clients", "other_fronts", "a_later_code"] } }));
   assert.match(page!.text(), /No configuration that Lattice reads leads to it\. Something that Lattice cannot see still may\./);

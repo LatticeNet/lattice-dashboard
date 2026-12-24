@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** A code the console has no sentence for: as the server sent it, after a plain sentence that says so. */
 defineProps<{
-  kind: "reason" | "source" | "kind" | "rest" | "notVisible" | "end" | "doubt" | "access";
+  kind: "reason" | "state" | "source" | "kind" | "rest" | "notVisible" | "end" | "doubt" | "access";
   code: string;
 }>();
 </script>

@@ -26,6 +26,7 @@ export default {
     // A code without a sentence here is printed as it is, after one of these.
     given: {
       reason: "Reason given by the server:",
+      state: "State given by the server:",
       source: "Source given by the server:",
       notVisible: "Also given by the server:",
       end: "End given by the server:",

@@ -70,8 +70,8 @@ test("a section never claims more than the server said", () => {
   assert.deepEqual(sectionView({ state: "refused", scope: "monitor:read" }), { state: "refused", scope: "monitor:read" });
   assert.deepEqual(sectionView({ state: "not_known", reason: "node_silent" }), { state: "not_known", reason: "node_silent" });
   assert.deepEqual(sectionView({ state: "ok" }, false), { state: "not_known" }, "an empty list without none is not none");
-  assert.deepEqual(sectionView(undefined), { state: "not_known", reason: undefined }, "a section that was left out");
-  assert.deepEqual(sectionView({ state: "a_later_state" }), { state: "not_known", reason: "a_later_state" });
+  assert.deepEqual(sectionView(undefined), { state: "not_known", reason: undefined, code: undefined }, "a section that was left out");
+  assert.deepEqual(sectionView({ state: "a_later_state", reason: "node_silent" }), { state: "not_known", reason: "node_silent", code: "a_later_state" });
 });
 
 test("what is not visible is said also when the server left it out", () => {
@@ -202,6 +202,7 @@ test("each answer of the firewall has its own sentence, and none is made up", ()
   assert.deepEqual(verdict({ applies: "not_known", reason: "container" }), { verdict: "container" });
   assert.deepEqual(verdict({ applies: "no", reason: "not_managed" }, { managed: false }), { verdict: "notManaged" });
   assert.deepEqual(verdict({ applies: "not_known", reason: "a_later_reason" }), { verdict: "notKnown", reason: "a_later_reason" });
+  assert.deepEqual(verdict({ applies: "a_later_answer", reason: "a_later_reason" }), { verdict: "notKnown", reason: "a_later_reason", applies: "a_later_answer" });
   assert.deepEqual(verdict({ rules: [rule] }, { managed: undefined }), { verdict: "notKnown" }, "whose firewall it is was not said");
   assert.deepEqual(verdict({ rules: [rule] }, { managed: false }), { verdict: "notManaged" });
   assert.deepEqual(verdict(undefined), { verdict: "notSaid" }, "a port the server did not answer for");

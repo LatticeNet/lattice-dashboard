@@ -23,6 +23,7 @@ export default {
     },
     given: {
       reason: "服务器给出的原因：",
+      state: "服务器给出的状态：",
       source: "服务器给出的来源：",
       notVisible: "服务器还给出：",
       end: "服务器给出的终点：",

@@ -101,7 +101,8 @@ const gateView = computed(() => sectionView(gate.value, !!gate.value?.ports?.len
           </ol>
           <p v-else-if="verdictOf(row).verdict !== 'notManaged'" class="text-muted-foreground">
             {{ verdictText(row) }}
-            <ServerCode v-if="verdictOf(row).reason" kind="reason" :code="verdictOf(row).reason!" />
+            <ServerCode v-if="verdictOf(row).applies" kind="state" :code="verdictOf(row).applies!" />
+            {{ " " }}<ServerCode v-if="verdictOf(row).reason" kind="reason" :code="verdictOf(row).reason!" />
           </p>
         </div>
       </li>
