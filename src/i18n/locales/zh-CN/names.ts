@@ -10,6 +10,7 @@ export default {
     contentHidden: "，此账号无权查看它的内容。",
     urlPath: "只针对路径匹配此表达式的请求",
     exceptPaths: "除匹配 {what} 以外的所有请求",
+    earlierRule: "隧道中更靠前的规则可能先处理其中一部分。",
     sharedRequests: "这些请求中只有一部分走这条路。",
     wayLabel: "{path}：{which}",
     missing: "列表里没有 {name}。",

@@ -4,7 +4,7 @@
  * machines and services of dev/servicesFixture.ts.
  *
  * `?shape=ends` has one name for each end and reason the server can give,
- * `long` the longest texts, `codes` codes the console has no words for, and
+ * `long` the longest texts, `overlap` rules by path that overlap, `codes` codes the console has no words for, and
  * `empty` none. `?count=10000` fills up to that many names. `?import=` picks
  * the state of the import (IMPORTS), with `&code=` for off and refused.
  * `?role=nonodes` hides what an account without node:read may not see.
@@ -174,7 +174,24 @@ function filled(rows: NameRow[]): NameRow[] {
   return [...rows, ...Array.from({ length: missing }, (_, index) => (index % 211 === 0 ? row(`tenant-${index + 1}.example.org`, { ...viaTunnel, end: "nowhere", reason: "tunnel_no_rule", hops: [tunnel()] }) : kinds[index % kinds.length]!(`tenant-${index + 1}.example.org`)))];
 }
 
-const SHAPES: Readonly<Record<string, () => NameRow[]>> = { ends: everyEnd, long: longNames, codes: codeNames, empty: () => [] };
+/** Rules by path whose expressions overlap: /api/public works, /api answers itself, and the rest works or not. */
+function overlapNames(): NameRow[] {
+  const works = [tunnel(), edge({ port: 7001 }), bark({ ...cloudflare() })];
+  const answers: Given = { ...viaTunnel, end: "nowhere", reason: "tunnel_answers", hops: [tunnel()] };
+  return [
+    row("overlap.example.org", { ...viaTunnel, url_path: "/api/public", hops: works }),
+    row("overlap.example.org", { ...answers, url_path: "/api" }),
+    row("overlap.example.org", { ...viaTunnel, hops: works }),
+    row("overlap-rest.example.org", { ...viaTunnel, url_path: "/api/public", hops: works }),
+    row("overlap-rest.example.org", { ...answers, url_path: "/api" }),
+    row("overlap-rest.example.org", answers),
+    row("overlap-unknown.example.org", { ...viaTunnel, url_path: "/api/public", hops: works }),
+    row("overlap-unknown.example.org", { ...viaTunnel, url_path: "/api", end: "not_known", reason: "port_shared", hops: [tunnel(), edge({ port: 8080 })] }),
+    row("overlap-unknown.example.org", { ...viaTunnel, hops: works }),
+  ];
+}
+
+const SHAPES: Readonly<Record<string, () => NameRow[]>> = { ends: everyEnd, long: longNames, overlap: overlapNames, codes: codeNames, empty: () => [] };
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const NO_NODES = NAMES_SWITCHES.get("role") === "nonodes";

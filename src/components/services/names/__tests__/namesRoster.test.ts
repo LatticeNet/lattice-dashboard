@@ -252,7 +252,9 @@ const tunnelled = { type: "CNAME", content: "t1.cfargotunnel.com" };
 /** Names that work for a part of their requests, and what the first line says of the other part. */
 const MIXED: Record<string, [ways: NameRow[], en: string, zh: string]> = {
   "a rule by path leads nowhere": [[push(tunnelled), stuck({ ...tunnelled, url_path: "^/api" })], "Requests to ^/api lead nowhere", "匹配 ^/api 的请求没有去处"],
-  "one of two rules by path does": [[push({ ...tunnelled, url_path: "^/app" }), stuck({ ...tunnelled, url_path: "^/api" }), push(tunnelled)], "Requests to ^/api lead nowhere", "匹配 ^/api 的请求没有去处"],
+  "one of two rules by path does, and the other may take some of its requests": [[push({ ...tunnelled, url_path: "/api/public" }), stuck({ ...tunnelled, url_path: "/api" }), push(tunnelled)], "Some requests lead nowhere", "部分请求没有去处"],
+  "one of two rules by path is not known": [[push({ ...tunnelled, url_path: "/api/public" }), stuck({ ...tunnelled, url_path: "/api", end: "not_known", reason: "port_shared" }), push(tunnelled)], "Where some requests lead is not known", "部分请求去向未知"],
+  "a rule by path and the rest do, and another path does not": [[push({ ...tunnelled, url_path: "/api/public" }), stuck({ ...tunnelled, url_path: "/api" }), stuck(tunnelled)], "Some requests lead nowhere", "部分请求没有去处"],
   "two rules by path do": [[push(tunnelled), stuck({ ...tunnelled, url_path: "^/a" }), stuck({ ...tunnelled, url_path: "^/b" })], "Requests to ^/a, ^/b lead nowhere", "匹配 ^/a、^/b 的请求没有去处"],
   "everything but a path does": [[push({ ...tunnelled, url_path: "^/api" }), stuck(tunnelled)], "All requests except those to ^/api lead nowhere", "除匹配 ^/api 的以外，所有请求都没有去处"],
   "a rule by path is not known": [[push(tunnelled), stuck({ ...tunnelled, url_path: "^/api", end: "not_known", reason: "port_shared" })], "Where requests to ^/api lead is not known", "匹配 ^/api 的请求去向未知"],
@@ -299,6 +301,12 @@ test("the open row says above each path which requests it is for, spoken as well
   const rest = await opened(MIXED["everything but a path does"]![0]);
   assert.match(rest.records[0]!, /Only requests whose path matches \^\/api$/);
   assert.match(rest.records[1]!, /All requests except those to \^\/api$/);
+  const overlap = await opened(MIXED["one of two rules by path does, and the other may take some of its requests"]![0]);
+  for (const [at, path] of [[0, "/api/public"], [1, "/api"]] as const) {
+    assert.ok(overlap.records[at]!.endsWith(`Only requests whose path matches ${path} An earlier rule of the tunnel can take some of them.`), overlap.records[at]);
+    assert.ok(overlap.labels[at]!.endsWith(`Only requests whose path matches ${path}; An earlier rule of the tunnel can take some of them.`), overlap.labels[at]);
+  }
+  assert.match(overlap.records[2]!, /All requests except those to \/api\/public, \/api$/);
   assert.equal(new Set(rest.labels).size, 2, rest.labels.join());
   assert.match(rest.labels[1]!, /^Path from push\.example\.org: CNAME record t1\.cfargotunnel\.com; All requests except those to \^\/api$/);
   const targets = await opened(MIXED["one target of a front is not known"]![0]);

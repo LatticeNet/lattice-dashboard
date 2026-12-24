@@ -10,7 +10,7 @@
  * The switches stay in the address, so reloading keeps the state:
  *
  *   ?import=<state>      IMPORTS in namesFixture.ts; with &code= for off, refused and failed
- *   ?shape=ends|long|codes|empty   every end and reason; the longest texts; unknown codes; no name
+ *   ?shape=ends|long|overlap|codes|empty   every end and reason; the longest texts; rules by path that overlap; unknown codes; no name
  *   ?count=10000         that many names
  *   ?cut=1               the answer does not hold every name
  *   ?moving=1            every other read turns a name around, takes one away and adds one

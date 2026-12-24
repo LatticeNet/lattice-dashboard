@@ -113,14 +113,21 @@ const PLACELESS: readonly string[] = ["nowhere", "not_known"];
 
 const recordOf = (way: NameRow): string => `${way.type} ${way.content}`;
 const distinct = (ways: readonly NameRow[], of: (way: NameRow) => string): string[] => [...new Set(ways.map(of))];
+/** Only the rule without a path, which is the last one and takes what the others leave. */
+const isRest = (paths: readonly string[]): boolean => paths.length === 1 && paths[0] === "";
 const apart = (some: readonly string[], others: readonly string[]): boolean => !some.some((one) => others.includes(one));
 
 function scopeOf(mine: readonly NameRow[], others: readonly NameRow[]): Scope {
   const n = distinct(mine, recordOf).length;
   const paths = distinct(mine, (way) => way.url_path ?? "");
   const otherPaths = distinct(others, (way) => way.url_path ?? "");
-  // Rules by path belong to one record. The one without a path takes what the others leave.
-  if (distinct([...mine, ...others], recordOf).length === 1 && apart(paths, otherPaths)) return paths.includes("") ? { kind: "except", what: otherPaths, n } : { kind: "paths", what: paths, n };
+  // Rules by path belong to one record. They are tried in their order, which the
+  // answer does not have, and their expressions can overlap. So a path is named
+  // only when every rule by path is on one side and the rest on the other.
+  if (distinct([...mine, ...others], recordOf).length === 1 && apart(paths, otherPaths)) {
+    if (isRest(otherPaths)) return { kind: "paths", what: paths, n };
+    if (isRest(paths)) return { kind: "except", what: otherPaths, n };
+  }
   const types = distinct(mine, (way) => way.type);
   if (apart(types, distinct(others, (way) => way.type))) return { kind: "types", what: types, n };
   const records = distinct(mine, recordOf);
@@ -175,8 +182,10 @@ export function accessesOf(entry: Pick<NameEntry, "ways">): NameAccess[] {
 
 export interface DrawnWay extends DrawnPath {
   row: NameRow;
-  /** Other rules of the same record take the requests to these paths. */
+  /** Of the rule without a path: the rules of the same record that take these paths first. */
   except: string[];
+  /** Of a rule by path: another one of the same record can come first and take some of its requests. */
+  preceded: boolean;
   /** The same requests also end otherwise, and nothing tells which of them. */
   shared: boolean;
 }
@@ -189,9 +198,11 @@ export function drawnWays(entry: Pick<NameEntry, "ways">): DrawnWay[] {
     const end = drawn.steps[drawn.steps.length - 1];
     if (row.was && end?.kind === "end") end.was = row.was;
     const same = entry.ways.filter((way) => recordOf(way) === recordOf(row));
-    const except = row.url_path ? [] : distinct(same, (way) => way.url_path ?? "").filter(Boolean);
+    const paths = distinct(same, (way) => way.url_path ?? "").filter(Boolean);
+    const except = row.url_path ? [] : paths;
+    const preceded = !!row.url_path && paths.length > 1;
     const shared = same.some((way) => (way.url_path ?? "") === (row.url_path ?? "") && way.end !== row.end);
-    return { ...drawn, row, except, shared };
+    return { ...drawn, row, except, preceded, shared };
   });
 }
 

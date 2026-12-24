@@ -576,7 +576,10 @@ shows another build, and a 403 for as long as that account is signed in.
   Bare, "Leads nowhere" is only for a name without another end. When a name also
   works, the line says which requests or which record it is about ("Requests to
   ^/api lead nowhere", "Its AAAA record leads nowhere"), and "Some requests" when
-  nothing tells them apart. The palette and the opened row do the same.
+  nothing tells them apart. A path is named only when every rule by path ends the
+  same way and the rest otherwise: the rules of a tunnel are tried in an order
+  that the server does not send, and one can take requests of another. The palette
+  and the opened row do the same.
 - An address that belonged to a machine which was removed from Lattice says so,
   and that the machine may still run and answer. Nothing suggests that a record
   can go.

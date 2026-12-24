@@ -11,6 +11,7 @@ export default {
     contentHidden: ". This account may not see what it says.",
     urlPath: "Only requests whose path matches",
     exceptPaths: "All requests except those to {what}",
+    earlierRule: "An earlier rule of the tunnel can take some of them.",
     sharedRequests: "Only some of these requests go this way.",
     wayLabel: "{path}: {which}",
     missing: "{name} is not in this list.",
