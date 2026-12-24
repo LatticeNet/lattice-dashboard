@@ -8,7 +8,7 @@ import type { ServiceCertificate, ServiceItem } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { certificateLeft, sectionView } from "../servicePageModel";
+import { certificateLeft, keyed, sectionView } from "../servicePageModel";
 import { useSigningWords } from "../useSigningWords";
 import PageSection from "./PageSection.vue";
 import SectionNote from "./SectionNote.vue";
@@ -56,7 +56,7 @@ function presenter(certificate: ServiceCertificate): string {
   <PageSection :title="t('servicePage.certificates.title')" data-section="certificates">
     <SectionNote :view="view" :none="t('servicePage.certificates.none')" :now="now" />
     <ul v-if="view.state === 'ok'" class="divide-y divide-border" data-testid="service-certificates">
-      <li v-for="certificate in items" :key="`${certificate.id}:${certificate.port ?? ''}`" class="space-y-0.5 py-2 first:pt-0 last:pb-0" data-place>
+      <li v-for="{ entry: certificate, key } in keyed(items, (each) => [each.id, each.used_by, each.port])" :key="key" class="space-y-0.5 py-2 first:pt-0 last:pb-0" data-place>
         <p v-if="certificate.names?.length" class="font-mono [overflow-wrap:anywhere]">{{ certificate.names.join(", ") }}</p>
         <p v-else>{{ t("servicePage.certificates.namesUnknown") }}</p>
         <p class="text-muted-foreground">

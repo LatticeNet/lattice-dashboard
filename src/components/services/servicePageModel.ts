@@ -136,6 +136,25 @@ export function isOld(source: Source, now: number): boolean {
 }
 
 /* ------------------------------------------------------------------ */
+/* Keys                                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The entries with a key that says what each is and not where it stands, so a
+ * refresh that puts one before it leaves its element, its focus and its
+ * unfolded age alone. Only entries that are alike in all of it are counted.
+ */
+export function keyed<T>(entries: readonly T[], identity: (entry: T) => readonly unknown[]): { key: string; entry: T }[] {
+  const seen = new Map<string, number>();
+  return entries.map((entry) => {
+    const key = JSON.stringify(identity(entry).map((part) => part ?? ""));
+    const before = seen.get(key) ?? 0;
+    seen.set(key, before + 1);
+    return { key: before ? `${key}#${before}` : key, entry };
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* The path                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -181,10 +200,12 @@ function nameInId(id: string | undefined): string {
   return id ? id.slice(id.indexOf("/") + 1) : "";
 }
 
-function stepOf(hop: ServiceHop, index: number, service: Pick<FleetService, "id" | "title" | "name">): PathStep {
+const hopIdentity = (hop: ServiceHop) => [hop.kind, hop.id ?? hop.label, hop.listen ?? hop.port];
+
+function stepOf(hop: ServiceHop, key: string, index: number, service: Pick<FleetService, "id" | "title" | "name">): PathStep {
   const self = hop.kind === "service" && hop.id === service.id;
   const step: PathStep = {
-    key: `${index}:${hop.kind}:${hop.id ?? hop.label ?? ""}`,
+    key,
     kind: hop.kind,
     id: hop.id,
     label: hop.kind === "hidden" ? "" : self ? service.title || service.name : hop.label || nameInId(hop.id) || hop.kind,
@@ -200,11 +221,11 @@ function stepOf(hop: ServiceHop, index: number, service: Pick<FleetService, "id"
   return step;
 }
 
-function drawPath(path: ServicePath, index: number, service: FleetService): DrawnPath {
-  const steps = path.hops.map((hop, at) => stepOf(hop, at, service));
+function drawPath(path: ServicePath, key: string, service: FleetService): DrawnPath {
+  const steps = keyed(path.hops, hopIdentity).map(({ entry, key: own }, at) => stepOf(entry, own, at, service));
   if (path.end !== "service") steps.push({ key: "end", kind: "end", label: "", self: false, end: path.end, gap: path.reason ?? "" });
   const title = path.name || steps.find((step) => step.label)?.label || "";
-  return { key: `path:${index}:${title}`, title, steps, doubt: path.doubt ?? [] };
+  return { key: `path:${key}`, title, steps, doubt: path.doubt ?? [] };
 }
 
 /** An outside port the way the list prints one: tcp goes without saying. */
@@ -222,20 +243,20 @@ function outsidePort(forward: ServiceForward): string {
 export function drawnPaths(reached: ServiceReachedBy | undefined, service: FleetService): DrawnPath[] {
   if (reached?.state !== "ok") return [];
   const own = (source: Source, port?: number): PathStep => ({ key: "self", kind: "service", id: service.id, label: service.title || service.name, at: port ? `:${port}` : undefined, self: true, source });
-  const forwards = (reached.forwards ?? []).map((forward, index): DrawnPath => {
+  const forwards = keyed(reached.forwards ?? [], (forward) => [outsidePort(forward), forward.port]).map(({ entry: forward, key }): DrawnPath => {
     const outside = outsidePort(forward);
-    return { key: `forward:${index}`, title: outside, doubt: [], steps: [{ key: "0", kind: "forward", label: outside, self: false }, own({ how: forward.how, at: forward.at }, forward.port)] };
+    return { key: `forward:${key}`, title: outside, doubt: [], steps: [{ key: "0", kind: "forward", label: outside, self: false }, own({ how: forward.how, at: forward.at }, forward.port)] };
   });
-  const machines = (reached.machines ?? []).map((machine, index): DrawnPath => {
-    if (machine.kind === "hidden") return { key: `machine:${index}`, title: "", doubt: [], steps: [{ key: "0", kind: "hidden", label: "", self: false }, { ...own({ how: "" }), source: undefined, gap: "forbidden" }] };
+  const machines = keyed(reached.machines ?? [], (machine) => (machine.kind === "hidden" ? ["hidden"] : [machine.kind, machine.id])).map(({ entry: machine, key }): DrawnPath => {
+    if (machine.kind === "hidden") return { key: `machine:${key}`, title: "", doubt: [], steps: [{ key: "0", kind: "hidden", label: "", self: false }, { ...own({ how: "" }), source: undefined, gap: "forbidden" }] };
     return {
-      key: `machine:${index}`,
+      key: `machine:${key}`,
       title: machine.label || machine.id,
       doubt: [],
       steps: [{ key: "0", kind: "machine", id: machine.id, label: machine.label || machine.id, self: false, lines: machine.lines }, own({ how: machine.how, at: machine.at })],
     };
   });
-  const paths = (reached.paths ?? []).map((path, index) => ({ here: path.end === "service", drawn: drawPath(path, index, service) }));
+  const paths = keyed(reached.paths ?? [], (path) => [path.name, path.end, ...path.hops.map(hopIdentity)]).map(({ entry: path, key }) => ({ here: path.end === "service", drawn: drawPath(path, key, service) }));
   return [...paths.filter((path) => path.here), ...paths.filter((path) => !path.here)].map((path) => path.drawn).concat(forwards, machines);
 }
 

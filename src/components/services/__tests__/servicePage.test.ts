@@ -498,6 +498,22 @@ test("a failed read offers to try again", async () => {
   assert.equal(steps().length, 4);
 });
 
+test("an age that was asked for stays unfolded when a refresh puts another path before it", async () => {
+  const read = await openPolled();
+  await page!.press("service-source");
+  const label = page!.all("service-source")[0]!;
+  assert.equal(textOf(label), "From a configuration, 40s ago");
+  const next = item();
+  const [path] = next.reached_by!.paths!;
+  next.reached_by!.paths = [{ ...path!, name: "a.example.org", hops: [{ kind: "name", label: "a.example.org" }, ...path!.hops.slice(1)] }, path!];
+  await read(next);
+  assert.equal(page!.all("service-path").length, 2);
+  const [added, , kept] = page!.all("service-source");
+  assert.equal(textOf(added!), "From a configuration");
+  assert.equal(kept, label, "the same element, so it keeps the focus as well");
+  assert.equal(textOf(kept!), "From a configuration, 40s ago");
+});
+
 /* ------------------------------ its own reads ------------------------------ */
 
 /** Opens the page and returns its half-minute read, to be run by hand. */

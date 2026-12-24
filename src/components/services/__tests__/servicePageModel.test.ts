@@ -93,6 +93,16 @@ test("only the step that nobody saw is a gap; the others are drawn as in any pat
   assert.deepEqual(imported!.steps.slice(2), path!.steps.slice(2));
 });
 
+test("what a path is keyed by does not move when another one comes before it, and twins stay apart", () => {
+  const keys = (paths: ServicePath[]) => drawnPaths(reached(paths), service()).map((path) => path.key);
+  const first = named();
+  const other = { ...named(), name: "bark.example.org" };
+  const [before] = keys([first]);
+  assert.equal(keys([other, first])[1], before);
+  assert.equal(new Set(keys([first, first, other])).size, 3);
+  assert.equal(keys([named({}, { how: "cloudflare", at: AT })])[0], before, "how a step is known is not what it is");
+});
+
 test("a step without a source and without a reason is still a gap, and an unknown code is handed on", () => {
   const gap = (machine: Partial<ServiceHop>) => drawnPaths(reached([named({}, machine)]), service())[0]!.steps[1]!.gap;
   assert.equal(gap({}), "");
