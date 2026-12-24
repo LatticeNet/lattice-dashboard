@@ -135,6 +135,8 @@ export interface Mounted {
   set: (props: Record<string, unknown>) => Promise<void>;
   /** Where the view has gone since. */
   address: () => string;
+  /** The browser's Back. */
+  back: () => Promise<void>;
   unmount: () => void;
 }
 
@@ -210,6 +212,10 @@ export async function viewMounter() {
         await settle();
       },
       address: () => router.currentRoute.value.fullPath,
+      async back() {
+        router.back();
+        await settle();
+      },
       unmount: () => app.unmount(),
     };
   }

@@ -145,6 +145,33 @@ test("the name in the list leads to the page, and Enter opens the one row a sear
   assert.equal(page!.address(), "/services/n1/systemd/bark-server.service");
 });
 
+/** Types in the search field, as the bar hands it on. */
+const search = (text: string) => (find(page!.root, (node) => !!node.props.onEnter)[0]!.props["onUpdate:modelValue"] as (value: string) => void)(text);
+
+test("Back after a fast Enter, or a fast press on a name, finds the search as it was typed", async () => {
+  await openList();
+  search(":7001");
+  await enter();
+  assert.equal(page!.address(), "/services/n1/systemd/bark-server.service");
+  await page!.back();
+  assert.equal(page!.address(), "/services?services.q=:7001");
+  page!.unmount();
+  await openList();
+  search("nginx");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const press = page!.all("service-name")[0]!.props.onClickCapture as (event: object) => void;
+  let taken = 0;
+  const event = { button: 0, preventDefault: () => (taken += 1) };
+  press({ ...event, metaKey: true });
+  assert.equal(taken, 0, "a new tab is the browser's");
+  press(event);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(taken, 1);
+  assert.equal(page!.address(), "/services/n1/systemd/nginx.service");
+  await page!.back();
+  assert.equal(page!.address(), "/services?services.q=nginx");
+});
+
 test("on a server without pages the list is as it was: a name is a name, and Enter opens nothing", async () => {
   noteNoServicePages();
   await openList("?services.q=:7001");

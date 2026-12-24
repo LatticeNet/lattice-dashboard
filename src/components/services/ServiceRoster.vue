@@ -304,7 +304,20 @@ const pageOf = (row: FleetService): string | undefined => (servicePagesHere.valu
 function openOnlyRow(): void {
   const [only, another] = rows.value;
   const page = only && !another && query.filtering.value && !query.error.value && !pending.value ? pageOf(only) : undefined;
-  if (page) void router.push(page);
+  if (page) void openPage(page);
+}
+/** The search is in the address before the page opens, so Back finds it. */
+async function openPage(page: string): Promise<void> {
+  queryText.flush();
+  await owned.idle();
+  if (owned.owns()) await router.push(page);
+}
+/** A name that is pressed right after typing. Any other press is the link's own, a new tab too. */
+function onNameClick(event: MouseEvent, page: string): void {
+  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!queryText.pending() && owned.settled()) return;
+  event.preventDefault();
+  void openPage(page);
 }
 
 const examples = computed(() =>
@@ -1024,6 +1037,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
                 class="touch-target min-w-0 rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 :title="view(row).name"
                 data-testid="service-name"
+                @click.capture="onNameClick($event, pageOf(row)!)"
               ><span class="block truncate">{{ view(row).name }}</span></RouterLink>
               <span v-else class="truncate font-medium text-foreground" :title="view(row).name">{{ view(row).name }}</span>
               <span v-if="!signing && row.ownership === 'declared'" class="shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground max-md:hidden">

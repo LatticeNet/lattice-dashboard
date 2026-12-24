@@ -148,6 +148,13 @@ export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, fields: May
   };
 }
 
+export interface QueryText extends Ref<string> {
+  /** Whether the address does not have the text yet. */
+  pending: () => boolean;
+  /** Writes it now, for a page that is about to lead somewhere else: Back is to find it. */
+  flush: () => void;
+}
+
 /**
  * The text the field edits, kept apart from the address bar it is stored in.
  * The list follows every keystroke; the address bar is written once the
@@ -156,30 +163,38 @@ export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, fields: May
  * A change that arrives from the address bar (Back, a pasted link) replaces
  * the text.
  */
-export function useQueryText(stored: WritableComputedRef<string>, delay = URL_WRITE_MS): Ref<string> {
+export function useQueryText(stored: WritableComputedRef<string>, delay = URL_WRITE_MS): QueryText {
   const text = ref(stored.value);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** What this field last wrote; the address bar echoing it back is not news. */
   let written = stored.value.trim();
-  watch(text, (value) => {
+  const drop = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      written = value.trim();
-      stored.value = value;
-    }, delay);
+    timer = undefined;
+  };
+  const write = () => {
+    drop();
+    written = text.value.trim();
+    stored.value = text.value;
+  };
+  watch(text, () => {
+    drop();
+    timer = setTimeout(write, delay);
   });
   watch(
     () => stored.value,
     (value) => {
       const incoming = value.trim();
       if (incoming === written || incoming === text.value.trim()) return;
-      clearTimeout(timer);
+      drop();
       written = incoming;
       text.value = value;
     },
   );
   // A pause cut short by leaving the page is dropped: the router has moved on,
   // and writing now would put this page's query on the next one.
-  onScopeDispose(() => clearTimeout(timer));
-  return text;
+  onScopeDispose(drop);
+  // Typing and leaving can fall into one tick, before the watcher ran.
+  const pending = () => timer !== undefined || text.value.trim() !== written;
+  return Object.assign(text, { pending, flush: () => void (pending() && write()) });
 }
