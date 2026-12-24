@@ -132,7 +132,7 @@ const trail = computed<Crumb[]>(() => {
 
 /**
  * Each tab names its page, and the object when one is open (a node page, an
- * object sheet): "dmit-la-1 · Nodes · Lattice". The header owns this because
+ * object sheet): "door-la-1 · Nodes · Lattice". The header owns this because
  * it already resolves the page title, plugin views included.
  */
 watchEffect(() => {

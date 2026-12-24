@@ -29,7 +29,7 @@ import type { ApprovalView, WitnessNodeView, WitnessPlanRequest, WitnessReport, 
 import { HOUR, MINUTE, flags, iso } from "./netplatFixture";
 
 const NODE_ID = "node_pulse_nano";
-const NODE_NAME = "[cd]-gomami-jpn-pulse-nano";
+const NODE_NAME = "[team-a]-gate-jpn-light-nano";
 const SHA = "5cf6a9092bf77ef14b5cf503ff412e41982a54105b074dda8dc7eb3da285d63e";
 const PUBLIC_READYZ = "https://lattice.example.org/readyz";
 const PROXIED_READYZ = "https://lattice-ready.example.org/readyz";

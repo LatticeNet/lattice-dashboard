@@ -45,13 +45,13 @@ export const VPN_USERS = [
   identity("vpnuser_01j8cdcd0a4", "alice@example.net", { name: "Alice", group: "family", expires: iso(40 * DAY) }),
   identity("vpnuser_01j8cdcd0a5", "bob@example.net", { name: "Bob", group: "family", expires: iso(-2 * DAY) }),
   identity("vpnuser_01j8cdcd0a6", "travel-ipad@example.com", { name: "travel iPad", enabled: false }),
-  identity("vpnuser_01j8cdcd0a7", "metix-ops@example.com", { group: "metix" }),
-  identity("vpnuser_01j8cdcd0a8", "metix-ci@example.com", { group: "metix", expires: iso(9 * DAY) }),
+  identity("vpnuser_01j8cdcd0a7", "team-b-ops@example.com", { group: "team-b" }),
+  identity("vpnuser_01j8cdcd0a8", "team-b-ci@example.com", { group: "team-b", expires: iso(9 * DAY) }),
 ];
 
 export const SUBSCRIPTION_SHARES = [
   { id: "share_01j8family", slug: "family-clash", token: "tok_harness_9f2c1a7e", source: { kind: "proxy_user", proxy_user_id: "pu_family" }, enabled: true, created_at: iso(-60 * DAY), updated_at: iso(-1 * DAY) },
   { id: "share_01j8travel", slug: "travel", token: "tok_harness_51be09d4", source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "sub_travel" }, enabled: false, created_at: iso(-30 * DAY), updated_at: iso(-30 * DAY) },
-  { id: "share_01j8openjobs", slug: "merge-openjobs", token: "tok_harness_c3d4e5f6", source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "sub_merge_openjobs" }, enabled: true, created_at: iso(-20 * DAY), updated_at: iso(-2 * DAY), expires_at: iso(-1 * DAY) },
+  { id: "share_01j8workshop", slug: "merge-workshop", token: "tok_harness_c3d4e5f6", source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "sub_merge_workshop" }, enabled: true, created_at: iso(-20 * DAY), updated_at: iso(-2 * DAY), expires_at: iso(-1 * DAY) },
   { id: "share_01j8cdcdall", slug: "cdcd-all", token: "tok_harness_0a1b2c3d", source: { kind: "core", core_source: "vpn-core" }, enabled: true, created_at: iso(-90 * DAY), updated_at: iso(-5 * DAY) },
 ];

@@ -21,7 +21,7 @@
  * the default-on migration: reminders off everywhere.
  *
  * The fleet is production on 2026-09-29: 34 machines, 25 with a renewal date,
- * 20 of them within 30 days, the first on 10-06, four DMIT machines on 10-20
+ * 20 of them within 30 days, the first on 10-06, four DOOR machines on 10-20
  * and four more machines on 10-27, prices in USD and CNY. Dates are relative
  * to today so the harness keeps that shape on any day.
  */
@@ -83,42 +83,42 @@ interface Entry {
 
 const FLEET: Entry[] = [
   // Within 30 days: 20 machines, the first on day 7.
-  { node: "cd-xenolith-jp-nat", vendor: "xenolith", region: "Tokyo", price: 3500, currency: "CNY", cycle: "monthly", due: 7 },
-  { node: "cd-volcengine-shanghai", vendor: "火山云", region: "Shanghai", price: 2890, currency: "CNY", cycle: "monthly", due: 9, auto: true },
-  { node: "cd-cloudcone-la", vendor: "CloudCone", region: "Los Angeles", price: 333, currency: "USD", cycle: "monthly", due: 11, auto: true },
-  { node: "cd-xenolith-canada-nat", vendor: "xenolith", region: "Ontario", price: 3500, currency: "CNY", cycle: "monthly", due: 12 },
-  { node: "cd-mkcloud-hr-iplc", vendor: "McCloud", region: "Hebei to Tokyo IPLC", price: 18800, currency: "CNY", cycle: "monthly", due: 14 },
-  { node: "cd-aaitr-Frontier-nat", vendor: "AaiTr", region: "California", price: 3000, currency: "CNY", cycle: "monthly", due: 16, auto: true },
-  { node: "cd-hk-turin-mini", vendor: "Turin", region: "Hong Kong", price: 800, currency: "USD", cycle: "monthly", due: 18, quiet: true },
-  { node: "cd-bwg-dc6", vendor: "BandwagonHost", region: "Los Angeles", price: 4999, currency: "USD", cycle: "quarterly", due: 19, auto: true },
-  { node: "openjobs-vpn-dmit-1", vendor: "DMIT", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
-  { node: "openjobs-vpn-dmit-2", vendor: "DMIT", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
-  { node: "openjobs-vpn-dmit-3", vendor: "DMIT", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
-  { node: "openjobs-vpn-dmit-4", vendor: "DMIT", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
-  { node: "cd-vircs-att-vds", vendor: "VIRCS", region: "US, AT&T", price: 4500, currency: "USD", cycle: "monthly", due: 23 },
-  { node: "cd-legend-sg", vendor: "LegendVPS", region: "Singapore", price: 600, currency: "USD", cycle: "monthly", due: 25, auto: true },
-  { node: "cd-aliyun-hk", vendor: "Aliyun", region: "Hong Kong", price: 3400, currency: "CNY", cycle: "monthly", due: 26 },
-  { node: "openjobs-vpn-qqpw-cd2", vendor: "QQPW", region: "Honolulu", price: 3782, currency: "USD", cycle: "monthly", due: 28, auto: true },
-  { node: "openjobs-vpn-qqpw-cd3", vendor: "QQPW", region: "Honolulu", price: 3782, currency: "USD", cycle: "monthly", due: 28, auto: true },
-  { node: "cd-qqpw-vds-cd1", vendor: "QQPW", region: "Hawaii", price: 3500, currency: "USD", cycle: "monthly", due: 28, auto: true },
-  { node: "cd-gomami-jpn", vendor: "Gomami", region: "Tokyo", price: 2900, currency: "USD", cycle: "monthly", due: 28, auto: true },
-  { node: "cd-tencent-gz", vendor: "Tencent Cloud", region: "Guangzhou", price: 4500, currency: "CNY", cycle: "monthly", due: 29, auto: true, quiet: true },
+  { node: "team-a-xenolith-jp-nat", vendor: "xenolith", region: "Tokyo", price: 3500, currency: "CNY", cycle: "monthly", due: 7 },
+  { node: "team-a-mirror-shanghai", vendor: "示例云", region: "Shanghai", price: 2890, currency: "CNY", cycle: "monthly", due: 9, auto: true },
+  { node: "team-a-cron-la", vendor: "CloudCone", region: "Los Angeles", price: 333, currency: "USD", cycle: "monthly", due: 11, auto: true },
+  { node: "team-a-xenolith-canada-nat", vendor: "xenolith", region: "Ontario", price: 3500, currency: "CNY", cycle: "monthly", due: 12 },
+  { node: "team-a-portal-hr-iplc", vendor: "McCloud", region: "Hebei to Tokyo IPLC", price: 18800, currency: "CNY", cycle: "monthly", due: 14 },
+  { node: "team-a-cache-Fiber-nat", vendor: "Cache", region: "California", price: 3000, currency: "CNY", cycle: "monthly", due: 16, auto: true },
+  { node: "team-a-hk-metro-mini", vendor: "Metro", region: "Hong Kong", price: 800, currency: "USD", cycle: "monthly", due: 18, quiet: true },
+  { node: "team-a-backup-dc6", vendor: "BandwagonHost", region: "Los Angeles", price: 4999, currency: "USD", cycle: "quarterly", due: 19, auto: true },
+  { node: "workshop-vpn-door-1", vendor: "DOOR", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
+  { node: "workshop-vpn-door-2", vendor: "DOOR", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
+  { node: "workshop-vpn-door-3", vendor: "DOOR", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
+  { node: "workshop-vpn-door-4", vendor: "DOOR", region: "Los Angeles", price: 1298, currency: "USD", cycle: "monthly", due: 21, auto: true },
+  { node: "team-a-store-dsl-vds", vendor: "STORE", region: "US, AT&T", price: 4500, currency: "USD", cycle: "monthly", due: 23 },
+  { node: "team-a-origin-sg", vendor: "OriginVPS", region: "Singapore", price: 600, currency: "USD", cycle: "monthly", due: 25, auto: true },
+  { node: "team-a-apps-hk", vendor: "Aliyun", region: "Hong Kong", price: 3400, currency: "CNY", cycle: "monthly", due: 26 },
+  { node: "workshop-vpn-queue-vm2", vendor: "QUEUE", region: "Honolulu", price: 3782, currency: "USD", cycle: "monthly", due: 28, auto: true },
+  { node: "workshop-vpn-queue-vm3", vendor: "QUEUE", region: "Honolulu", price: 3782, currency: "USD", cycle: "monthly", due: 28, auto: true },
+  { node: "team-a-queue-vds-vm1", vendor: "QUEUE", region: "Hawaii", price: 3500, currency: "USD", cycle: "monthly", due: 28, auto: true },
+  { node: "team-a-gate-jpn", vendor: "Gate", region: "Tokyo", price: 2900, currency: "USD", cycle: "monthly", due: 28, auto: true },
+  { node: "team-a-test-gz", vendor: "Tencent Cloud", region: "Guangzhou", price: 4500, currency: "CNY", cycle: "monthly", due: 29, auto: true, quiet: true },
   // Dated, further out.
-  { node: "cd-dmit-eb-wee", vendor: "DMIT", region: "Los Angeles", price: 3990, currency: "USD", cycle: "annual", due: 58, auto: true },
-  { node: "cd-legendVPS", vendor: "LegendVPS", region: "São Paulo", price: 3000, currency: "USD", cycle: "annual", due: 76, auto: true },
-  { node: "cd-dmit-pro-malibu", vendor: "DMIT", region: "Los Angeles", price: 3990, currency: "USD", cycle: "annual", due: 93, auto: true },
-  { node: "cd-aaitr-ATT", vendor: "AaiTr", region: "California", price: 80460, currency: "CNY", cycle: "semiannual", due: 98, auto: true },
-  { node: "cd-AkkoCloud-UK", vendor: "AkkoCloud", region: "London", price: 29800, currency: "CNY", cycle: "annual", due: 293, auto: true },
+  { node: "team-a-door-lb-two", vendor: "DOOR", region: "Los Angeles", price: 3990, currency: "USD", cycle: "annual", due: 58, auto: true },
+  { node: "team-a-originVPS", vendor: "OriginVPS", region: "São Paulo", price: 3000, currency: "USD", cycle: "annual", due: 76, auto: true },
+  { node: "team-a-door-pro-harbor", vendor: "DOOR", region: "Los Angeles", price: 3990, currency: "USD", cycle: "annual", due: 93, auto: true },
+  { node: "team-a-cache-DSL", vendor: "Cache", region: "California", price: 80460, currency: "CNY", cycle: "semiannual", due: 98, auto: true },
+  { node: "team-a-Depot-UK", vendor: "Depot", region: "London", price: 29800, currency: "CNY", cycle: "annual", due: 293, auto: true },
   // No renewal date: one-time, free, home hardware, and a node nobody profiled.
-  { node: "cd-hetzner-fsn", vendor: "Hetzner", region: "Falkenstein", price: 45000, currency: "USD" },
-  { node: "cd-oracle-kix-arm", vendor: "Oracle", region: "Osaka" },
-  { node: "cd-oracle-sjc-amd", vendor: "Oracle", region: "San Jose" },
-  { node: "cd-homeserver", region: "Shanghai" },
-  { node: "cd-mac-air", region: "Shanghai" },
-  { node: "cd-nas-synology", region: "Shanghai" },
+  { node: "team-a-harvest-fsn", vendor: "Hetzner", region: "Falkenstein", price: 45000, currency: "USD" },
+  { node: "team-a-ocr-kix-arm", vendor: "Oracle", region: "Osaka" },
+  { node: "team-a-ocr-sjc-amd", vendor: "Oracle", region: "San Jose" },
+  { node: "team-a-homeserver", region: "Shanghai" },
+  { node: "team-a-mac-air", region: "Shanghai" },
+  { node: "team-a-nas-synology", region: "Shanghai" },
   { node: "branch-office-gw", vendor: "China Telecom", region: "Shenzhen" },
-  { node: "cd-rpi-garage", region: "Shanghai" },
-  { node: "cd-new-hkbn-hub", unprofiled: true },
+  { node: "team-a-rpi-garage", region: "Shanghai" },
+  { node: "team-a-new-lan-hub", unprofiled: true },
 ];
 
 function nodeId(index: number): string {
@@ -154,8 +154,8 @@ function toMachine(e: Entry, index: number): MachineView {
 const machines: MachineView[] = FLEET.map(toMachine);
 
 const vendors: MachineVendorView[] = [
-  { id: "vnd_dmit", name: "DMIT", url: "https://www.dmit.io" },
-  { id: "vnd_qqpw", name: "QQPW" },
+  { id: "vnd_door", name: "DOOR", url: "https://door.example.com" },
+  { id: "vnd_queue", name: "QUEUE" },
 ];
 
 // ── the expiring list ───────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ function otherItems(): ExpiringItem[] {
   return [
     row("vpn_user", "pu_guest", "guest-oct-trip", "Guest, October trip", -2, users, { used_bytes: 20.5 * GiB, quota_bytes: 50 * GiB }),
     // The name equals the title, so the server leaves the subtitle out.
-    row("vpn_user", "pu_shenzhen", "openjobs-shenzhen", "", 5, users, { used_bytes: 164 * GiB, quota_bytes: 200 * GiB }),
+    row("vpn_user", "pu_shenzhen", "workshop-shenzhen", "", 5, users, { used_bytes: 164 * GiB, quota_bytes: 200 * GiB }),
     // No quota: the server leaves both byte fields out.
     row("vpn_user", "pu_family", "cdcd-family", "Family phones", 40, users),
     row("tls_certificate", "mon_tls_sub", "sub.example.net", "sub.example.net:443", 6, "/monitoring/mon_tls_sub"),

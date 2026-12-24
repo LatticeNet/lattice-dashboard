@@ -43,7 +43,7 @@ function session(over: Partial<SessionLike> & { id: string }): SessionLike {
   };
 }
 
-const NODES = [node({ id: "n1", name: "[cd]-DMIT-pro-malibu" }), node({ id: "n2", name: "gomami-hk-turin-mini" })];
+const NODES = [node({ id: "n1", name: "[team-a]-DOOR-pro-harbor" }), node({ id: "n2", name: "gate-hk-metro-mini" })];
 
 // --- close reasons ----------------------------------------------------------
 
@@ -86,8 +86,8 @@ test("live listed sessions on any node become tabs, ordered by creation", () => 
   assert.deepEqual(
     tabs.map((tab) => [tab.id, tab.nodeName, tab.live]),
     [
-      ["first", "[cd]-DMIT-pro-malibu", true],
-      ["later", "gomami-hk-turin-mini", true],
+      ["first", "[team-a]-DOOR-pro-harbor", true],
+      ["later", "gate-hk-metro-mini", true],
     ],
   );
   assert.equal(tabs[0]?.actorId, "cdcd", "the recorded actor rides on the tab");

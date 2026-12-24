@@ -58,8 +58,8 @@ test("hidden columns round-trip; never configured gets the defaults, empty keeps
 
 test("a column that prints one value on every node leaves for the head", () => {
   const nodes = [
-    node("a", { agent_version: "0.3.9", role: "edge", name: "[cd]-a" }),
-    node("b", { agent_version: "0.3.9", role: "edge", name: "[Metix]-b" }),
+    node("a", { agent_version: "0.3.9", role: "edge", name: "[team-a]-a" }),
+    node("b", { agent_version: "0.3.9", role: "edge", name: "[Team-B]-b" }),
   ];
   assert.deepEqual(uniformColumns(nodes, ["agent", "role", "owner", "archOs"]), [
     { id: "agent", value: "0.3.9" },
@@ -84,15 +84,15 @@ test("a printed percent is what the sort ranks", () => {
 
 test("owners group by size with the unowned last; statuses worst first; versions newest first", () => {
   const nodes = [
-    node("1", { name: "[cd]-a" }),
-    node("2", { name: "[Metix]-b" }),
-    node("3", { name: "[Metix]-c", status: "offline", online: false }),
+    node("1", { name: "[team-a]-a" }),
+    node("2", { name: "[Team-B]-b" }),
+    node("3", { name: "[Team-B]-c", status: "offline", online: false }),
     node("4", { name: "plain" }),
-    node("5", { name: "[cd]-d", agent_version: "0.3.10" }),
-    node("6", { name: "[cd]-e", agent_version: "0.3.9", status: "never_reported", online: false }),
+    node("5", { name: "[team-a]-d", agent_version: "0.3.10" }),
+    node("6", { name: "[team-a]-e", agent_version: "0.3.9", status: "never_reported", online: false }),
   ];
-  assert.equal(nodeGroupKey(nodes[0]!, "owner"), "cd");
-  assert.deepEqual(nodeGroupOrder(nodes, "owner"), ["cd", "Metix", ""]);
+  assert.equal(nodeGroupKey(nodes[0]!, "owner"), "team-a");
+  assert.deepEqual(nodeGroupOrder(nodes, "owner"), ["team-a", "Team-B", ""]);
   assert.deepEqual(nodeGroupOrder(nodes, "status"), ["never_reported", "offline", "online"]);
   assert.deepEqual(nodeGroupOrder(nodes, "agent"), ["0.3.10", "0.3.9", ""]);
   assert.deepEqual(nodeGroupOrder(nodes, "none"), []);
@@ -100,21 +100,21 @@ test("owners group by size with the unowned last; statuses worst first; versions
 
 test("a group row counts its members and names the ones not reporting, worst first", () => {
   const summary = nodeGroupSummary([
-    node("1", { name: "[Metix]-DMIT-4", status: "offline", online: false }),
-    node("2", { name: "[Metix]-DMIT-1" }),
-    node("3", { name: "[Metix]-gpu", status: "never_reported", online: false }),
-    node("4", { name: "[Metix]-malibu", status: "degraded" }),
-    node("5", { name: "[Metix]-kix", status: "disabled", disabled: true }),
+    node("1", { name: "[Team-B]-DOOR-4", status: "offline", online: false }),
+    node("2", { name: "[Team-B]-DOOR-1" }),
+    node("3", { name: "[Team-B]-gpu", status: "never_reported", online: false }),
+    node("4", { name: "[Team-B]-harbor", status: "degraded" }),
+    node("5", { name: "[Team-B]-kix", status: "disabled", disabled: true }),
   ]);
-  assert.deepEqual(summary, { total: 5, online: 1, degraded: 1, disabled: 1, down: ["gpu", "DMIT-4"] });
+  assert.deepEqual(summary, { total: 5, online: 1, degraded: 1, disabled: 1, down: ["gpu", "DOOR-4"] });
 });
 
 test("search ranks exact over prefix over substring over subsequence, and mac finds darwin", () => {
-  const n = node("node_1", { name: "gomami-hkg", public_ip: "203.0.113.9", host_facts: { os: "darwin", hostname: "air" } as Node["host_facts"] });
-  assert.equal(searchScore(n, "gomami-hkg"), 100);
-  assert.equal(searchScore(n, "gom"), 70);
+  const n = node("node_1", { name: "gate-hkg", public_ip: "203.0.113.9", host_facts: { os: "darwin", hostname: "air" } as Node["host_facts"] });
+  assert.equal(searchScore(n, "gate-hkg"), 100);
+  assert.equal(searchScore(n, "gat"), 70);
   assert.equal(searchScore(n, "113"), 50);
-  assert.equal(searchScore(n, "gmhk"), 20);
+  assert.equal(searchScore(n, "gthk"), 20);
   assert.equal(searchScore(n, "mac"), 60);
   assert.equal(searchScore(n, "zzz"), 0);
 });
@@ -131,7 +131,7 @@ test("the address keys: owner grouping, an empty search and no list are the bare
   assert.equal(nodeGroupByCodec.format("owner"), undefined);
   assert.equal(nodeGroupByCodec.format("none"), "none");
   assert.equal(nodeSearchCodec.format("  "), undefined);
-  assert.equal(nodeSearchCodec.format("dmit"), "dmit");
+  assert.equal(nodeSearchCodec.format("door"), "door");
   assert.deepEqual(nodeListCodec.parse("root, terminal,root,"), ["root", "terminal"]);
   assert.equal(nodeListCodec.format([]), undefined);
   assert.equal(nodeListCodec.format(["root", "no-source"]), "root,no-source");
@@ -157,10 +157,10 @@ test("an old ?view=card|list link moves to ?layout=, and ?layout= wins", () => {
 });
 
 test("a long name keeps its last part, so siblings stay apart when cut", () => {
-  assert.deepEqual(nameParts("Aaitr-Frontier-NAT"), ["Aaitr-Frontier", "-NAT"]);
-  assert.deepEqual(nameParts("Aaitr-Frontier-VDS"), ["Aaitr-Frontier", "-VDS"]);
-  assert.deepEqual(nameParts("cloudcone-la"), ["cloudcone-la", ""]);
-  assert.deepEqual(nameParts("[OpenJobs-Data]-gpu-box"), ["[OpenJobs-Data]-gpu", "-box"]);
+  assert.deepEqual(nameParts("Cache-Fiber-NAT"), ["Cache-Fiber", "-NAT"]);
+  assert.deepEqual(nameParts("Cache-Fiber-VDS"), ["Cache-Fiber", "-VDS"]);
+  assert.deepEqual(nameParts("cron-la"), ["cron-la", ""]);
+  assert.deepEqual(nameParts("[Workshop-Data]-gpu-box"), ["[Workshop-Data]-gpu", "-box"]);
   assert.deepEqual(nameParts("averyverylongnamewithoutbreaks"), ["averyverylongnamewithoutbr", "eaks"]);
 });
 

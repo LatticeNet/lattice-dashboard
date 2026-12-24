@@ -159,7 +159,7 @@ export function approvalRawLabel(source: ApprovalKindSource): string {
 /**
  * The plan's own one-line summary, when the plan is JSON that carries one
  * (line users, managed lines, line chains and runtime plugin operations do:
- * "Route hk-reality on [cd]-hkg through managed target jp-1"). Other plans are
+ * "Route hk-reality on [team-a]-hkg through managed target jp-1"). Other plans are
  * text and have none.
  */
 export function approvalPlanSummary(plan?: string): string | undefined {

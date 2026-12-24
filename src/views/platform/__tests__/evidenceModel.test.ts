@@ -72,11 +72,11 @@ test("an explicit view wins and unknown views fall back", () => {
 // ui/src/navigate.ts), and the plugin allowlist admits lens, node_id,
 // line_uuid, user_id and tab. Each must still open the question it asked.
 test("vpn-core's Connections link opens Explore on that node and line", () => {
-  const query = { node_id: "node_ob46mh4ltshdpkhc", line_uuid: "0000abcd-0000-4000-8000-000000000001" };
+  const query = { node_id: "node_samplea2samplea2", line_uuid: "0000abcd-0000-4000-8000-000000000001" };
   assert.equal(resolveEvidenceLayer(query), "explore");
   assert.equal(resolveEvidenceLens(query), "connections");
   assert.deepEqual(normalizeEvidenceQuery(query), { ...query, view: "explore" });
-  assert.equal(readConnTraceFilters(normalizeEvidenceQuery(query)).nodeId, "node_ob46mh4ltshdpkhc");
+  assert.equal(readConnTraceFilters(normalizeEvidenceQuery(query)).nodeId, "node_samplea2samplea2");
 });
 
 test("vpn-core's Raw log link opens the raw log lens on that node", () => {
@@ -152,8 +152,8 @@ test("a panel link opens Explore", () => {
 /* ------------------------------------------------------------------ */
 
 const NODES = new Map([
-  ["nod_legend", "legend-sg"],
-  ["nod_dmit", "DMIT-1"],
+  ["nod_origin", "origin-sg"],
+  ["nod_door", "DOOR-1"],
 ]);
 const resolvers: EvidenceTokenResolvers = {
   nodeId: (value) => {
@@ -176,12 +176,12 @@ test("the tokenizer splits on space and keeps quoted values whole", () => {
 
 test("every token lands on the field the request carries", () => {
   const { query, problems } = parseEvidenceQuery(
-    "node:legend-sg user:alice line:8f1c dest:google.com reason:timeout,dial_failed kind:managed session:trace_1 stalled open youtube 443",
+    "node:origin-sg user:alice line:8f1c dest:google.com reason:timeout,dial_failed kind:managed session:trace_1 stalled open youtube 443",
     resolvers,
   );
   assert.deepEqual(problems, []);
   assert.deepEqual(query, {
-    nodeId: "nod_legend",
+    nodeId: "nod_origin",
     userId: "usr_alice",
     lineUuid: "8f1c",
     sessionId: "trace_1",
@@ -197,8 +197,8 @@ test("every token lands on the field the request carries", () => {
 });
 
 test("node names resolve case-insensitively and lists keep every member", () => {
-  const { query } = parseEvidenceQuery("node:LEGEND-SG,dmit-1", resolvers);
-  assert.equal(query.nodeId, "nod_legend,nod_dmit");
+  const { query } = parseEvidenceQuery("node:ORIGIN-SG,door-1", resolvers);
+  assert.equal(query.nodeId, "nod_origin,nod_door");
 });
 
 test("a word whose prefix is not a key stays free text", () => {
@@ -263,7 +263,7 @@ test("is:stalled and is:open read like the bare flags", () => {
 test("formatting names what it can and parses back to the same query", () => {
   const query = {
     ...EMPTY_EVIDENCE_QUERY,
-    nodeId: "nod_legend,nod_dmit",
+    nodeId: "nod_origin,nod_door",
     userId: "usr_alice",
     dst: "a b",
     closeReasons: ["reset"],
@@ -272,20 +272,20 @@ test("formatting names what it can and parses back to the same query", () => {
     text: "free words",
   };
   const text = formatEvidenceQuery(query, resolvers);
-  assert.equal(text, 'node:legend-sg,DMIT-1 source:sing-box user:alice dest:"a b" reason:reset stalled free words');
+  assert.equal(text, 'node:origin-sg,DOOR-1 source:sing-box user:alice dest:"a b" reason:reset stalled free words');
   assert.deepEqual(parseEvidenceQuery(text, resolvers).query, query);
   assert.equal(formatEvidenceQuery(EMPTY_EVIDENCE_QUERY), "");
 });
 
 test("the field round-trips through the address bar without touching the range", () => {
   const start = { view: "explore", range: "24h", "conn.sort": "started_at" };
-  const parsed = parseEvidenceQuery("node:nod_dmit reason:timeout source:src_sb hello", resolvers).query;
+  const parsed = parseEvidenceQuery("node:nod_door reason:timeout source:src_sb hello", resolvers).query;
   const written = writeEvidenceQuery(start, parsed);
   assert.deepEqual(written, {
     view: "explore",
     range: "24h",
     "conn.sort": "started_at",
-    node_id: "nod_dmit",
+    node_id: "nod_door",
     close_reason: "timeout",
     source: "src_sb",
     q: "hello",
@@ -305,8 +305,8 @@ test("the raw log lens names the tokens it cannot apply", () => {
 });
 
 test("free text needs every word somewhere in the row", () => {
-  assert.equal(connMatchesText(["alice", "legend-sg", "google.com:443"], "legend 443"), true);
-  assert.equal(connMatchesText(["alice", "legend-sg", "google.com:443"], "legend 80"), false);
+  assert.equal(connMatchesText(["alice", "origin-sg", "google.com:443"], "origin 443"), true);
+  assert.equal(connMatchesText(["alice", "origin-sg", "google.com:443"], "legend 80"), false);
   assert.equal(connMatchesText(["x"], "  "), true);
 });
 
@@ -322,13 +322,13 @@ test("the any-time range sends no window at all", () => {
 
 test("the panel key reads back with the colons of its timestamp", () => {
   const record = {
-    node_id: "nod_legend",
+    node_id: "nod_origin",
     core_generation: 3,
     log_id: 4021,
     started_at: "2026-09-29T08:01:02.5Z",
   } as ConnRecord;
   assert.deepEqual(parseConnKey(connRecordKey(record)), {
-    node_id: "nod_legend",
+    node_id: "nod_origin",
     core_generation: 3,
     log_id: 4021,
     started_at: "2026-09-29T08:01:02.5Z",
@@ -367,8 +367,8 @@ function session(id: string, node_ids: string[], state = "running"): TraceSessio
 const SOURCE: LogSource = {
   id: "src_sb",
   name: "sing-box",
-  node_id: "nod_legend",
-  path: "singbox://nod_legend",
+  node_id: "nod_origin",
+  path: "singbox://nod_origin",
   enabled: true,
   max_line_bytes: 8192,
   max_batch_lines: 500,
@@ -379,9 +379,9 @@ const SOURCE: LogSource = {
 
 const STATS: LogSourceStatsView = {
   source_id: "src_sb",
-  node_id: "nod_legend",
+  node_id: "nod_origin",
   name: "sing-box",
-  path: "singbox://nod_legend",
+  path: "singbox://nod_origin",
   enabled: true,
   lines: 82,
   bytes: 9000,
@@ -391,10 +391,10 @@ const STATS: LogSourceStatsView = {
 test("production today: nothing collects, one stale source, and the quiet nodes say so", () => {
   const rows = evidenceCoverageRows({
     nodes: [
-      { id: "nod_legend", name: "legend-sg" },
-      { id: "nod_dmit", name: "DMIT-1" },
+      { id: "nod_origin", name: "origin-sg" },
+      { id: "nod_door", name: "DOOR-1" },
     ],
-    policies: [policy("nod_dmit"), policy("nod_legend")],
+    policies: [policy("nod_door"), policy("nod_origin")],
     sessions: [],
     sources: [SOURCE],
     stats: [STATS],
@@ -403,8 +403,8 @@ test("production today: nothing collects, one stale source, and the quiet nodes 
   assert.deepEqual(
     rows.map((row) => [row.name, row.quiet, row.heldLines]),
     [
-      ["legend-sg", false, 82],
-      ["DMIT-1", true, 0],
+      ["origin-sg", false, 82],
+      ["DOOR-1", true, 0],
     ],
   );
   assert.equal(rows[0]?.sources[0]?.stale, true);
@@ -415,7 +415,7 @@ test("production today: nothing collects, one stale source, and the quiet nodes 
 test("a fresh source is not stale, and one that never shipped is", () => {
   const rows = evidenceCoverageRows({
     nodes: [],
-    policies: [policy("nod_legend")],
+    policies: [policy("nod_origin")],
     sessions: [],
     sources: [SOURCE, { ...SOURCE, id: "src_debug", name: "agent debug" }],
     stats: [
@@ -500,7 +500,7 @@ test("a node whose policy or sources were not read is never called idle", () => 
 
 test("with no trace store on the server, nodes without a source collapse as idle", () => {
   const rows = evidenceCoverageRows({
-    nodes: [{ id: "a", name: "a" }, { id: "nod_legend", name: "legend-sg" }],
+    nodes: [{ id: "a", name: "a" }, { id: "nod_origin", name: "origin-sg" }],
     policies: undefined,
     sessions: [],
     sources: [SOURCE],
@@ -508,7 +508,7 @@ test("with no trace store on the server, nodes without a source collapse as idle
     traceUnavailable: true,
     nowMs: NOW,
   });
-  assert.deepEqual(rows.map((row) => [row.nodeId, row.quiet]), [["nod_legend", false], ["a", true]]);
+  assert.deepEqual(rows.map((row) => [row.nodeId, row.quiet]), [["nod_origin", false], ["a", true]]);
 });
 
 test("the proof line uses full stats when it has them and the page count otherwise", () => {
@@ -623,7 +623,7 @@ test("a capture seeded from the address bar keeps only nodes the operator can ch
 
 test("a capture is named for its nodes and time and asks for debug on exactly those nodes", () => {
   const now = new Date("2026-09-29T08:05:00Z");
-  assert.equal(captureSessionName(["legend-sg", "DMIT-1"], now), "capture legend-sg, DMIT-1 2026-09-29 08:05Z");
+  assert.equal(captureSessionName(["origin-sg", "DOOR-1"], now), "capture origin-sg, DOOR-1 2026-09-29 08:05Z");
   assert.equal(captureSessionName(["a", "b", "c", "d", "e"], now), "capture a, b, c +2 2026-09-29 08:05Z");
   assert.deepEqual(captureRequest(["a", "b"], 3600, "n"), {
     name: "n",
@@ -638,18 +638,18 @@ test("a capture is named for its nodes and time and asks for debug on exactly th
 /* ------------------------------------------------------------------ */
 
 test("the raw log lens reads the named source, then the node's, and never another node's", () => {
-  const other: LogSource = { ...SOURCE, id: "src_other", name: "a-first", node_id: "nod_dmit" };
+  const other: LogSource = { ...SOURCE, id: "src_other", name: "a-first", node_id: "nod_door" };
   const disabled: LogSource = { ...SOURCE, id: "src_off", name: "0-off", enabled: false };
   const sources = [SOURCE, other, disabled];
   assert.equal(pickLogSource(sources, { sourceId: "src_off", nodeId: "" })?.id, "src_off");
-  assert.equal(pickLogSource(sources, { sourceId: "", nodeId: "nod_legend" })?.id, "src_sb");
+  assert.equal(pickLogSource(sources, { sourceId: "", nodeId: "nod_origin" })?.id, "src_sb");
   assert.equal(pickLogSource(sources, { sourceId: "", nodeId: "" })?.id, "src_other");
   assert.equal(pickLogSource(sources, { sourceId: "", nodeId: "nod_none" }), undefined);
   assert.equal(pickLogSource([], { sourceId: "", nodeId: "" }), undefined);
 });
 
 test("with stats, the raw log lens opens on the source that shipped most recently", () => {
-  const stale: LogSource = { ...SOURCE, id: "src_a", name: "a-stale", node_id: "nod_dmit" };
+  const stale: LogSource = { ...SOURCE, id: "src_a", name: "a-stale", node_id: "nod_door" };
   const fresh: LogSource = { ...SOURCE, id: "src_z", name: "z-fresh" };
   const stats = [
     { ...STATS, source_id: "src_a", last_ingest_at: "2026-08-27T10:00:00Z" },
@@ -678,10 +678,10 @@ test("a policy column the same on every node is said once, in its header", () =>
 test("the tokens an applied query sent as typed are the ones no list resolved", () => {
   // The node list has not loaded: its resolver knows no node yet.
   const noLists: EvidenceTokenResolvers = { nodeId: () => undefined, sourceId: () => undefined };
-  const { query } = parseEvidenceQuery("node:legend-sg reason:timeout dest:example.org", noLists);
-  assert.deepEqual(unresolvedEvidenceTokens(query, noLists), ["node:legend-sg"]);
+  const { query } = parseEvidenceQuery("node:origin-sg reason:timeout dest:example.org", noLists);
+  assert.deepEqual(unresolvedEvidenceTokens(query, noLists), ["node:origin-sg"]);
   // With the lists, the same question names a known node and nothing is unresolved.
-  const resolved = parseEvidenceQuery("node:legend-sg reason:timeout", resolvers).query;
+  const resolved = parseEvidenceQuery("node:origin-sg reason:timeout", resolvers).query;
   assert.deepEqual(unresolvedEvidenceTokens(resolved, resolvers), []);
 });
 

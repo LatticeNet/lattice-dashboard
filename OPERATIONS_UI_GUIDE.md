@@ -170,14 +170,14 @@ Supported operators:
 - `AND(a, b, ...)`
 - `OR(a, b, ...)`
 - `NOT(a)`
-- bare tokens such as `linux`, `cd`, `exec`, or `vpn-lines`
+- bare tokens such as `linux`, `team-a`, `exec`, or `vpn-lines`
 
 Common examples:
 
 - `AND(exec, root)`
 - `AND(exec, NOT(terminal))`
 - `OR(linux, darwin, amd64, arm64)`
-- `AND(tag:cd, agent:exec, NOT(agent:terminal))`
+- `AND(tag:team-a, agent:exec, NOT(agent:terminal))`
 
 Current limitations are intentional:
 

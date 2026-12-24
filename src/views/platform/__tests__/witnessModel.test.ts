@@ -47,7 +47,7 @@ function report(over: Partial<WitnessReport> = {}): WitnessReport {
 function node(over: Partial<WitnessNodeView> = {}): WitnessNodeView {
   return {
     node_id: "node_pulse",
-    node_name: "[cd]-gomami-jpn-pulse-nano",
+    node_name: "[team-a]-gate-jpn-light-nano",
     capable: true,
     configured: applied,
     report: report(),
@@ -143,7 +143,7 @@ test("isLoopbackBaseURL accepts only a bare loopback base", () => {
 const status: WitnessStatusResponse = {
   health_url: "https://lattice.example.org/readyz",
   nodes: [],
-  capable_nodes: [{ node_id: "node_pulse", node_name: "[cd]-gomami-jpn-pulse-nano", online: true }],
+  capable_nodes: [{ node_id: "node_pulse", node_name: "[team-a]-gate-jpn-light-nano", online: true }],
   defaults: {
     reference_urls: ["https://www.cloudflare.com/cdn-cgi/trace", "https://www.apple.com/library/test/success.html"],
     interval_seconds: 30,

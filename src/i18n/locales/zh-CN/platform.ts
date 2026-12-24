@@ -75,7 +75,7 @@ export default {
         },
       },
       routes: {
-        hostPlaceholder: "域名（如 app.roobli.org）",
+        hostPlaceholder: "域名（如 app.example.org）",
         originPlaceholder: "上游地址（如 http://10.66.0.14:8080）",
         publish: "发布路由",
         empty: "暂未发布统一边缘路由。",
@@ -766,8 +766,8 @@ export default {
       explore: {
         lensLabel: "查看内容",
         queryLabel: "查询",
-        queryPlaceholder: "node:legend-sg reason:timeout dest:example.com stalled，或任意文字",
-        queryPlaceholderLog: "node:legend-sg source:sing-box，或日志行里包含的文字",
+        queryPlaceholder: "node:origin-sg reason:timeout dest:example.com stalled，或任意文字",
+        queryPlaceholderLog: "node:origin-sg source:sing-box，或日志行里包含的文字",
         clearQuery: "清空查询",
         apply: "搜索",
         filtersHint: "每个选项都会变成查询框里的一个条件。",

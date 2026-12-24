@@ -87,7 +87,7 @@ export interface EvidenceContext {
   resolvers: ComputedRef<EvidenceTokenResolvers>;
   /**
    * Every list a name in the query field resolves against has answered
-   * (loaded or failed). Before that, `node:legend-sg` would be sent as a
+   * (loaded or failed). Before that, `node:origin-sg` would be sent as a
    * literal id and match nothing.
    */
   namesReady: ComputedRef<boolean>;

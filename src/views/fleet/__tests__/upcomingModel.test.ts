@@ -20,7 +20,7 @@ import {
   upcomingState,
 } from "../upcomingModel.ts";
 
-// Production on 2026-09-29, a Tuesday: the first renewal on 10-06, four DMIT
+// Production on 2026-09-29, a Tuesday: the first renewal on 10-06, four DOOR
 // machines on 10-20, four more on 10-27.
 const TODAY = Date.parse("2026-09-29T08:00:00Z");
 
@@ -40,17 +40,17 @@ function item(title: string, due: string, extra: Partial<ExpiringItem> = {}): Ex
 }
 
 const PROD = [
-  item("cd-xenolith-jp-nat", "2026-10-06", { cost_cents: 3500, currency: "CNY" }),
-  item("openjobs-vpn-dmit-1", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
-  item("openjobs-vpn-dmit-2", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
-  item("openjobs-vpn-dmit-3", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
-  item("openjobs-vpn-dmit-4", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
-  item("cd-gomami-jpn", "2026-10-27", { cost_cents: 2900, currency: "USD" }),
+  item("team-a-xenolith-jp-nat", "2026-10-06", { cost_cents: 3500, currency: "CNY" }),
+  item("workshop-vpn-door-1", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
+  item("workshop-vpn-door-2", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
+  item("workshop-vpn-door-3", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
+  item("workshop-vpn-door-4", "2026-10-20", { cost_cents: 1298, currency: "USD", state: "auto" }),
+  item("team-a-gate-jpn", "2026-10-27", { cost_cents: 2900, currency: "USD" }),
 ];
 
 test("weeks start on Monday: today, next week, then weeks named by their Monday", () => {
   const groups = groupByWeek(
-    [...PROD, item("cd-mkcloud-hr-iplc", "2026-10-04"), item("share /s/cdcd", "2026-09-28", { kind: "share", state: "upcoming", days: -1 })],
+    [...PROD, item("team-a-portal-hr-iplc", "2026-10-04"), item("share /s/cdcd", "2026-09-28", { kind: "share", state: "upcoming", days: -1 })],
     TODAY,
   );
   assert.deepEqual(
@@ -58,10 +58,10 @@ test("weeks start on Monday: today, next week, then weeks named by their Monday"
     [
       ["overdue", "", ["share /s/cdcd"]],
       // Sunday 10-04 is still this week; Monday 10-05 starts the next.
-      ["thisWeek", "", ["cd-mkcloud-hr-iplc"]],
-      ["nextWeek", "", ["cd-xenolith-jp-nat"]],
-      ["dated", "2026-10-19", ["openjobs-vpn-dmit-1", "openjobs-vpn-dmit-2", "openjobs-vpn-dmit-3", "openjobs-vpn-dmit-4"]],
-      ["dated", "2026-10-26", ["cd-gomami-jpn"]],
+      ["thisWeek", "", ["team-a-portal-hr-iplc"]],
+      ["nextWeek", "", ["team-a-xenolith-jp-nat"]],
+      ["dated", "2026-10-19", ["workshop-vpn-door-1", "workshop-vpn-door-2", "workshop-vpn-door-3", "workshop-vpn-door-4"]],
+      ["dated", "2026-10-26", ["team-a-gate-jpn"]],
     ],
   );
 });
@@ -101,8 +101,8 @@ test("CHY and CNY are one currency in the totals", () => {
 });
 
 test("each week carries the totals of its own rows", () => {
-  const dmit = groupByWeek(PROD, TODAY).find((g) => g.weekStart === "2026-10-19");
-  assert.deepEqual(dmit?.totals, [{ currency: "USD", cost_cents: 5192, count: 4 }]);
+  const door = groupByWeek(PROD, TODAY).find((g) => g.weekStart === "2026-10-19");
+  assert.deepEqual(door?.totals, [{ currency: "USD", cost_cents: 5192, count: 4 }]);
 });
 
 // ── state ───────────────────────────────────────────────────────────────────
@@ -160,13 +160,13 @@ test("toggling a chip adds or removes its kind", () => {
 test("no filter shows every row, kinds the console does not know included", () => {
   const rows = [
     ...PROD,
-    item("roobli.org", "2026-10-01", { kind: "declared_expiry" }),
+    item("example.org", "2026-10-01", { kind: "declared_expiry" }),
     item("x", "2026-10-02", { kind: "provider_subscription" }),
     item("y", "2026-10-03", { kind: "share" }),
   ];
   assert.equal(filterByKinds(rows, []).length, rows.length);
   assert.deepEqual(filterByKinds(rows, ["share"]).map((r) => r.title), ["y"]);
-  assert.deepEqual(filterByKinds(rows, ["declared_expiry"]).map((r) => r.title), ["roobli.org"]);
+  assert.deepEqual(filterByKinds(rows, ["declared_expiry"]).map((r) => r.title), ["example.org"]);
   assert.deepEqual(kindCounts(rows), { machine_renewal: 6, declared_expiry: 1, vpn_user: 0, share: 1, tls_certificate: 0 });
 });
 

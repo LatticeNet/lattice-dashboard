@@ -37,8 +37,8 @@ const firstLoad = { path: "/", matched: [] } as never;
 
 test("the view keeps layer, filter, sort and search, and drops object and one-shot keys", () => {
   assert.deepEqual(
-    viewQuery({ view: "lines", status: "offline", sort: "-name", q: "dmit", open: "node_1", create: "1", for: "x", code: "abc", mfa: "required" }),
-    { view: "lines", status: "offline", sort: "-name", q: "dmit" },
+    viewQuery({ view: "lines", status: "offline", sort: "-name", q: "door", open: "node_1", create: "1", for: "x", code: "abc", mfa: "required" }),
+    { view: "lines", status: "offline", sort: "-name", q: "door" },
   );
   assert.deepEqual(viewQuery({ tag: ["a", null, "b"], empty: null }), { tag: ["a", "b"] });
   assert.deepEqual(viewQuery({ q: "x".repeat(600) }), {}, "an oversized value is left out, not cut");
@@ -109,21 +109,21 @@ test("one principal never reads another's views, and signed out nothing is kept"
   rememberView(storage, A, "/plugins/latticenet.vpn-core/users", { q: "alice@example.com" }, 1);
   assert.equal(recallView(storage, B, "/plugins/latticenet.vpn-core/users"), null, "a stored map with another owner reads as nothing");
   assert.equal(recallView(storage, undefined, "/plugins/latticenet.vpn-core/users"), null);
-  rememberView(storage, undefined, "/nodes", { q: "dmit" }, 2);
+  rememberView(storage, undefined, "/nodes", { q: "door" }, 2);
   assert.equal(JSON.parse(storage.data.get(VIEW_MEMORY_KEY)!).owner, A, "signed out, nothing is written");
-  rememberView(storage, B, "/nodes", { q: "dmit" }, 3);
-  assert.deepEqual(JSON.parse(storage.data.get(VIEW_MEMORY_KEY)!), { owner: B, pages: { "/nodes": { q: { q: "dmit" }, at: 3 } } }, "the next owner's first view replaces the last owner's map");
+  rememberView(storage, B, "/nodes", { q: "door" }, 3);
+  assert.deepEqual(JSON.parse(storage.data.get(VIEW_MEMORY_KEY)!), { owner: B, pages: { "/nodes": { q: { q: "door" }, at: 3 } } }, "the next owner's first view replaces the last owner's map");
 });
 
 test("a change of principal clears the views; a refresh of the same principal keeps them", () => {
   const storage = memoryStorage();
   setViewMemoryOwner(A, storage);
-  rememberView(storage, A, "/nodes", { q: "dmit" }, 1);
+  rememberView(storage, A, "/nodes", { q: "door" }, 1);
   setViewMemoryOwner(A, storage);
-  assert.deepEqual(recallView(storage, A, "/nodes"), { q: "dmit" });
+  assert.deepEqual(recallView(storage, A, "/nodes"), { q: "door" });
   setViewMemoryOwner(undefined, storage);
   assert.equal(storage.data.has(VIEW_MEMORY_KEY), false, "sign-out and expiry drop the stored views");
-  rememberView(storage, A, "/nodes", { q: "dmit" }, 2);
+  rememberView(storage, A, "/nodes", { q: "door" }, 2);
   setViewMemoryOwner(B, storage);
   assert.equal(storage.data.has(VIEW_MEMORY_KEY), false, "another operator signing in on the tab drops them");
   storage.data.set(VIEW_MEMORY_KEY, JSON.stringify({ q: "not ours" }));
@@ -183,13 +183,13 @@ test("on a router, a bare link lands once on the view left, and the first naviga
   rememberView(storage, A, "/nodes", { status: "offline" }, 1);
   await router.push("/nodes");
   assert.equal(at(), "/nodes", "the first navigation of a load is the address as typed");
-  await router.push("/nodes?q=dmit");
+  await router.push("/nodes?q=door");
   await router.push("/upcoming");
   const before = navigations();
   await router.push("/nodes");
-  assert.equal(at(), "/nodes?q=dmit");
+  assert.equal(at(), "/nodes?q=door");
   assert.equal(navigations() - before, 2, "the asked navigation and one redirect, no loop");
-  assert.deepEqual(restoredView.value, { path: "/nodes", query: { q: "dmit" } });
+  assert.deepEqual(restoredView.value, { path: "/nodes", query: { q: "door" } });
   await router.push("/upcoming");
   await router.push("/nodes?status=online");
   assert.equal(at(), "/nodes?status=online", "a link with its own query is exact");
@@ -224,10 +224,10 @@ test("on a router, the queues open bare, and Reset view forgets the restored vie
 test("on a router, the next operator on the tab lands on default views", async () => {
   const { router, storage, at } = shell(A);
   await router.push("/plugins/latticenet.vpn-core/users?q=alice%40example.com");
-  await router.push("/nodes?q=dmit");
+  await router.push("/nodes?q=door");
   await router.push("/upcoming");
   await router.push("/nodes");
-  assert.equal(at(), "/nodes?q=dmit");
+  assert.equal(at(), "/nodes?q=door");
   setViewMemoryOwner(B, storage);
   assert.equal(restoredView.value, null, "the last operator's Reset view goes with them");
   await router.push("/upcoming");

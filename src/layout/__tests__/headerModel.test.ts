@@ -110,8 +110,8 @@ test("the palette chord opens outside fields, only the keyboard's own chord open
 
 test("each tab names its object and page before the product, and an object named like its page once", () => {
   assert.equal(documentTitle({ page: "Approvals" }), "Approvals · Lattice");
-  assert.equal(documentTitle({ page: "Nodes", object: "dmit-la-1" }), "dmit-la-1 · Nodes · Lattice");
-  assert.equal(documentTitle({ page: "Node", object: "  dmit-la-1 " }), "dmit-la-1 · Node · Lattice");
+  assert.equal(documentTitle({ page: "Nodes", object: "door-la-1" }), "door-la-1 · Nodes · Lattice");
+  assert.equal(documentTitle({ page: "Node", object: "  door-la-1 " }), "door-la-1 · Node · Lattice");
   assert.equal(documentTitle({ page: "Users", object: "Users" }), "Users · Lattice");
   assert.equal(documentTitle({ page: "", object: "" }), "Lattice");
   assert.equal(documentTitle({}), "Lattice");
@@ -124,16 +124,16 @@ test("the tab follows the newest open object and falls back when it closes", () 
   const page = Symbol("page");
   const sheet = Symbol("sheet");
   assert.equal(stack.current, "");
-  stack.set(page, "dmit-la-1");
-  assert.equal(stack.current, "dmit-la-1");
+  stack.set(page, "door-la-1");
+  assert.equal(stack.current, "door-la-1");
   stack.set(sheet, "agent update to 0.4.1");
   assert.equal(stack.current, "agent update to 0.4.1");
   // A sheet that is closing or still loading names nothing.
   stack.set(sheet, undefined);
-  assert.equal(stack.current, "dmit-la-1");
+  assert.equal(stack.current, "door-la-1");
   stack.set(sheet, "approval_2");
   stack.clear(sheet);
-  assert.equal(stack.current, "dmit-la-1");
+  assert.equal(stack.current, "door-la-1");
   stack.clear(page);
   assert.equal(stack.current, "");
 });

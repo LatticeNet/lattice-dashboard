@@ -19,7 +19,7 @@ import {
 } from "../approvalsPageModel.ts";
 
 const tokens = (text: string) =>
-  parseTokens(text, APPROVAL_HISTORY_GRAMMAR, { node: { toId: (v) => (v === "[cd]-DMIT-2" ? "node_dmit2" : undefined) } });
+  parseTokens(text, APPROVAL_HISTORY_GRAMMAR, { node: { toId: (v) => (v === "[team-a]-DOOR-2" ? "node_door2" : undefined) } });
 
 const row = (over: Partial<ApprovalView>): ApprovalView => ({ id: "a", node_id: "n1", plugin: "vpn-core", action: "apply-lines", status: "applied", ...over });
 
@@ -33,7 +33,7 @@ test("a bare address opens Needs you when it has items, History when it has none
 
 test("a history question is one listing call with the server's own parameters", () => {
   const params = historyRequest({
-    tokens: tokens("status:applied,rejected plugin:vpn-core node:[cd]-DMIT-2"),
+    tokens: tokens("status:applied,rejected plugin:vpn-core node:[team-a]-DOOR-2"),
     window: { from: "2026-09-23T00:00:00.000Z" },
     offset: 50,
   });
@@ -42,7 +42,7 @@ test("a history question is one listing call with the server's own parameters", 
     offset: 50,
     status: "applied,rejected",
     plugin: "vpn-core",
-    node_id: "node_dmit2",
+    node_id: "node_door2",
     since: "2026-09-23T00:00:00.000Z",
   });
 });

@@ -64,7 +64,7 @@ test("expiry is exclusive at the boundary, matching the server", () => {
 });
 
 test("a share route whose proxy user is gone reads unresolved on the plane, as it does on the Shares lens", () => {
-  // The whole-plane table badged /openjobs-mobile "Serving" while the Shares
+  // The whole-plane table badged /workshop-mobile "Serving" while the Shares
   // lens badged the same share "unresolved": the record knows nothing about
   // the share's user. Both now read one set of unresolved share ids.
   const shareRoute = record({ origin: "plugin", bucket: "share_1", share_id: "share_1" });
@@ -98,15 +98,15 @@ test("a path is always rooted and never carries a trailing slash", () => {
   assert.equal(routePath(record()), "/");
   assert.equal(routePath(record({ path_prefix: "docs" })), "/docs");
   assert.equal(routePath(record({ path_prefix: "/docs/" })), "/docs");
-  assert.equal(routePath(record({ path_prefix: "sub/cd-self" })), "/sub/cd-self");
+  assert.equal(routePath(record({ path_prefix: "sub/team-a-self" })), "/sub/team-a-self");
 });
 
 test("a route on every host says so rather than showing an empty hostname", () => {
   // A blank cell would read as missing data. Answering on every host is a fact
   // about the route, and the subscription mount depends on it.
   assert.equal(
-    routeLabel(record({ any_host: true, hostname: "", path_prefix: "sub/cd-self" }), "any host"),
-    "any host/sub/cd-self",
+    routeLabel(record({ any_host: true, hostname: "", path_prefix: "sub/team-a-self" }), "any host"),
+    "any host/sub/team-a-self",
   );
   assert.equal(routeLabel(record({ path_prefix: "docs" })), "site.example/docs");
   assert.equal(routeLabel(record()), "site.example");
@@ -264,7 +264,7 @@ test("the create deep link is recognised by its exact marker and consumed onto t
   assert.equal(hasShareCreateDeepLink({ for: "x" }), false);
   assert.equal(hasShareCreateDeepLink({}), false);
 
-  assert.equal(shareCreateTarget({ create: "1", for: " openjobs-host " }), "openjobs-host");
+  assert.equal(shareCreateTarget({ create: "1", for: " workshop-host " }), "workshop-host");
   assert.equal(shareCreateTarget({ create: "1" }), "");
 
   // Consuming the link drops both keys so a reload does not reopen the dialog,
@@ -275,10 +275,10 @@ test("the create deep link is recognised by its exact marker and consumed onto t
 
 test("old lens, selection and create links land on the Routes layer, and the selection opens the sheet", () => {
   // The exact link Sub-Store's Publish action and attention item navigate to.
-  assert.deepEqual(canonicalPublishingQuery({ origin: "share", create: "1", for: "merge-openjobs" }), {
+  assert.deepEqual(canonicalPublishingQuery({ origin: "share", create: "1", for: "merge-workshop" }), {
     origin: "share",
     create: "1",
-    for: "merge-openjobs",
+    for: "merge-workshop",
     view: "routes",
   });
   assert.deepEqual(canonicalPublishingQuery({ origin: "kv" }), { origin: "kv", view: "routes" });
@@ -377,14 +377,14 @@ test("old Workers links land on Publishing and say so", () => {
 
 test("Sub-Store's create link lands on Routes > Shares, opens the share form on its record, and leaves no create or for", () => {
   // The address Sub-Store's Publish action navigates to, as the router hands it over.
-  const arrival = { origin: "share", create: "1", for: "imported-col-cd-home" };
+  const arrival = { origin: "share", create: "1", for: "imported-col-team-a-home" };
   // The page rewrites it onto the Routes layer first; the pane waits for that.
   const canonical = canonicalPublishingQuery(arrival);
   assert.ok(canonical, "the page rewrites the arrival");
   assert.equal(canonicalPublishingQuery(canonical), null, "the rewrite is stable, so the pane may act on it");
   const link = shareDeepLink(canonical);
   assert.ok(link, "the rewritten address still opens the form");
-  assert.equal(link.record, "imported-col-cd-home");
+  assert.equal(link.record, "imported-col-team-a-home");
   assert.equal("create" in link.next, false);
   assert.equal("for" in link.next, false);
   assert.deepEqual(link.next, { origin: "share", view: "routes" });
@@ -395,13 +395,13 @@ test("Sub-Store's create link lands on Routes > Shares, opens the share form on 
 
 test("a deep link's record is matched by id or by name, never by display name", () => {
   const records = [
-    { id: "merge-openjobs", name: "merge-openjobs", display_name: "OpenJobs merged" },
-    { id: "imported-col-cd-home", name: "cd-home", display_name: "Home lines" },
+    { id: "merge-workshop", name: "merge-workshop", display_name: "Workshop merged" },
+    { id: "imported-col-team-a-home", name: "team-a-home", display_name: "Home lines" },
   ];
-  assert.equal(pickShareRecord(records, "merge-openjobs"), "merge-openjobs");
-  assert.equal(pickShareRecord(records, "cd-home"), "imported-col-cd-home", "a name whose id differs");
-  assert.equal(pickShareRecord(records, "imported-col-cd-home"), "imported-col-cd-home");
-  assert.equal(pickShareRecord(records, "OpenJobs merged"), undefined);
+  assert.equal(pickShareRecord(records, "merge-workshop"), "merge-workshop");
+  assert.equal(pickShareRecord(records, "team-a-home"), "imported-col-team-a-home", "a name whose id differs");
+  assert.equal(pickShareRecord(records, "imported-col-team-a-home"), "imported-col-team-a-home");
+  assert.equal(pickShareRecord(records, "Workshop merged"), undefined);
   assert.equal(pickShareRecord(records, ""), undefined);
-  assert.equal(pickShareRecord([], "cd-home"), undefined);
+  assert.equal(pickShareRecord([], "team-a-home"), undefined);
 });

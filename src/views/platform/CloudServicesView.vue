@@ -413,7 +413,7 @@ async function submitRoute() {
         <pre class="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] leading-relaxed">import "github.com/LatticeNet/lattice-sdk/workload"
 
 ins := workload.NewInspector(workload.Options{
-    Slug:         "lichenfolio-api",
+    Slug:         "site-api",
     BuildVersion: "1.2.0",
     Upstreams: map[string]workload.UpstreamProbe{
         "db_main": checkPostgres,

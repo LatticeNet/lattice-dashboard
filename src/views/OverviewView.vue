@@ -4,9 +4,9 @@
  * rule 1): what needs the operator first, then four numbers that move, then
  * what runs out this week and the one picture.
  *
- *   Maintenance kernel upgrade on vultr-sg until 15:00: notifications are held
- *   Incidents  sing-box is down on DMIT-4 14m [Acknowledge] [Snooze] [Open]
- *   Attention  DMIT-4 offline 6d [Open] · 1 task stalled [Tasks] · 2 DDNS failing [DDNS]
+ *   Maintenance kernel upgrade on video-sg until 15:00: notifications are held
+ *   Incidents  sing-box is down on DOOR-4 14m [Acknowledge] [Snooze] [Open]
+ *   Attention  DOOR-4 offline 6d [Open] · 1 task stalled [Tasks] · 2 DDNS failing [DDNS]
  *   32/34 online | 0 approvals waiting | 5 tasks failed in 24h | 0 due in 7 days
  *   Due in 7 days (5 rows) | Fleet at a glance (map) | Recent changes (4 rows)
  *

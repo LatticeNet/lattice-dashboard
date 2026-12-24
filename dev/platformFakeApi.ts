@@ -15,7 +15,7 @@
  * two pages were wrong about:
  *
  * - Publishing holds one reserved subscription share that is serving, which is
- *   exactly what lattice.roobli.org answers with today, plus a static site and
+ *   exactly what lattice.example.org answers with today, plus a static site and
  *   a KV route so the access legend has all three modes to explain.
  * - Store holds the server's line identity map (vpnmeta/lineuuid, 313 entries),
  *   Sub-Store's plugin bucket and one operator bucket, so the page can be
@@ -56,7 +56,7 @@ export * from "@/lib/api/index";
  *                     answer 500 after 1.5 s, so the confirm dialog's pending
  *                     and failure states can be driven. Without it they
  *                     succeed after the same 1.5 s.
- *   ?share-expiring   The cd-self share expires in 5 days (invented).
+ *   ?share-expiring   The team-a-self share expires in 5 days (invented).
  *   ?share-expired    ... expired 2 days ago (invented).
  *   ?shares-fail      The share list answers 502.
  *   ?no-audit         The caller lacks audit:read, which /api/plugins needs (it answers 403).
@@ -76,17 +76,17 @@ export * from "@/lib/api/index";
  *   ?links-fail       Every link status answers 502.
  *   ?links-none       No identity has a link (the share lens's empty section).
  *   ?stepup-fail      The step-up refuses every passcode.
- *   ?fleet-detected   cd-self's record now reads the fleet export (fleet_feed_now: "fleet").
- *   ?fleet-unchecked  The server cannot read Sub-Store's record list: cd-self answers
+ *   ?fleet-detected   team-a-self's record now reads the fleet export (fleet_feed_now: "fleet").
+ *   ?fleet-unchecked  The server cannot read Sub-Store's record list: team-a-self answers
  *                     fleet_feed_now "unknown" and every unflagged Sub-Store publish is
  *                     refused as unchecked.
  *
- * Shares: production's one share (cd-self, rendered by Sub-Store from the
- * merge-openjobs record) plus an invented family-tv share whose render budget
+ * Shares: production's one share (team-a-self, rendered by Sub-Store from the
+ * merge-workshop record) plus an invented family-tv share whose render budget
  * is spent and which was published as a fleet feed. Share views carry no
  * token; reveal answers it for the harness grant only, as the server answers
  * it only with a fresh step-up grant. Proxy users and the Sub-Store record
- * list are the shapes the share form reads; publishing cd-home is refused as
+ * list are the shapes the share form reads; publishing team-a-home is refused as
  * a fleet feed until the flag is sent. Identity links: five invented
  * identities, one per state the share lens says (active, never fetched,
  * suspended, revoked since the routes were read, paused).
@@ -166,7 +166,7 @@ const records: PublishingRecord[] = [
     id: "bind_kv_1",
     origin: "kv",
     bucket: "edge-config",
-    hostname: "config.roobli.org",
+    hostname: "config.example.org",
     any_host: false,
     path_prefix: "v1",
     enabled: true,
@@ -177,22 +177,22 @@ const records: PublishingRecord[] = [
     id: "bind_static_1",
     origin: "static",
     bucket: "site",
-    hostname: "docs.roobli.org",
+    hostname: "docs.example.org",
     any_host: false,
     enabled: true,
     reserved: false,
     admin_scope: "static:admin",
   },
-  // Production's only record: the live cd-self share, reserved by the server
+  // Production's only record: the live team-a-self share, reserved by the server
   // because the operator cannot move or delete the mount from this page.
   {
-    id: "share_cd_self",
+    id: "share_team_a_self",
     origin: "plugin",
-    bucket: "shr_cd_self",
-    share_id: "shr_cd_self",
+    bucket: "shr_team_a_self",
+    share_id: "shr_team_a_self",
     hostname: "",
     any_host: true,
-    path_prefix: "sub/cd-self",
+    path_prefix: "sub/team-a-self",
     enabled: true,
     reserved: true,
     admin_scope: "plugin:latticenet.sub-store",
@@ -225,11 +225,11 @@ interface IdentityFixture {
 const identityFixtures: IdentityFixture[] = LINKS_NONE
   ? []
   : [
-      { id: "vu_lin_mei", email: "lin.mei@roobli.org", name: "Lin Mei", slug: "u-k3v9q2m7xa" },
-      { id: "vu_kenji", email: "kenji.tanaka@roobli.org", name: "Kenji", slug: "u-p8d2r5w1zt" },
-      { id: "vu_family_ipad", email: "family-ipad@roobli.org", slug: "u-h6c4n0b8ye" },
-      { id: "vu_old_laptop", email: "old-laptop@roobli.org", slug: "u-t1f7s3j9qe" },
-      { id: "vu_guest", email: "guest-oct@roobli.org", name: "October guest", slug: "u-m5x2a8v4rd", enabled: false },
+      { id: "vu_lin_mei", email: "lin.mei@example.org", name: "Lin Mei", slug: "u-k3v9q2m7xa" },
+      { id: "vu_kenji", email: "kenji.tanaka@example.org", name: "Kenji", slug: "u-p8d2r5w1zt" },
+      { id: "vu_family_ipad", email: "family-ipad@example.org", slug: "u-h6c4n0b8ye" },
+      { id: "vu_old_laptop", email: "old-laptop@example.org", slug: "u-t1f7s3j9qe" },
+      { id: "vu_guest", email: "guest-oct@example.org", name: "October guest", slug: "u-m5x2a8v4rd", enabled: false },
     ];
 
 for (const identity of identityFixtures) {
@@ -267,7 +267,7 @@ const linkStatuses: Record<string, IdentityLinkStatus> = {
     answer: "nodes",
     answer_reason: "active",
     subscription_userinfo: "upload=1288490188; download=40802189312; total=214748364800; expire=1767225600",
-    included: [line("legend-sg", "reality-443", "vless"), line("kenji-tokyo", "hysteria-8443", "hysteria2"), line("falcon-fra", "vless-2087", "vless")],
+    included: [line("origin-sg", "reality-443", "vless"), line("kenji-tokyo", "hysteria-8443", "hysteria2"), line("falcon-fra", "vless-2087", "vless")],
     excluded: [line("cd-hs-sh", "trojan-8443", "trojan", { reason: "credential_not_applied", fix: "plan_update" })],
     formats: FORMATS,
     last_fetch: { at: iso(-14 * 60_000), ua_class: "clashmeta", answer: "nodes" },
@@ -278,7 +278,7 @@ const linkStatuses: Record<string, IdentityLinkStatus> = {
     link: linkSummary("vu_kenji"),
     answer: "nodes",
     answer_reason: "active",
-    included: [line("kenji-tokyo", "hysteria-8443", "hysteria2"), line("legend-sg", "reality-443", "vless")],
+    included: [line("kenji-tokyo", "hysteria-8443", "hysteria2"), line("origin-sg", "reality-443", "vless")],
     excluded: [],
     formats: FORMATS,
   },
@@ -291,7 +291,7 @@ const linkStatuses: Record<string, IdentityLinkStatus> = {
     placeholder: "Suspended by the operator",
     subscription_userinfo: "upload=0; download=107374182400; total=107374182400",
     included: [],
-    excluded: [line("legend-sg", "reality-443", "vless", { reason: "binding_disabled", fix: "resume" })],
+    excluded: [line("origin-sg", "reality-443", "vless", { reason: "binding_disabled", fix: "resume" })],
     formats: FORMATS,
     last_fetch: { at: iso(-2 * DAY - 3 * 3_600_000), ua_class: "shadowrocket", answer: "placeholder" },
   },
@@ -322,9 +322,9 @@ const linkStatuses: Record<string, IdentityLinkStatus> = {
 
 const shares: SubscriptionShareView[] = [
   {
-    id: "shr_cd_self",
-    slug: "cd-self",
-    source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "merge-openjobs" },
+    id: "shr_team_a_self",
+    slug: "team-a-self",
+    source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "merge-workshop" },
     default_format: "sing-box",
     enabled: true,
     created_at: iso(-21 * DAY),
@@ -338,7 +338,7 @@ const shares: SubscriptionShareView[] = [
   {
     id: "shr_family_tv",
     slug: "family-tv",
-    source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "imported-col-cd-home" },
+    source: { kind: "plugin", plugin_id: "latticenet.sub-store", subscription_id: "imported-col-team-a-home" },
     enabled: true,
     created_at: iso(-40 * DAY),
     updated_at: iso(-6 * DAY),
@@ -350,7 +350,7 @@ const shares: SubscriptionShareView[] = [
 
 /** Tokens the reveal door answers; never in a share view. Invented. */
 const shareTokens: Record<string, string> = {
-  shr_cd_self: "st_9f2c41d07a6e4b8c93d15e0f",
+  shr_team_a_self: "st_9f2c41d07a6e4b8c93d15e0f",
   shr_family_tv: "st_41aa07c2e95d4f1b8e60c3d7",
 };
 
@@ -382,12 +382,12 @@ const subStore: PluginView = {
   active: true,
 };
 
-// cd-home is invented. Its id has the shape Sub-Store gives an imported
+// team-a-home is invented. Its id has the shape Sub-Store gives an imported
 // collection (migratedKindID), so a link by record name has to be matched
 // against the list instead of being taken as the id.
 const subStoreRecords = [
-  { id: "merge-openjobs", name: "merge-openjobs", display_name: "OpenJobs merged" },
-  { id: "imported-col-cd-home", name: "cd-home", display_name: "Home lines" },
+  { id: "merge-workshop", name: "merge-workshop", display_name: "Workshop merged" },
+  { id: "imported-col-team-a-home", name: "team-a-home", display_name: "Home lines" },
 ];
 
 /* -------------------------------- store -------------------------------- */
@@ -433,14 +433,14 @@ const buckets: Record<StorageKind, StorageBucket[]> = {
 const kvEntries: Record<string, KVEntry[]> = {
   default: [
     { bucket: "default", key: "console.motd", value: "maintenance window sat 02:00 UTC", updated_at: iso(-2 * DAY) },
-    { bucket: "default", key: "geo.default-pop", value: "legend-sg", updated_at: iso(-9 * DAY) },
+    { bucket: "default", key: "geo.default-pop", value: "origin-sg", updated_at: iso(-9 * DAY) },
     { bucket: "default", key: "probe.interval-seconds", value: "45", updated_at: iso(-21 * DAY) },
     { bucket: "default", key: "sub.footer-note", value: "issued by lattice, do not share", updated_at: iso(-30 * DAY) },
   ],
   "vpnmeta/lineuuid": [
     {
       bucket: "vpnmeta/lineuuid",
-      key: "legend-sg/reality-443",
+      key: "origin-sg/reality-443",
       value: "8f1c0d2a-6b47-4f0e-9a51-2d3c8e5b7a10",
       updated_at: iso(-4 * DAY),
     },
@@ -468,8 +468,8 @@ const kvEntries: Record<string, KVEntry[]> = {
   "plugin:latticenet.sub-store": [
     {
       bucket: "plugin:latticenet.sub-store",
-      key: "subs/cd-self",
-      value: '{"name":"cd-self","nodes":41,"updated":"2026-09-01"}',
+      key: "subs/team-a-self",
+      value: '{"name":"team-a-self","nodes":41,"updated":"2026-09-01"}',
       updated_at: iso(-3 * DAY),
     },
     {
@@ -526,7 +526,7 @@ const bindings: Record<StorageKind, StorageBinding[]> = {
       id: "bind_kv_1",
       kind: "kv",
       bucket: "edge-config",
-      hostname: "config.roobli.org",
+      hostname: "config.example.org",
       path_prefix: "v1",
       enabled: true,
       created_at: iso(-40 * DAY),
@@ -538,7 +538,7 @@ const bindings: Record<StorageKind, StorageBinding[]> = {
       id: "bind_static_1",
       kind: "static",
       bucket: "site",
-      hostname: "docs.roobli.org",
+      hostname: "docs.example.org",
       enabled: true,
       created_at: iso(-64 * DAY),
       updated_at: iso(-12 * DAY),
@@ -613,7 +613,7 @@ export const api = {
     buckets: (kind: StorageKind) =>
       STORE_FAIL
         ? delay(undefined).then(() => {
-            throw new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.roobli.org (storage buckets)");
+            throw new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.example.org (storage buckets)");
           })
         : delay({
             buckets: STORE_EMPTY ? [] : buckets[kind].map((b) => ({ ...b })),
@@ -705,7 +705,7 @@ export const api = {
     list: () =>
       counted("shares") ??
       SHARES_FAIL
-        ? new Promise((_, reject) => setTimeout(() => reject(new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.roobli.org (shares)")), 120))
+        ? new Promise((_, reject) => setTimeout(() => reject(new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.example.org (shares)")), 120))
         : delay(shares.map((share) => ({ ...share }))),
     create: async (body: {
       slug: string;
@@ -724,10 +724,10 @@ export const api = {
           via: "",
         });
       }
-      // cd-home reads vpn-core's identity-less export, as the guard's case does.
-      if (body.source.kind === "plugin" && body.source.subscription_id === "imported-col-cd-home" && !body.publishes_fleet_credentials) {
+      // team-a-home reads vpn-core's identity-less export, as the guard's case does.
+      if (body.source.kind === "plugin" && body.source.subscription_id === "imported-col-team-a-home" && !body.publishes_fleet_credentials) {
         const message =
-          'subscription cd-home publishes every user\'s credentials: it reads the vpn-core fleet export with no identity (through "vpn-core"). Give each person their identity\'s own link instead; to publish the fleet feed anyway, send publishes_fleet_credentials: true';
+          'subscription team-a-home publishes every user\'s credentials: it reads the vpn-core fleet export with no identity (through "vpn-core"). Give each person their identity\'s own link instead; to publish the fleet feed anyway, send publishes_fleet_credentials: true';
         throw new ApiError(400, "fleet_feed_flag_required", message, undefined, {
           error: { code: "fleet_feed_flag_required", message },
           fleet_feed: "fleet",
@@ -788,7 +788,7 @@ export const api = {
     get: (id: string) => {
       counted("linkStatus");
       if (LINKS_FAIL) {
-        return new Promise((_, reject) => setTimeout(() => reject(new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.roobli.org (vpn link)")), 160));
+        return new Promise((_, reject) => setTimeout(() => reject(new ApiError(502, "bad_gateway", "502 Bad Gateway from lattice.example.org (vpn link)")), 160));
       }
       if (LINKS_DENIED) {
         return new Promise((_, reject) =>

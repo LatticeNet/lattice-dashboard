@@ -16,7 +16,7 @@ import { DAY, HOUR, NOW, iso } from "./fleetFixture";
 import { REPLANS, beaconEndpoint, beaconShape, type BeaconShape } from "./beaconShapes";
 
 /** Nodes NetGuard does not manage beyond the shapes that say so: a plan for them is open to the internet. */
-const UNGUARDED = new Set(["[cd]-DMIT-pro-malibu", "[cd]-bandwagon-dc6"]);
+const UNGUARDED = new Set(["[team-a]-DOOR-pro-harbor", "[team-a]-backup-dc6"]);
 
 interface Held {
   epoch: number;

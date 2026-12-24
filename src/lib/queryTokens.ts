@@ -16,7 +16,7 @@
  *   IPv6 address and `"node:x"` stay free text.
  * - A quoted word is never a flag: `"open"` searches for the word. `is:open`
  *   reads the same as `open`.
- * - Names in, identifiers out: a resolver turns `node:legend-sg` into the node
+ * - Names in, identifiers out: a resolver turns `node:origin-sg` into the node
  *   id. A value no resolver knows is kept as typed (it may be an id) and
  *   reported, never dropped. Formatting names what it can, so parsing the
  *   field back with the same resolvers yields the same query.

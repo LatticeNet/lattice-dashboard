@@ -896,8 +896,8 @@ async function revealMachineLink(machine: MachineView, kind: MachineLinkKind) {
 /**
  * The vendor directory fields as they were last filled in from a saved vendor.
  * When the name stops matching that vendor, the fields still holding those
- * values are cleared, so typing past "DMIT" to "DMIT Cloud" or to another name
- * does not carry DMIT's URL and notes to a different vendor. A field the
+ * values are cleared, so typing past "DOOR" to "DOOR Cloud" or to another name
+ * does not carry DOOR's URL and notes to a different vendor. A field the
  * operator changed since the fill is theirs and stays.
  */
 const vendorAutofill = ref<{ url: string; logo: string; description: string }>();
@@ -1738,7 +1738,7 @@ async function sendReminders(): Promise<void> {
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="grid gap-2">
                 <Label for="machine-label">{{ $t('fleet.inventory.profile.label') }}</Label>
-                <Input id="machine-label" v-model="label" placeholder="gmami-jp1" />
+                <Input id="machine-label" v-model="label" placeholder="gate-jp1" />
               </div>
               <div class="grid gap-2">
                 <Label for="machine-region">{{ $t('fleet.inventory.profile.region') }}</Label>
@@ -1780,7 +1780,7 @@ async function sendReminders(): Promise<void> {
                   class="min-w-0 flex-1"
                   list="machine-vendor-options"
                   autocomplete="off"
-                  placeholder="DMIT"
+                  placeholder="DOOR"
                 />
                 <datalist id="machine-vendor-options">
                   <option v-for="item in vendorChoices" :key="item.id" :value="item.name">{{ vendorSubtitle(item) }}</option>

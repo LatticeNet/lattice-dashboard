@@ -33,28 +33,28 @@ import type { ApprovalView } from "@/lib/api/types";
 
 /** Invented names in the operator's naming style, after the approvals fixture's twelve. */
 const MORE_NAMES = [
-  "[cd]-DMIT-2",
-  "[cd]-Aaitr-ATT-VDS",
-  "[Metix]-Vultr-SG",
-  "[Metix]-Racknerd-NYC",
-  "[cd]-gomami-hkg",
-  "[cd]-Linode-OSA",
-  "[cd]-Hetzner-FSN-1",
-  "[Metix]-DMIT-1",
-  "[Metix]-Oracle-KIX",
-  "[cd]-homeserver",
-  "[Metix]-AWS-Tokyo",
-  "[cd]-BWH-DC9",
-  "[Metix]-CloudCone-LA",
-  "[cd]-Netcup-VIE",
-  "[Metix]-OVH-GRA",
-  "[cd]-Contabo-SIN",
-  "[cd]-Kuroit-LON",
-  "[Metix]-Zgovps-HK-BGP",
-  "[cd]-V.PS-TYO",
-  "[Metix]-DMIT-4",
-  "[cd]-DO-SFO3",
-  "[cd]-GreenCloud-SG",
+  "[team-a]-DOOR-2",
+  "[team-a]-Cache-DSL-VDS",
+  "[Team-B]-Video-SG",
+  "[Team-B]-Render-NYC",
+  "[team-a]-gate-hkg",
+  "[team-a]-Log-OSA",
+  "[team-a]-Harvest-FSN-1",
+  "[Team-B]-DOOR-1",
+  "[Team-B]-Ocr-KIX",
+  "[team-a]-homeserver",
+  "[Team-B]-API-Tokyo",
+  "[team-a]-BACKUP-DC9",
+  "[Team-B]-Cron-LA",
+  "[team-a]-Ntp-VIE",
+  "[Team-B]-OPS-GRA",
+  "[team-a]-Copy-SIN",
+  "[team-a]-Key-LON",
+  "[Team-B]-Zone-HK-BGP",
+  "[team-a]-V.VM-TYO",
+  "[Team-B]-DOOR-4",
+  "[team-a]-DOC-SFO3",
+  "[team-a]-Graph-SG",
 ];
 
 export const NODE_COUNT = 34;
@@ -73,7 +73,7 @@ export function buildNodes(): Node[] {
       status_since: iso(offline ? -(i === 9 ? 34 * DAY : 41 * MINUTE) : -3 * DAY),
       agent_version: i % 5 === 0 ? "0.3.8" : "0.3.9",
       last_seen: iso(offline ? -41 * MINUTE : -(2 + (i % 9)) * 1000),
-      tags: i % 2 ? ["cd"] : ["Metix"],
+      tags: i % 2 ? ["team-a"] : ["Team-B"],
     } as unknown as Node;
   });
 }
@@ -88,14 +88,14 @@ export const NODE_IDS = NODES.map((node) => node.id);
  * block, so four repeat a name the 34 already use. Invented.
  */
 export const HAND_WRITTEN_NODES: Node[] = [
-  ["node_ttp3p32iykd4an5w", "[OpenJobs-Data]-tmp", "offline"],
+  ["node_ttp3p32iykd4an5w", "[Workshop-Data]-tmp", "offline"],
   ["node_9f2mq7wxbc4l0dhz", "hel-edge-04", "never_reported"],
   ["node_4kd82mwqxr9tzb1v", "sgp-edge-01", "online"],
   ["node_1pxv8wq4rm2tzkbd", "fra-edge-02", "online"],
   ["node_6tzr2wqk8xm1bd4v", "ams-gw-01", "online"],
   ["node_5wq2rtzk8xm1bd6v", "tyo-edge-03", "online"],
-  ["node_8xm1bd4vzk6tqr2w", "[cd]-wg-hub", "online"],
-  ["node_2wqrtzk85xm1bd6v", "[Metix]-bastion", "online"],
+  ["node_8xm1bd4vzk6tqr2w", "[team-a]-wg-hub", "online"],
+  ["node_2wqrtzk85xm1bd6v", "[Team-B]-bastion", "online"],
 ].map(([id, name, status]) => ({
   id,
   name,
@@ -105,7 +105,7 @@ export const HAND_WRITTEN_NODES: Node[] = [
   status_since: iso(-3 * DAY),
   agent_version: "0.3.9",
   last_seen: iso(status === "online" ? -4000 : -34 * DAY),
-  tags: ["cd"],
+  tags: ["team-a"],
 })) as unknown as Node[];
 
 // ── Approvals ────────────────────────────────────────────────────────────────

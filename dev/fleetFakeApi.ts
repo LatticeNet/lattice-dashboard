@@ -473,11 +473,11 @@ function withReplans(response: PathsResponse): PathsResponse {
 }
 
 function reachabilityCheck(): MonitorView {
-  const target = nodes.find((n) => n.name === "[cd]-gomami-hk-turin-mini");
+  const target = nodes.find((n) => n.name === "[team-a]-gate-hk-metro-mini");
   const at = new Date(Date.now() - 40_000).toISOString();
   return {
     id: `mon_beaconr_${target?.id ?? "node_012"}`,
-    name: `Beacon reachability of ${target?.name ?? "gomami"}`,
+    name: `Beacon reachability of ${target?.name ?? "gate"}`,
     type: "beacon",
     target: `${target?.public_ip ?? "203.0.113.21"}:45509`,
     target_node: target?.id,
@@ -560,7 +560,7 @@ export const api = {
   },
   nodes: {
     // ?m3=golden: the path set's nodes, so the drawing holds only what the golden responses name.
-    list: () => answer("nodes", () => ({ nodes: GOLDEN ? goldenNodes(nodes.find((n) => n.name === "[cd]-volcengine-shanghai") ?? nodes[0]!) : nodes.filter(enrolled).map((n) => ({ ...n })) })),
+    list: () => answer("nodes", () => ({ nodes: GOLDEN ? goldenNodes(nodes.find((n) => n.name === "[team-a]-mirror-shanghai") ?? nodes[0]!) : nodes.filter(enrolled).map((n) => ({ ...n })) })),
     beacon: {
       get: (nodeId: string) =>
         !M2B ? missingRoute("/api/nodes/beacon") : answer("beacon", () => beaconViewFor(beaconNode(nodeId), nodes, currentBeaconSources(nodeId)), Number(PARAMS.get("beaconMs")) || LATENCY_MS),
@@ -766,7 +766,7 @@ export const api = {
     stepUp: () => delay({ ok: true, grant: "harness_step_up_grant", expires_at: new Date(Date.now() + 5 * 60_000).toISOString() }),
   },
   machineVendors: {
-    list: () => delay({ vendors: [{ id: "vnd_dmit", name: "DMIT", url: "https://www.dmit.io" }] }),
+    list: () => delay({ vendors: [{ id: "vnd_door", name: "DOOR", url: "https://door.example.com" }] }),
     upsert: (input: { name: string }) => delay({ vendor: { id: `vnd_${input.name}`, ...input } }),
   },
   notify: {

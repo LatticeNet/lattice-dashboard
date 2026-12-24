@@ -41,19 +41,19 @@ function setup(blocked = () => false) {
 
 test("rows acted on in turn are released together, when the last action's time is up", () => {
   const { hold, time } = setup();
-  // Acknowledge DMIT-4, then bandwagon-dc6 3 s later, under Open.
-  hold.begin(["dmit4", "bandwagon", "dmit1"]);
-  hold.acked("dmit4");
+  // Acknowledge DOOR-4, then backup-dc6 3 s later, under Open.
+  hold.begin(["door4", "backup", "door1"]);
+  hold.acked("door4");
   time.advance(3_000);
-  hold.begin(["dmit4", "bandwagon", "dmit1"]);
-  hold.acked("bandwagon");
-  // At 10.1 s DMIT-4's own time is up, but bandwagon is still held: DMIT-4
-  // must stay, or DMIT-1's Acknowledge slides under bandwagon's point.
+  hold.begin(["door4", "backup", "door1"]);
+  hold.acked("backup");
+  // At 10.1 s DOOR-4's own time is up, but backup is still held: DOOR-4
+  // must stay, or DOOR-1's Acknowledge slides under backup's point.
   time.advance(7_100);
-  assert.deepEqual([...hold.state().pinned].sort(), ["bandwagon", "dmit4"]);
-  assert.deepEqual(hold.state().order, ["dmit4", "bandwagon", "dmit1"]);
-  assert.equal(hold.state().undoable.has("dmit4"), true);
-  // Both go at once when bandwagon's time is up.
+  assert.deepEqual([...hold.state().pinned].sort(), ["backup", "door4"]);
+  assert.deepEqual(hold.state().order, ["door4", "backup", "door1"]);
+  assert.equal(hold.state().undoable.has("door4"), true);
+  // Both go at once when backup's time is up.
   time.advance(2_900);
   assert.equal(hold.state().pinned.size, 0);
   assert.equal(hold.state().undoable.size, 0);
@@ -95,23 +95,23 @@ test("check() before the time is up releases nothing", () => {
 
 test("an Undo that landed keeps the row pinned and its Undo inert until the list shows it open", () => {
   const { hold, time } = setup();
-  hold.begin(["dmit4", "bandwagon"]);
-  hold.acked("dmit4");
+  hold.begin(["door4", "backup"]);
+  hold.acked("door4");
   time.advance(2_000);
   hold.begin();
-  hold.undone("dmit4");
+  hold.undone("door4");
   const state = hold.state();
   // Before the re-read the row still says acknowledged: it must not leave
   // Open, and no Acknowledge may appear where the Undo was.
-  assert.equal(state.pinned.has("dmit4"), true);
-  assert.equal(undoSlot("dmit4", "acknowledged", state), "settling");
+  assert.equal(state.pinned.has("door4"), true);
+  assert.equal(undoSlot("door4", "acknowledged", state), "settling");
   // Once the list shows it open, and SETTLE_MS after the press, Acknowledge comes back in the same place.
-  assert.equal(undoSlot("dmit4", "open", state), "settling");
+  assert.equal(undoSlot("door4", "open", state), "settling");
   time.advance(500);
-  assert.equal(undoSlot("dmit4", "open", hold.state()), null);
+  assert.equal(undoSlot("door4", "open", hold.state()), null);
   // The Undo restarted the group's time: the pointer that pressed it is still there.
   time.advance(8_500);
-  assert.equal(hold.state().pinned.has("dmit4"), true);
+  assert.equal(hold.state().pinned.has("door4"), true);
   time.advance(1_000);
   assert.equal(hold.state().pinned.size, 0);
 });
@@ -168,12 +168,12 @@ test("an ended banner line is kept with the rows and goes with them, so the list
   // End now on a window, then Acknowledge a row 2 s later.
   hold.keep("window:mw_kernel");
   time.advance(2_000);
-  hold.begin(["dmit4", "bandwagon"]);
-  hold.acked("dmit4");
+  hold.begin(["door4", "backup"]);
+  hold.acked("door4");
   // The line's own 10 s are up, but the row acted on later still holds the group.
   time.advance(8_500);
   assert.equal(hold.state().kept.has("window:mw_kernel"), true);
-  assert.equal(hold.state().pinned.has("dmit4"), true);
+  assert.equal(hold.state().pinned.has("door4"), true);
   time.advance(1_500);
   assert.equal(hold.state().kept.size, 0);
   assert.equal(hold.state().pinned.size, 0);
@@ -241,8 +241,8 @@ test("a mouse after a tap ends the finger's hold: the mouse is the pointer now",
 test("releaseRows() puts the rows in their place but keeps an ended banner line, which goes with the group later", () => {
   const { hold, time } = setup();
   hold.keep("window:mw_kernel");
-  hold.begin(["dmit4", "bandwagon"]);
-  hold.acked("dmit4");
+  hold.begin(["door4", "backup"]);
+  hold.acked("door4");
   hold.releaseRows();
   assert.equal(hold.state().order, null);
   assert.equal(hold.state().pinned.size, 0);
@@ -275,23 +275,23 @@ test("settleLeft: what is left of SETTLE_MS since a press, never below zero", ()
 
 test("after Undo the row stays inert for SETTLE_MS from the press, even once the list reads it open", () => {
   const { hold, time } = setup();
-  hold.begin(["dmit4", "bandwagon"]);
-  hold.acked("dmit4");
+  hold.begin(["door4", "backup"]);
+  hold.acked("door4");
   time.advance(2_000);
   const pressedAt = time.now();
   // The unack call lands 80 ms after the press; the read 70 ms later shows it open.
   time.advance(80);
-  hold.undone("dmit4", pressedAt);
+  hold.undone("door4", pressedAt);
   time.advance(70);
-  assert.equal(undoSlot("dmit4", "open", hold.state()), "settling", "150 ms after the press: still inert");
+  assert.equal(undoSlot("door4", "open", hold.state()), "settling", "150 ms after the press: still inert");
   time.advance(199);
-  assert.equal(undoSlot("dmit4", "open", hold.state()), "settling", "349 ms");
+  assert.equal(undoSlot("door4", "open", hold.state()), "settling", "349 ms");
   time.advance(100);
-  assert.equal(undoSlot("dmit4", "open", hold.state()), "settling", "449 ms: a slow double press here acts on nothing");
+  assert.equal(undoSlot("door4", "open", hold.state()), "settling", "449 ms: a slow double press here acts on nothing");
   time.advance(51);
-  assert.equal(undoSlot("dmit4", "open", hold.state()), null, "500 ms: Acknowledge is back");
+  assert.equal(undoSlot("door4", "open", hold.state()), null, "500 ms: Acknowledge is back");
   // And while the list still says acknowledged, it stays inert past 500 ms.
-  assert.equal(undoSlot("dmit4", "acknowledged", hold.state()), "settling");
+  assert.equal(undoSlot("door4", "acknowledged", hold.state()), "settling");
 });
 
 test("an Undo that lands after SETTLE_MS settles only on the read", () => {

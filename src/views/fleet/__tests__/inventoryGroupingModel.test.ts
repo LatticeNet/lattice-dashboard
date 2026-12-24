@@ -10,26 +10,26 @@ const dated = (m: Row) => !m.zeroDate && m.days_until_renewal !== undefined;
 
 // The production "Due soon" bucket on 2026-09-11, in the name order it showed.
 const DUE_SOON: Row[] = [
-  { id: "p1", name: "cd-gomami-jpn", days_until_renewal: 12 },
-  { id: "p2", name: "cd-qqpw-vds-cd1", days_until_renewal: 13 },
-  { id: "p3", name: "cd-volcengine-shanghai", days_until_renewal: 11 },
-  { id: "p4", name: "cd-xenolith-canada-nat", days_until_renewal: 4 },
-  { id: "p5", name: "openjobs-vpn-dmit-2", days_until_renewal: 9 },
-  { id: "p6", name: "openjobs-vpn-dmit-1", days_until_renewal: 9 },
-  { id: "p7", name: "openjobs-vpn-qqpw-cd3", days_until_renewal: 14 },
+  { id: "p1", name: "team-a-gate-jpn", days_until_renewal: 12 },
+  { id: "p2", name: "team-a-queue-vds-vm1", days_until_renewal: 13 },
+  { id: "p3", name: "team-a-mirror-shanghai", days_until_renewal: 11 },
+  { id: "p4", name: "team-a-xenolith-canada-nat", days_until_renewal: 4 },
+  { id: "p5", name: "workshop-vpn-door-2", days_until_renewal: 9 },
+  { id: "p6", name: "workshop-vpn-door-1", days_until_renewal: 9 },
+  { id: "p7", name: "workshop-vpn-queue-vm3", days_until_renewal: 14 },
 ];
 
 test("the renewal grouping reads nearest due first, ties by name", () => {
   assert.deepEqual(
     orderMachines(DUE_SOON, "due", name, dated).map((m) => m.name),
     [
-      "cd-xenolith-canada-nat",
-      "openjobs-vpn-dmit-1",
-      "openjobs-vpn-dmit-2",
-      "cd-volcengine-shanghai",
-      "cd-gomami-jpn",
-      "cd-qqpw-vds-cd1",
-      "openjobs-vpn-qqpw-cd3",
+      "team-a-xenolith-canada-nat",
+      "workshop-vpn-door-1",
+      "workshop-vpn-door-2",
+      "team-a-mirror-shanghai",
+      "team-a-gate-jpn",
+      "team-a-queue-vds-vm1",
+      "workshop-vpn-queue-vm3",
     ],
   );
 });

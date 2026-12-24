@@ -3,7 +3,7 @@
  *
  * Production on 2026-09-30: 34 nodes on 4 agent versions and 33 update
  * policies, so one node has none. Here the node without a policy is
- * [cd]-GreenCloud-SG, as in the audit; the version numbers, which nodes are
+ * [team-a]-Graph-SG, as in the audit; the version numbers, which nodes are
  * behind, the release, the stored binaries and the two stale approvals are
  * invented to those counts. `?agents=error` fails one policy's last plan;
  * `?release=fail` makes the release read answer 502.
@@ -25,8 +25,8 @@ import type { AgentArtifactListing, AgentReleaseInfo, AgentUpdateFetch, AgentUpd
 
 import { DAY, HOUR, LATEST_AGENT, NODES, flags, iso, nodeByName } from "./netplatFixture";
 
-const withoutPolicy = nodeByName("[cd]-GreenCloud-SG").id;
-const failing = flags.get("agents") === "error" ? nodeByName("[OpenJobs-Data]-scripts").id : "";
+const withoutPolicy = nodeByName("[team-a]-Graph-SG").id;
+const failing = flags.get("agents") === "error" ? nodeByName("[Workshop-Data]-scripts").id : "";
 
 const PLAIN = 14_037_154;
 const PACKED = 5_552_813;
@@ -164,7 +164,7 @@ export const AGENT_ARTIFACTS: AgentArtifactListing = {
   serving_enabled: true,
 } as AgentArtifactListing;
 
-export const AGENT_APPROVALS: ApprovalView[] = [nodeByName("[Metix]-DMIT-4"), nodeByName("[cd]-mac-air")].map(
+export const AGENT_APPROVALS: ApprovalView[] = [nodeByName("[Team-B]-DOOR-4"), nodeByName("[team-a]-mac-air")].map(
   (node, index) =>
     ({
       id: `appr_stale_${index}`,

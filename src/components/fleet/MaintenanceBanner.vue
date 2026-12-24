@@ -6,7 +6,7 @@
  * Lines keep the order of `windows`, so a line keeps its slot when its
  * window ends (End now) or comes back (Undo).
  *
- *   [wrench] Maintenance "kernel upgrade" on vultr-sg, edge until 15:00: notifications held   [End now] [Edit]
+ *   [wrench] Maintenance "kernel upgrade" on video-sg, edge until 15:00: notifications held   [End now] [Edit]
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -43,7 +43,7 @@ function clock(iso: string): string {
 }
 
 // Each covered name is its own unbreakable piece in the sentence, so a
-// narrow banner moves "[cd]-hetzner-hel" to the next line whole instead of
+// narrow banner moves "[team-a]-harvest-hel" to the next line whole instead of
 // splitting it at its hyphen; one too long for the line is cut with an ellipsis.
 function line(window: MaintenanceWindow, ended: boolean) {
   const coverage = windowCoverage(window, props.nodeNames, props.groupNames);

@@ -41,14 +41,14 @@ function incident(over: Partial<Incident>): Incident {
 }
 
 const INCIDENTS: Incident[] = [
-  incident({ id: "warn", kind: "node.offline", severity: "warning", since: ago(40), node_id: "n2", subject: "bwg-la" }),
-  incident({ id: "crit-new", since: ago(5), node_id: "n1", subject: "DMIT-4" }),
-  incident({ id: "crit-old", since: ago(50), node_id: "n3", subject: "vultr-sg" }),
+  incident({ id: "warn", kind: "node.offline", severity: "warning", since: ago(40), node_id: "n2", subject: "backup-la" }),
+  incident({ id: "crit-new", since: ago(5), node_id: "n1", subject: "DOOR-4" }),
+  incident({ id: "crit-old", since: ago(50), node_id: "n3", subject: "video-sg" }),
   incident({ id: "acked", state: "acknowledged", since: ago(90), node_id: "n4", subject: "hz-fsn" }),
   incident({ id: "snoozed", snoozed_until: ahead(20), since: ago(30), node_id: "n5", subject: "do-nyc" }),
   incident({ id: "pending:node.offline/n6", state: "pending", kind: "node.offline", severity: "warning", node_id: "n6", subject: "mac-air", opens_at: ahead(4) }),
   incident({ id: "done-old", state: "resolved", resolved_at: ago(300), node_id: "n7" }),
-  incident({ id: "done-new", state: "resolved", resolved_at: ago(10), node_id: "n8", kind: "monitor.down", subject: "web on DMIT-4" }),
+  incident({ id: "done-new", state: "resolved", resolved_at: ago(10), node_id: "n8", kind: "monitor.down", subject: "web on DOOR-4" }),
 ];
 
 test("the list is worst first: unhandled open critical oldest first, then warnings, then handled, pending, resolved newest first", () => {
@@ -79,7 +79,7 @@ test("filters split open from snoozed, and active is open and acknowledged; pend
 });
 
 test("search matches subject, node and kind, and the kind filter narrows", () => {
-  const rows = visibleIncidents(INCIDENTS, { filter: "all", kind: "", search: "dmit" }, NOW);
+  const rows = visibleIncidents(INCIDENTS, { filter: "all", kind: "", search: "door" }, NOW);
   assert.deepEqual(rows.map((i) => i.id), ["crit-new", "done-new"]);
   const monitors = visibleIncidents(INCIDENTS, { filter: "all", kind: "monitor.down", search: "" }, NOW);
   assert.deepEqual(monitors.map((i) => i.id), ["done-new"]);
@@ -216,8 +216,8 @@ test("windows: phase, the listed order and what each covers by name", () => {
   );
   // Windows that ended today stay listed (latest first) so they can be extended; older ones drop.
   assert.deepEqual(listed.map((w) => w.id), ["mw_1", "soon", "later", "ended", "ended-earlier"]);
-  const coverage = windowCoverage(WINDOW, new Map([["n1", "DMIT-4"]]), new Map([["grp_edge", "edge"]]));
-  assert.deepEqual(coverage, { nodes: ["DMIT-4", "gone"], groups: ["edge"] });
+  const coverage = windowCoverage(WINDOW, new Map([["n1", "DOOR-4"]]), new Map([["grp_edge", "edge"]]));
+  assert.deepEqual(coverage, { nodes: ["DOOR-4", "gone"], groups: ["edge"] });
 });
 
 test("ending a window names what it releases, and Undo sends the window back as it was", () => {
@@ -295,30 +295,30 @@ function describeArrivals(): void {
   });
 
   test("arrivals: a critical that arrived during the hold, held below a warning, is named", () => {
-    // Rows held as [dmit4, stall]; the new critical goes after them.
-    const shown = [crit("dmit4"), warn("stall"), crit("new", { since: ago(1) })];
-    assert.deepEqual(ids(arrivals(shown, { order: ["dmit4", "stall"] }, NOW)), ["new"]);
-    assert.deepEqual(ids(arrivals(shown, { order: ["dmit4", "stall"], before: asWas(crit("dmit4"), warn("stall")) }, NOW)), ["new"]);
+    // Rows held as [door4, stall]; the new critical goes after them.
+    const shown = [crit("door4"), warn("stall"), crit("new", { since: ago(1) })];
+    assert.deepEqual(ids(arrivals(shown, { order: ["door4", "stall"] }, NOW)), ["new"]);
+    assert.deepEqual(ids(arrivals(shown, { order: ["door4", "stall"], before: asWas(crit("door4"), warn("stall")) }, NOW)), ["new"]);
   });
 
   test("arrivals: an arrival that belongs at the bottom anyway is not news", () => {
-    assert.deepEqual(arrivals([crit("dmit4"), warn("late")], { order: ["dmit4"] }, NOW), []);
+    assert.deepEqual(arrivals([crit("door4"), warn("late")], { order: ["door4"] }, NOW), []);
   });
 
   test("arrivals: rows acted on are left out, so an acknowledged row kept on top does not flag the rows below it", () => {
-    const shown = [crit("acked", { state: "acknowledged" }), crit("bandwagon"), warn("stall")];
-    const held = { order: ["acked", "bandwagon", "stall"], pinned: new Set(["acked"]), before: asWas(crit("acked"), crit("bandwagon"), warn("stall")) };
+    const shown = [crit("acked", { state: "acknowledged" }), crit("backup"), warn("stall")];
+    const held = { order: ["acked", "backup", "stall"], pinned: new Set(["acked"]), before: asWas(crit("acked"), crit("backup"), warn("stall")) };
     assert.deepEqual(arrivals(shown, held, NOW), []);
     assert.deepEqual(ids(arrivals([...shown, crit("new", { since: ago(1) })], held, NOW)), ["new"]);
   });
 
   test("arrivals: a row that reopened during the hold counts as arrived though the held order knows it", () => {
     // Under All, the resolved row was shown at the bottom when the hold began.
-    const was = asWas(crit("dmit4"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }));
-    const shown = [crit("dmit4"), warn("stall"), crit("mac", { since: ago(1) })];
-    assert.deepEqual(ids(arrivals(shown, { order: ["dmit4", "stall", "mac"], before: was }, NOW)), ["mac"]);
-    const still = [crit("dmit4"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) })];
-    assert.deepEqual(arrivals(still, { order: ["dmit4", "stall", "mac"], before: was }, NOW), []);
+    const was = asWas(crit("door4"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }));
+    const shown = [crit("door4"), warn("stall"), crit("mac", { since: ago(1) })];
+    assert.deepEqual(ids(arrivals(shown, { order: ["door4", "stall", "mac"], before: was }, NOW)), ["mac"]);
+    const still = [crit("door4"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) })];
+    assert.deepEqual(arrivals(still, { order: ["door4", "stall", "mac"], before: was }, NOW), []);
   });
 
   test("arrivals: a row another operator acknowledged sinks; nothing below it is flagged", () => {
@@ -328,57 +328,57 @@ function describeArrivals(): void {
 
   test("arrivals: a row filtered out when the hold began (it was pending) counts once it opens", () => {
     // Under Active the pending row was not shown, so the held order does not have it; it was known, though.
-    const was = asWas(crit("dmit4"), warn("stall"), crit("cloudcone", { state: "pending" }));
-    const shown = [crit("dmit4"), warn("stall"), crit("cloudcone", { since: ago(1) })];
-    assert.deepEqual(ids(arrivals(shown, { order: ["dmit4", "stall"], before: was }, NOW)), ["cloudcone"]);
+    const was = asWas(crit("door4"), warn("stall"), crit("cron", { state: "pending" }));
+    const shown = [crit("door4"), warn("stall"), crit("cron", { since: ago(1) })];
+    assert.deepEqual(ids(arrivals(shown, { order: ["door4", "stall"], before: was }, NOW)), ["cron"]);
   });
 
   test("arrivals: several are returned worst first", () => {
-    const shown = [crit("dmit4"), warn("stall"), warn("w2", { since: ago(2) }), crit("c2", { since: ago(1) })];
-    assert.deepEqual(ids(arrivals(shown, { order: ["dmit4", "stall"] }, NOW)), ["c2"]);
-    const both = [crit("dmit4", { state: "acknowledged" }), warn("stall"), crit("c3", { since: ago(3) }), crit("c2", { since: ago(1) })];
-    assert.deepEqual(ids(arrivals(both, { order: ["dmit4", "stall"], pinned: new Set(["dmit4"]) }, NOW)), ["c3", "c2"]);
+    const shown = [crit("door4"), warn("stall"), warn("w2", { since: ago(2) }), crit("c2", { since: ago(1) })];
+    assert.deepEqual(ids(arrivals(shown, { order: ["door4", "stall"] }, NOW)), ["c2"]);
+    const both = [crit("door4", { state: "acknowledged" }), warn("stall"), crit("c3", { since: ago(3) }), crit("c2", { since: ago(1) })];
+    assert.deepEqual(ids(arrivals(both, { order: ["door4", "stall"], pinned: new Set(["door4"]) }, NOW)), ["c3", "c2"]);
   });
 
   test("arrivals: a reopened critical that another operator then acknowledged is not counted", () => {
-    const was = asWas(crit("dmit4"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }));
+    const was = asWas(crit("door4"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }));
     const reopened = crit("mac", { since: ago(1) });
-    const order = ["dmit4", "stall"];
-    assert.deepEqual(ids(arrivals([crit("dmit4"), warn("stall"), reopened], { order, before: was }, NOW)), ["mac"]);
+    const order = ["door4", "stall"];
+    assert.deepEqual(ids(arrivals([crit("door4"), warn("stall"), reopened], { order, before: was }, NOW)), ["mac"]);
     const ackedByAlice = { ...reopened, state: "acknowledged" as const, acked_by: "alice", acked_at: ago(0) };
     // Under All it would still sort above a resolved row shown before it; it is still not news.
-    const under = [crit("dmit4"), warn("stall"), incident({ id: "old", state: "resolved", resolved_at: ago(50) }), ackedByAlice];
+    const under = [crit("door4"), warn("stall"), incident({ id: "old", state: "resolved", resolved_at: ago(50) }), ackedByAlice];
     assert.deepEqual(arrivals(under, { order: [...order, "old"], before: was }, NOW), []);
   });
 
   test("splitArrivals: new for incidents that did not exist, were resolved or pending; moved up for ones already open", () => {
-    const was = asWas(warn("snoozed", { snoozed: true, snoozed_until: ahead(30) }), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }), crit("cloudcone", { state: "pending" }));
-    const arrived = [crit("brand-new"), crit("mac"), crit("cloudcone"), warn("snoozed")];
+    const was = asWas(warn("snoozed", { snoozed: true, snoozed_until: ahead(30) }), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }), crit("cron", { state: "pending" }));
+    const arrived = [crit("brand-new"), crit("mac"), crit("cron"), warn("snoozed")];
     const { fresh, moved } = splitArrivals(arrived, was);
-    assert.deepEqual(ids(fresh), ["brand-new", "mac", "cloudcone"]);
+    assert.deepEqual(ids(fresh), ["brand-new", "mac", "cron"]);
     assert.deepEqual(ids(moved), ["snoozed"]);
     assert.deepEqual(ids(splitArrivals(arrived, null).fresh), ids(arrived), "without a snapshot every arrival is new");
   });
 
   test("arrivals: an incident whose snooze ended moves up past a warning shown before it", () => {
-    const was = asWas(crit("dmit4"), warn("stall"), warn("hk", { snoozed: true, snoozed_until: ago(-30) }));
+    const was = asWas(crit("door4"), warn("stall"), warn("hk", { snoozed: true, snoozed_until: ago(-30) }));
     // The snooze ended: the monitor failure is open again and belongs above the stall it was shown under.
-    const shown = [crit("dmit4"), warn("stall", { since: ago(5) }), warn("hk", { since: ago(40) })];
-    const arrived = arrivals(shown, { order: ["dmit4", "stall", "hk"], before: was }, NOW);
+    const shown = [crit("door4"), warn("stall", { since: ago(5) }), warn("hk", { since: ago(40) })];
+    const arrived = arrivals(shown, { order: ["door4", "stall", "hk"], before: was }, NOW);
     assert.deepEqual(ids(arrived), ["hk"]);
     assert.deepEqual(ids(splitArrivals(arrived, was).moved), ["hk"]);
   });
 
   test("homeIncidents: a critical that arrives while an acknowledged row keeps its slot is missing from the three, and named", () => {
-    // Before: DMIT-4, bandwagon and DMIT-1 shown, the stall fourth. DMIT-4 is acknowledged and pinned.
-    const was = asWas(crit("dmit4"), crit("bandwagon"), crit("dmit1"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }));
-    const rows = [crit("dmit4", { state: "acknowledged" }), crit("bandwagon"), crit("dmit1"), warn("stall"), crit("mac", { since: ago(1) })];
-    const view = homeIncidents(rows, NOW, 3, ["dmit4", "bandwagon", "dmit1"], { pinned: new Set(["dmit4"]), before: was });
-    assert.deepEqual(ids(view.shown), ["dmit4", "bandwagon", "dmit1"]);
+    // Before: DOOR-4, backup and DOOR-1 shown, the stall fourth. DOOR-4 is acknowledged and pinned.
+    const was = asWas(crit("door4"), crit("backup"), crit("door1"), warn("stall"), incident({ id: "mac", state: "resolved", resolved_at: ago(5) }));
+    const rows = [crit("door4", { state: "acknowledged" }), crit("backup"), crit("door1"), warn("stall"), crit("mac", { since: ago(1) })];
+    const view = homeIncidents(rows, NOW, 3, ["door4", "backup", "door1"], { pinned: new Set(["door4"]), before: was });
+    assert.deepEqual(ids(view.shown), ["door4", "backup", "door1"]);
     assert.deepEqual(ids(view.arrived), ["mac"]);
     assert.equal(view.total, 5);
     // The stall was there all along: it is not news though the acknowledgement freed a slot it would take.
-    const quiet = homeIncidents(rows.slice(0, 4), NOW, 3, ["dmit4", "bandwagon", "dmit1"], { pinned: new Set(["dmit4"]), before: was });
+    const quiet = homeIncidents(rows.slice(0, 4), NOW, 3, ["door4", "backup", "door1"], { pinned: new Set(["door4"]), before: was });
     assert.deepEqual(quiet.arrived, []);
     assert.deepEqual(homeIncidents(rows, NOW, 3).arrived, [], "no hold, nothing held back");
   });

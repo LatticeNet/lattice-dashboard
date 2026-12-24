@@ -81,7 +81,7 @@ export const NODE_NAMES = [
   "lax-edge-05",
   "sin-relay-02",
   "hkg-edge-01",
-  "[OpenJobs-Data]-tmp",
+  "[Workshop-Data]-tmp",
   "nrt-relay-01",
   "dxb-edge-02",
   "syd-edge-01",
@@ -201,7 +201,7 @@ export const OFFLINE: ApprovalView = {
   node_id: "node_ttp3p32iykd4an5w",
   plugin: "agentupdate",
   action: "update-agent",
-  plan: agentPlan("[OpenJobs-Data]-tmp", "0.3.6", "0.3.9-alpha.7"),
+  plan: agentPlan("[Workshop-Data]-tmp", "0.3.6", "0.3.9-alpha.7"),
   status: "approved",
   actor_id: "lattice-server",
   approved_by: "cdcd",
@@ -210,10 +210,10 @@ export const OFFLINE: ApprovalView = {
   waiting: {
     code: "node_offline",
     reason:
-      "Waiting for [OpenJobs-Data]-tmp, offline since 2026-08-27T17:22:53Z. The change is dispatched when the agent reports again.",
+      "Waiting for [Workshop-Data]-tmp, offline since 2026-08-27T17:22:53Z. The change is dispatched when the agent reports again.",
     blocked: true,
     node_id: "node_ttp3p32iykd4an5w",
-    node_name: "[OpenJobs-Data]-tmp",
+    node_name: "[Workshop-Data]-tmp",
     node_status: "offline",
     node_status_since: iso(-7 * DAY),
     node_status_reason:
