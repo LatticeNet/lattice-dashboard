@@ -165,7 +165,7 @@ export default {
       never: "it was not read from Cloudflare yet",
       worker_app: "an application for Workers can cover the name without naming it",
       chain_proxied: "the record is not proxied, and one that it leads to is",
-      app_unclear: "there is an application of a type that this server does not know",
+      app_unclear: "there is an application of a type that Lattice does not know",
       wildcard_name: "an application covers a part of what the wildcard record stands for",
       dns_elsewhere: "the records of the name lead somewhere else",
       off: "Lattice does not read names from Cloudflare now",

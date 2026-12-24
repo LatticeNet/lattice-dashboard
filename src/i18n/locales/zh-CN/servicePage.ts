@@ -162,7 +162,7 @@ export default {
       never: "还没有从 Cloudflare 读取过",
       worker_app: "有一个针对 Workers 的应用，可能覆盖这个域名而不写明",
       chain_proxied: "这条记录没有经过代理，而它通向的一条经过代理",
-      app_unclear: "有一个应用的类型是这台服务器不认识的",
+      app_unclear: "有一个应用的类型是 Lattice 不认识的",
       wildcard_name: "有一个应用覆盖了通配符记录所代表的一部分",
       dns_elsewhere: "这个域名的记录通向别处",
       off: "Lattice 现在不从 Cloudflare 读取域名",
