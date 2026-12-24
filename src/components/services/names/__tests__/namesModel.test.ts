@@ -134,6 +134,8 @@ const find = (text: string, rows: NameRow[]): string[] => {
 test("names are found by end, zone and machine, and by a part of a name or an address", () => {
   const rows = [row("push.example.org"), stopped("old.example.org", "nowhere", "address_released", { content: "198.51.100.7" }), stopped("blog.example.net", "outside", "host_elsewhere", { zone: "example.net", type: "CNAME", content: "pages.example.com" })];
   assert.deepEqual(find("end:nowhere", rows), ["old"]);
+  assert.deepEqual(find("end:没有去处", rows), ["old"], "the word of the list");
+  assert.deepEqual(find("end:别处", rows), ["blog"]);
   assert.deepEqual(find("zone:example.net", rows), ["blog"]);
   assert.deepEqual(find("machine:edge-01", rows), ["push"]);
   assert.deepEqual(find("machine:=node_a1", rows), ["push"]);

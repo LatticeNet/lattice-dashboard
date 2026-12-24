@@ -116,7 +116,7 @@ export default {
     end: {
       machine: "到这台机器为止",
       outside: "通向你的机器之外",
-      nowhere: "没有通向任何地方",
+      nowhere: "没有去处",
       not_known: "从这里往后未知",
       other: "到此为止",
     },

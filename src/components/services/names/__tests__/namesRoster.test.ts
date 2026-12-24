@@ -274,6 +274,7 @@ test("the list speaks Chinese as well, and claims no more in it", async () => {
   await lineOf({}, [old, push()], "zh-CN");
   assert.match(tabs(), /域名 2/);
   const [first, second] = rows().map(textOf);
-  assert.match(first!, /没有通向任何地方/);
+  assert.match(first!, /没有去处/);
+  assert.match(textOf(page!.all("names-filter")[0]!), /没有去处/, "the filter and the row have one word for it");
   assert.match(second!, /没有 Access 应用覆盖它/);
 });

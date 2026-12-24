@@ -22,7 +22,7 @@ export default {
       outside: "别处",
     },
     end: {
-      nowhere: "没有通向任何地方",
+      nowhere: "没有去处",
       not_known: "未知",
       machine: "到一台机器为止",
       outside: "通向你的机器之外",

@@ -21,7 +21,7 @@ type Field = QueryField<NameEntry>;
 
 /** The server's words, the ones to look at first in front. */
 export const NAME_ENDS = ["nowhere", "not_known", "service", "machine", "outside"] as const;
-const END_WORDS: Readonly<Record<string, string>> = { unknown: "not_known", "not-known": "not_known", "not known": "not_known", elsewhere: "outside", 走不通: "nowhere", 未知: "not_known", 服务: "service", 机器: "machine", 外部: "outside" };
+const END_WORDS: Readonly<Record<string, string>> = { unknown: "not_known", "not-known": "not_known", "not known": "not_known", elsewhere: "outside", 没有去处: "nowhere", 未知: "not_known", 服务: "service", 机器: "machine", 别处: "outside" };
 
 export const NAME_QUERY_EXAMPLES: readonly { key: string; query: string }[] = [
   { key: "nowhere", query: "end:nowhere" },
