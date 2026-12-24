@@ -181,6 +181,7 @@ export default {
     },
     // The same codes where a record is followed to an address: not about a machine's services.
     recordReason: {
+      not_visible: "the interfaces of the machine that had the address last show no public one of this kind, as behind NAT, so it may still have it",
       withheld: "a machine of yours does not say which addresses it has, and it may be that one",
       node_silent: "the machine that had the address last reports none now, so it may still have it",
       field_missing: "Lattice cannot read where the record or the rule leads",

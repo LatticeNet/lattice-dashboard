@@ -105,6 +105,7 @@ test("a name of nginx that does not provably lead here says why, about the recor
   assert.equal(await why("no_record"), "edge-02 Not known: a name on this path has no record that leads on");
   assert.equal(await why("withheld"), "edge-02 Not known: a machine of yours does not say which addresses it has, and it may be that one");
   assert.equal(await why("node_silent"), "edge-02 Not known: the machine that had the address last reports none now, so it may still have it");
+  assert.match(await why("not_visible"), /interfaces of the machine that had the address last show no public one of this kind, as behind NAT, so it may still have it$/);
   assert.match(await why("too_many_ways"), /too many records to follow them all/);
   assert.match(await why("a_later_reason"), /Not known\. Reason given by the server: a_later_reason/);
 });

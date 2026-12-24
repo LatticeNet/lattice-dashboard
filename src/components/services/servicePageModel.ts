@@ -122,9 +122,10 @@ export const PAGE_REASONS = [
 /**
  * Codes that say something else where a record is followed to an address than
  * about a machine's list of services: there it is an address that a machine
- * does not tell, or a record that does not read.
+ * does not tell or that its interfaces do not show, or a record that does not
+ * read.
  */
-export const RECORD_REASONS = ["withheld", "node_silent", "field_missing"] as const;
+export const RECORD_REASONS = ["withheld", "node_silent", "field_missing", "not_visible"] as const;
 
 /** The kinds of step the page draws in their own way. Another one keeps its label, with the kind said beside it. */
 export const HOP_KINDS = ["name", "machine", "service", "tunnel", "outside", "hidden", "forward", "end"] as const;

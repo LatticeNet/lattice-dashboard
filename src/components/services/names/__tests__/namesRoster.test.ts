@@ -347,6 +347,16 @@ test("an address that was not found is not said to be of no machine", async () =
   assert.doesNotMatch(page!.text(), /都没有这个地址|机器之外/);
 });
 
+test("an address behind NAT is not said to be something that Lattice did not see", async () => {
+  names = [200, report([{ ...old, was: undefined, end: "not_known", reason: "not_visible" }])];
+  await open();
+  await page!.press("name-toggle");
+  for (const text of [textOf(rows()[0]!), textOf(page!.all("name-ways")[0]!)]) assert.match(text, /as behind NAT, so it may still have it/);
+  assert.doesNotMatch(page!.text(), /Lattice saw nothing/);
+  await open(undefined, "zh-CN");
+  assert.match(textOf(rows()[0]!), /在 NAT 之后/);
+});
+
 test("two reasons why a name is not known stand under one not known", async () => {
   const silent: NameRow = { ...old, was: undefined, end: "not_known", reason: "node_silent" };
   const path = push().path.slice(0, 2);
