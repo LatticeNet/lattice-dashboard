@@ -18,20 +18,24 @@ import {
   ComboboxItem,
   VisuallyHidden,
 } from "reka-ui";
-import { ArrowRight, CalendarCheck, Keyboard, Link2, ListChecks, OctagonPause, Play, Search, Server, Share2, ShieldCheck, UserPlus, UserRound, Zap } from "lucide-vue-next";
+import { AppWindow, ArrowRight, CalendarCheck, Keyboard, Link2, ListChecks, List, OctagonPause, Play, Search, Server, Share2, ShieldCheck, UserPlus, UserRound, Zap } from "lucide-vue-next";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import { useOrderBlock } from "@/composables/useOrderBlock";
 import { useOrderStopsStore } from "@/stores/orderStops";
 import type { NavItem } from "@/router/nav";
-import { api, beginOrder, isActionablePendingApproval, isOrderNotSent, unwrap, type ApprovalView, type Node } from "@/lib/api";
+import { api, beginOrder, isActionablePendingApproval, isOrderNotSent, unwrap, type ApprovalView, type Node, type ServiceIndexEntry } from "@/lib/api";
+import { usePaletteRequests } from "@/composables/usePaletteRequest";
 import { sha256Hex } from "@/lib/crypto";
 import { approvalRawLabel, approvalTitleMessage } from "@/lib/approvalKind";
 import { notSentReason, partitionBatchResults, runWithConcurrency } from "@/views/operations/approvalsModel";
 import { approvalDigest } from "@/views/operations/approvalsListModel";
 import { useConsoleNavigation } from "@/layout/useConsoleNavigation";
 import { shortcutsHelpOpen } from "@/layout/useKeyboardShortcuts";
+import { isRouteMissing, noteNoServicePages, servicePagesHere, servicePath } from "@/components/services/serviceRoutes";
+import { serviceRowTarget } from "@/views/fleet/attentionModel";
+import { PALETTE_SERVICES, isPortQuery, serviceHits, serviceListTarget } from "./paletteServices";
 import {
   StaleLoadError,
   VPN_CORE_PLUGIN_ID,
@@ -65,8 +69,8 @@ import {
  * page the sidebar lists (the official plugins' pages in their console
  * sections and third-party ones under Extensions, from the same
  * useConsoleNavigation the sidebar reads, so it can never offer a page the
- * principal may not open), nodes by name, id, address and tag, the
- * approvals waiting, VPN identities by address and name, subscription shares
+ * principal may not open), nodes by name, id, address and tag, services by
+ * port and name (paletteServices), the approvals waiting, VPN identities by address and name, subscription shares
  * by name, a pasted approval, task or node id, and a few actions ("approve",
  * "renew", "add VPN user", "share subscription"). Verbs and synonyms find
  * pages through the locales' search words.
@@ -77,7 +81,10 @@ import {
  * first keystroke of an opening instead (or on open when a recent identity
  * needs its words), behind a five-minute cache, because each read is an
  * audited plugin call that answers every identity
- * (commandPaletteModel.wantsIdentityList). Each list is read only when the
+ * (commandPaletteModel.wantsIdentityList). The services are read on the first
+ * keystroke too, behind the 30 s cache; a server from before design 35 S4 has
+ * no such list, and the group is then not there and not asked for again. Each
+ * list is read only when the
  * page that opens its objects is one the principal may open (the same gate
  * as the sidebar): identities through vpn-core's own users/list method on
  * the plugin call path, when vpn-core's Users page is listed; shares through
@@ -114,7 +121,7 @@ const CACHE_MS = 30_000;
  * the Users page.
  */
 const IDENTITY_CACHE_MS = 5 * 60_000;
-const LIMITS: Partial<Record<PaletteGroup, number>> = { action: 5, approval: 6, node: 8, identity: 8, share: 6, page: 12 };
+const LIMITS: Partial<Record<PaletteGroup, number>> = { action: 5, approval: 6, node: 8, service: PALETTE_SERVICES + 1, identity: 8, share: 6, page: 12 };
 
 const search = ref("");
 const query = computed(() => search.value.trim());
@@ -266,6 +273,63 @@ const nodeEntries = computed<Entry[]>(() =>
     };
   }),
 );
+
+// ── Services ──────────────────────────────────────────────────────────────
+
+const servicesCache = createPrincipalCache<ServiceIndexEntry[]>(CACHE_MS, actorId);
+const services = ref<ServiceIndexEntry[]>([]);
+
+async function refreshServices(): Promise<void> {
+  if (!servicePagesHere.value || !auth.can("node:read")) {
+    services.value = [];
+    return;
+  }
+  try {
+    services.value = await servicesCache.load(() => api.services.index().then((answer) => answer.services ?? []));
+  } catch (error) {
+    // Keep the last list, as for nodes. A server without the route is not asked again.
+    if (isRouteMissing(error)) noteNoServicePages();
+  }
+}
+
+/** As for the identities: once per opening, when there is something to look for. */
+let servicesAsked = false;
+function askServices(): void {
+  if (servicesAsked || !query.value) return;
+  servicesAsked = true;
+  void refreshServices();
+}
+
+const serviceEntries = computed<Entry[]>(() => {
+  const hits = servicePagesHere.value ? serviceHits(services.value, query.value) : [];
+  const score = Math.max(0, ...hits.map((hit) => hit.score));
+  const entries = hits.slice(0, PALETTE_SERVICES).map(({ service }): Entry => {
+    const broken = service.health === "failed" || service.health === "flapping";
+    return {
+      key: `service:${service.id}`,
+      group: "service",
+      label: service.title || service.name,
+      detail: [
+        service.node_name || service.node_id,
+        broken ? t(`fleet.services.health.${service.health}`) : "",
+        service.name.toLowerCase() === service.title.toLowerCase() ? "" : service.name,
+        service.ports.slice(0, 3).map((port) => port.slice(port.indexOf("/") + 1)).join(", "),
+      ].filter(Boolean).join(" · "),
+      score,
+      payload: { type: "go", to: servicePath(service.id) ?? serviceRowTarget(service.node_id, service.id), icon: AppWindow },
+    };
+  });
+  if (hits.length > 1) {
+    entries.push({
+      key: "service:list",
+      group: "service",
+      label: t("shell.command.servicesInList", { n: hits.length }),
+      score,
+      payload: { type: "go", to: serviceListTarget(hits, query.value), icon: List },
+    });
+  }
+  return entries;
+});
 
 // ── Approvals ─────────────────────────────────────────────────────────────
 // The server proposes its own plans (fleet upgrades, metadata syncs) stamped
@@ -423,10 +487,13 @@ watch(
   () => auth.principal?.actor_id,
   () => {
     nodesCache.invalidate();
+    servicesCache.invalidate();
     approvalsCache.invalidate();
     identitiesCache.invalidate();
     sharesCache.invalidate();
     nodes.value = [];
+    services.value = [];
+    servicesAsked = false;
     pendingApprovals.value = [];
     pendingSystemApprovals.value = [];
     identities.value = [];
@@ -583,6 +650,7 @@ const GROUP_LABEL: Record<PaletteGroup, string> = {
   action: "shell.command.actions",
   approval: "shell.command.groupApprovals",
   node: "shell.command.groupNodes",
+  service: "shell.command.groupServices",
   identity: "shell.command.groupIdentities",
   share: "shell.command.groupShares",
   page: "shell.command.groupPages",
@@ -590,11 +658,13 @@ const GROUP_LABEL: Record<PaletteGroup, string> = {
 
 const rankedGroups = computed(() => {
   if (!query.value) return [];
-  const entries = [
+  // ":7001" asks for a port and nothing else, unless this server cannot answer it.
+  const entries = isPortQuery(query.value) && servicePagesHere.value ? serviceEntries.value : [
     ...(jumpEntry.value ? [jumpEntry.value] : []),
     ...actionEntries.value,
     ...approvalEntries.value,
     ...nodeEntries.value,
+    ...serviceEntries.value,
     ...identityEntries.value,
     ...shareEntries.value,
     ...pageEntries.value,
@@ -718,22 +788,33 @@ async function runApproveSystemEvents(): Promise<void> {
 // Reset the query and refresh recents each time the palette opens; the input
 // auto-focuses on mount (reka-ui `autoFocus`). Nodes, approvals and shares
 // ride the same open event, behind their caches; identities wait for the
-// first keystroke unless a recent identity needs its words now.
+// first keystroke unless a recent identity needs its words now, and services
+// always do. A request from a page (usePaletteRequest) brings its own query.
+let openWith = "";
+usePaletteRequests((text) => {
+  openWith = text;
+  isOpen.value = true;
+});
 watch(isOpen, (open) => {
   if (open) {
-    search.value = "";
+    search.value = openWith;
+    openWith = "";
     recentNames.value = readRecents();
     recentObjects.value = readStoredRecentObjects();
     identitiesAsked = false;
+    servicesAsked = false;
     void refreshApprovals();
     void refreshNodes();
     void refreshShares();
     askIdentities();
+    askServices();
   }
 });
 
 watch(query, () => {
-  if (isOpen.value) askIdentities();
+  if (!isOpen.value) return;
+  askIdentities();
+  askServices();
 });
 
 const rowClass = cn(
@@ -756,7 +837,8 @@ const rowClass = cn(
           <DialogDescription>{{ t('shell.command.description') }}</DialogDescription>
         </VisuallyHidden>
 
-        <ComboboxRoot ref="combo" :open="true" ignore-filter class="flex flex-col" @update:model-value="onPick">
+        <!-- Left to reset its text, it would clear the query a page opened the palette with. -->
+        <ComboboxRoot ref="combo" :open="true" ignore-filter :reset-search-term-on-select="false" class="flex flex-col" @update:model-value="onPick">
           <div class="flex items-center gap-2 border-b px-3">
             <Search class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <ComboboxInput

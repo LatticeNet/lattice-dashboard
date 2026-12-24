@@ -161,8 +161,8 @@ export function paletteListAccess(pages: { has: (name: string) => boolean }, can
 }
 
 /* ------------------------------------------------------------------ */
-/* Search: pages, plugin pages, nodes, approvals, identities, shares,  */
-/* actions                                                             */
+/* Search: pages, plugin pages, nodes, services, approvals, identities, */
+/* shares, actions                                                     */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -172,7 +172,7 @@ export function paletteListAccess(pages: { has: (name: string) => boolean }, can
  * ("approve", "renew") is a request to do something; then the objects, then
  * the pages.
  */
-export const PALETTE_GROUPS = ["jump", "action", "approval", "node", "identity", "share", "page"] as const;
+export const PALETTE_GROUPS = ["jump", "action", "approval", "node", "service", "identity", "share", "page"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 
 export interface PaletteEntry<P = unknown> {
@@ -185,6 +185,8 @@ export interface PaletteEntry<P = unknown> {
   detail?: string;
   /** Words that find the entry besides its label: ids, addresses, tags, verbs. */
   terms?: readonly string[];
+  /** For a group that ranks its own entries (paletteServices): how well the best of them answers. They keep the order they are given in. */
+  score?: number;
   payload: P;
 }
 
@@ -251,7 +253,7 @@ export function rankPaletteEntries<P>(
   limits: Partial<Record<PaletteGroup, number>> = {},
 ): PaletteEntry<P>[] {
   const scored = entries
-    .map((entry, at) => ({ entry, at, score: paletteMatchScore(entry, query) }))
+    .map((entry, at) => ({ entry, at, score: entry.score ?? paletteMatchScore(entry, query) }))
     .filter((row) => row.score > 0);
   const groups = PALETTE_GROUPS.map((group, order) => {
     const rows = scored.filter((row) => row.entry.group === group).sort((a, b) => b.score - a.score || a.at - b.at);
