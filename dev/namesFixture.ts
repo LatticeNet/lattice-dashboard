@@ -7,6 +7,7 @@
  * `long` the longest texts, `codes` codes the console has no words for, and
  * `empty` none. `?count=10000` fills up to that many names. `?import=` picks
  * the state of the import (IMPORTS), with `&code=` for off and refused.
+ * `?role=nonodes` hides what an account without node:read may not see.
  */
 import type { NameAccess, NameRow, NamesImport, NamesImportPart, ServiceHop, ServiceItem, ServicePath } from "@/lib/api/index";
 
@@ -71,12 +72,12 @@ function realNames(): NameRow[] {
     row("files.example.org", { ...viaTunnel, access: { state: "paths", paths: ["files.example.org/admin", "files.example.org/upload"] }, hops: [tunnel(), edge({ port: 7001 }), bark({ ...cloudflare() })] }),
     row("old.example.org", { content: "198.51.100.7", end: "nowhere", reason: "address_released", was: { node_id: "node_099", label: "edge-07-old", until: ago(23 * DAY) } }),
     row("lab.example.org", { type: "CNAME", content: "6f1c0000-0000-4000-8000-000000000009.cfargotunnel.com", proxied: true, end: "nowhere", reason: "tunnel_missing", hops: [tunnel({ id: "6f1c0000-0000-4000-8000-000000000009", label: undefined })] }),
-    row("vps.example.net", { content: "198.51.100.44", end: "outside", reason: "address_unknown", hops: [{ kind: "outside", label: "198.51.100.44", ...cloudflare() }] }),
+    row("vps.example.net", { content: "198.51.100.44", was: { node_id: "node_098", label: "edge-05-old", until: ago(40 * DAY) }, end: "outside", reason: "address_unknown", hops: [{ kind: "outside", label: "198.51.100.44", ...cloudflare() }] }),
     row("mail.example.net", { content: "198.51.100.45", end: "outside", reason: "address_unknown", hops: [{ kind: "outside", label: "198.51.100.45", ...cloudflare() }] }),
     row("nas.example.net", { type: "CNAME", content: "6f1c0000-0000-4000-8000-000000000002.cfargotunnel.com", proxied: true, end: "not_known", reason: "tunnel_file", hops: [tunnel({ id: "6f1c0000-0000-4000-8000-000000000002", label: "garage" })] }),
     row("lan.example.net", { content: "10.0.0.4", end: "not_known", reason: "address_private" }),
     row("cdn.example.net", { proxied: true, end: "not_known", reason: "address_shared", access: { state: "not_known", reason: "app_unclear" } }),
-    row("*.example.net", { proxied: true, end: "machine", reason: "no_rule", access: { state: "not_known", reason: "wildcard_name" }, hops: [machine("node_002", "edge-02")] }),
+    row("*.example.net", { proxied: true, end: "not_known", reason: "rule_by_wildcard", access: { state: "not_known", reason: "wildcard_name" }, hops: [machine("node_002", "edge-02")] }),
     row("shop.example.net", { proxied: true, wildcard: "*.example.net", access: { state: "none" }, hops: [machine("node_002", "edge-02"), { kind: "service", id: "service:node_002/systemd/nginx.service", label: "nginx", how: "seen", at: ago(6 * MINUTE), within_s: 21600 }] }),
     row("blog.example.org", { type: "CNAME", content: "pages.example.com", end: "outside", reason: "host_elsewhere", hops: [{ kind: "outside", label: "pages.example.com", ...cloudflare() }] }),
     row("docs.example.org", { type: "CNAME", content: "sites.example.com", proxied: true, end: "outside", reason: "host_elsewhere", hops: [{ kind: "outside", label: "sites.example.com", ...cloudflare() }] }),
@@ -100,8 +101,10 @@ function everyEnd(): NameRow[] {
     bare("no_record", "nowhere", { type: "CNAME", content: "gone.example.net" }),
     row("address-unknown.example.org", { content: "198.51.100.9", end: "outside", reason: "address_unknown", doubt: ["address_withheld"], hops: [{ kind: "outside", label: "198.51.100.9", ...cloudflare() }] }),
     row("host-elsewhere.example.org", { type: "CNAME", content: "pages.example.com", end: "outside", reason: "host_elsewhere", hops: [{ kind: "outside", label: "pages.example.com", ...cloudflare() }] }),
+    row("machine-removed.example.org", { content: "198.51.100.8", end: "outside", reason: "address_unknown", was: { node_id: "node_098", label: "edge-05-old", until: ago(40 * DAY) }, hops: [{ kind: "outside", label: "198.51.100.8", ...cloudflare() }] }),
     arrived("no_rule", "machine"),
-    ...["permission", "part_failed", "part_cut", "part_old", "never", "address_shared", "address_private", "name_parent", "delegated", "zone_not_served", "loop"].map((reason) => bare(reason)),
+    ...["rule_by_wildcard", "front_not_listening"].map((reason) => arrived(reason)),
+    ...["permission", "part_failed", "part_cut", "part_old", "never", "address_shared", "address_private", "name_parent", "delegated", "zone_not_served", "loop", "too_many_ways"].map((reason) => bare(reason)),
     bare("withheld", "not_known", { node_id: "" }),
     bare("node_silent", "not_known", { node_id: "" }),
     bare("field_missing", "not_known", { node_id: "" }),
@@ -159,6 +162,14 @@ function filled(rows: NameRow[]): NameRow[] {
 const SHAPES: Readonly<Record<string, () => NameRow[]>> = { ends: everyEnd, long: longNames, codes: codeNames, empty: () => [] };
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+const NO_NODES = NAMES_SWITCHES.get("role") === "nonodes";
+/** As the server answers an account without node:read: no machine, no tunnel, and no record that names one. */
+function withoutNodes({ service_id: _service, node_id: _node, was: _was, ...entry }: NameRow): NameRow {
+  const at = entry.path.findIndex((hop) => hop.kind === "machine");
+  const path = (at < 0 ? entry.path : [...entry.path.slice(0, at), { kind: "hidden" }]).map((hop): ServiceHop => (hop.kind === "tunnel" ? { kind: "tunnel", how: hop.how, at: hop.at } : hop));
+  return { ...entry, path, ...(at >= 0 && { end: "not_known", reason: "forbidden" }), ...(entry.content.endsWith(".cfargotunnel.com") && { content: "" }) };
+}
+
 /** The rows in the order of the server. `reads` counts the reads for `?moving=1`: every other one turns a name around, takes one away and adds one. */
 export function nameRows(reads: number): NameRow[] {
   if (["off", "never"].includes(IMPORT) || (IMPORT === "failed" && CODE === "empty")) return [];
@@ -167,6 +178,7 @@ export function nameRows(reads: number): NameRow[] {
     rows = rows.filter((entry) => entry.name !== "vps.example.net").map((entry) => (entry.name === "app-9.example.org" ? row(entry.name, { end: "nowhere", reason: "no_record" }) : entry));
     rows.push(row("aaa-new.example.org", { end: "nowhere", reason: "no_record" }));
   }
+  if (NO_NODES) rows = rows.map(withoutNodes);
   return rows.sort((a, b) => byText(a.name, b.name) || byText(a.type, b.type) || byText(a.content, b.content) || byText(a.url_path ?? "", b.url_path ?? ""));
 }
 
@@ -208,6 +220,10 @@ export const IMPORTS: Readonly<Record<string, string>> = {
 };
 
 export function importState(readAt: number, running: boolean): NamesImport {
+  const state = stateOf(readAt, running);
+  return NO_NODES && state.parts ? { ...state, parts: state.parts.map(({ tunnel: _tunnel, ...part }) => part) } : state;
+}
+function stateOf(readAt: number, running: boolean): NamesImport {
   const at = new Date(readAt).toISOString();
   const base: NamesImport = { status: "ok", running, read_at: at, ...(!running && { next_at: ago(-6 * MINUTE) }), parts: parts(at) };
   const change = (over: Record<number, Partial<NamesImportPart>>) => base.parts!.map((part, index) => ({ ...part, ...over[index] }));

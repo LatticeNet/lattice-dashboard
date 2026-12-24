@@ -573,11 +573,15 @@ shows another build, and a 403 for as long as that account is signed in.
   and counts under the chip of each.
 - An end that is not a service always has its reason. "Not known" is never told
   as nowhere, and an end that the console does not know counts as not known.
+- An address that belonged to a machine which was removed from Lattice says so,
+  and that the machine may still run and answer. Nothing suggests that a record
+  can go.
 - A proxied name says so in its row, and what that leaves open stands under the
   list and in every opened row.
 - Over the list stands how whole it is: one quiet line when all is well,
   otherwise one sentence for each part that was refused, failed, was cut or is
-  old, and that a missing name proves nothing. Parts that say the same share a
+  old, and that a missing name proves nothing. An answer that does not hold every
+  name says that too, and the count then ends in a plus. Parts that say the same share a
   sentence. What Cloudflare wrote is printed as text.
 - Without a token that can be used there is no list and no `Read now`, but what to
   do. `Read now` needs `inventory:admin`. It does not wait: the list is read

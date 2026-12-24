@@ -66,7 +66,8 @@ const NOTES_SHOWN = 6;
 const open = ref(false);
 const folds = computed(() => notes.value.length > NOTES_SHOWN + 1);
 const shown = computed(() => (folds.value && !open.value ? notes.value.slice(0, NOTES_SHOWN) : notes.value));
-const loud = computed(() => notes.value.length > 0 || !!old.value || state.value.status === "failed" || state.value.status === "refused");
+const cut = computed(() => props.report.cut === true);
+const loud = computed(() => cut.value || notes.value.length > 0 || !!old.value || state.value.status === "failed" || state.value.status === "refused");
 
 const LISTED = 3;
 function listOf(items: readonly string[]): string {
@@ -165,6 +166,7 @@ const live = computed(() => (busy.value ? t("names.import.running") : waits.valu
       </Button>
       <p id="names-import-live" class="min-w-0 text-muted-foreground empty:hidden [overflow-wrap:anywhere]" role="status" data-testid="names-import-live">{{ live }}</p>
     </div>
+    <p v-if="cut" class="max-w-prose ps-[1.375rem]" data-testid="names-cut">{{ t("names.import.cut") }}</p>
     <p v-if="old" class="max-w-prose ps-[1.375rem]" data-testid="names-import-old">{{ t("names.import.allOld", { age: age(old) }) }}</p>
     <template v-if="notes.length">
       <ul class="max-w-prose list-disc space-y-1 ps-9 text-muted-foreground marker:text-warning-text" data-testid="names-import-notes">

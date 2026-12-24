@@ -67,7 +67,8 @@ const nameTotals = computed(() => {
   const report = names.report.data.value;
   if (!report?.import.read_at) return undefined;
   const entries = nameEntries(report.names);
-  return { names: entries.length, nowhere: entries.some((entry) => entry.ends.includes("nowhere")) };
+  // Of a list that is cut the number is only how many came.
+  return { names: `${formatCount(entries.length)}${report.cut ? "+" : ""}`, nowhere: entries.some((entry) => entry.ends.includes("nowhere")) };
 });
 
 // Read here, not in the list, because the layer row prints its totals whichever layer is open.
@@ -121,7 +122,7 @@ const tabs = computed<LayerTab<CloudLayer>[]>(() => {
       tone: totals?.failed ? "destructive" : totals?.flapping || totals?.drifted || totals?.gone || totals?.returned ? "warning" : "default",
     },
     ...(names.may.value && (names.report.data.value || layer.value === "names")
-      ? [{ value: "names" as const, label: t("platform.cloud.tabs.names"), count: nameTotals.value && formatCount(nameTotals.value.names), tone: nameTotals.value?.nowhere ? ("warning" as const) : ("default" as const) }]
+      ? [{ value: "names" as const, label: t("platform.cloud.tabs.names"), count: nameTotals.value?.names, tone: nameTotals.value?.nowhere ? ("warning" as const) : ("default" as const) }]
       : []),
     { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
     { value: "databases", label: t("platform.cloud.tabs.databases"), count: databases.data.value?.length ?? 0 },

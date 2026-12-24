@@ -28,11 +28,6 @@ const shown = computed(() => (all.value.length > SHOWN + 1 ? all.value.slice(0, 
 const more = computed(() => all.value.length - shown.value.length);
 
 const reasonOf = (place: Destination): string | undefined => words.reason(place.reason, place.ofRecord);
-function wasOf(place: Destination): string {
-  if (!place.was) return "";
-  const date = words.day(place.was.until);
-  return date ? t("servicePage.reached.was", { machine: place.was.label, date }) : t("servicePage.reached.wasBare", { machine: place.was.label });
-}
 </script>
 
 <template>
@@ -50,7 +45,7 @@ function wasOf(place: Destination): string {
         <span v-if="reasonOf(place)" class="inline-block first-letter:uppercase">{{ reasonOf(place) }}</span>
         <ServerCode v-else-if="place.reason" kind="reason" :code="place.reason" />
         <template v-else>{{ t("servicePage.section.noReason") }}</template>
-        <span v-if="wasOf(place)" class="block">{{ wasOf(place) }}</span>
+        <span v-if="place.was" class="block" data-testid="name-was">{{ words.was(place.was, place.end) }}</span>
       </p>
       <p v-for="doubt in place.doubts" :key="doubt" class="text-xs leading-5 text-muted-foreground" data-testid="name-doubt">
         <template v-if="isKnown(DOUBTS, doubt)">{{ t(`servicePage.doubt.${doubt}`) }}</template>

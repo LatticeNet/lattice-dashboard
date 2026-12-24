@@ -35,6 +35,7 @@ export interface NameEntry {
   ways: NameRow[];
   /** Each class its ways end in, once, the first one to look at in front. */
   ends: NameClass[];
+  /** Cloudflare answers for it, or for a name that it leads to. */
   proxied: boolean;
 }
 
@@ -113,6 +114,12 @@ export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
     });
   }
   return [...found.values()].sort((a, b) => classRank(a.class) - classRank(b.class));
+}
+
+/** How its records stand to the proxy. One that is not proxied can lead to one that is. */
+export function proxyOf(entry: Pick<NameEntry, "ways" | "proxied">): "proxied" | "viaProxied" | "record" {
+  if (entry.ways.some((way) => way.proxied)) return "proxied";
+  return entry.proxied ? "viaProxied" : "record";
 }
 
 /** What Access does with the name, each answer once. Its records can differ in it, since only a proxied one passes Cloudflare. */

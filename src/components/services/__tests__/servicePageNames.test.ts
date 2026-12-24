@@ -75,7 +75,7 @@ const accessText = async (access: NameAccess, locale: "en" | "zh-CN" = "en") => 
 test("Access says what the server found and never that a name is open or safe", async () => {
   assert.equal(await accessText({ state: "none" }), "No Access application covers it");
   assert.equal(await accessText({ state: "none" }, "zh-CN"), "没有 Access 应用覆盖它");
-  assert.equal(await accessText({ state: "no_effect" }), "Access has no effect, because the record is not proxied");
+  assert.equal(await accessText({ state: "no_effect" }), "Access has no effect, because requests do not pass through Cloudflare");
   assert.equal(await accessText({ state: "not_known", reason: "permission" }), "Access: not known, the Cloudflare token may not read it");
   assert.equal(await accessText({ state: "not_known", reason: "worker_app" }), "Access: not known, an application for Workers can cover the name without naming it");
   assert.equal(await accessText({ state: "app", app: "Phones", host: "push.example.org", decisions: ["allow", "non_identity"], paths: ["push.example.org/health"] }), "The Access application Phones covers it Its policies decide: allow, non_identity Paths with a rule of their own, or public: push.example.org/health");
@@ -105,6 +105,7 @@ test("a name of nginx that does not provably lead here says why, about the recor
   assert.equal(await why("no_record"), "edge-02 Not known: a name on this path has no record that leads on");
   assert.equal(await why("withheld"), "edge-02 Not known: a machine of yours does not say which addresses it has, and it may be that one");
   assert.equal(await why("node_silent"), "edge-02 Not known: the machine that had the address last reports none now, so it may still have it");
+  assert.match(await why("too_many_ways"), /too many records to follow them all/);
   assert.match(await why("a_later_reason"), /Not known\. Reason given by the server: a_later_reason/);
 });
 

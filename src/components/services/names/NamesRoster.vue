@@ -42,7 +42,7 @@ import AccessNote from "../page/AccessNote.vue";
 import NameEnds from "./NameEnds.vue";
 import NamesImport from "./NamesImport.vue";
 import NameWays from "./NameWays.vue";
-import { NAME_CLASSES, accessesOf, classCounts, classRank, nameEntries, type NameClass, type NameEntry } from "./namesModel";
+import { NAME_CLASSES, accessesOf, classCounts, classRank, nameEntries, proxyOf, type NameClass, type NameEntry } from "./namesModel";
 import { NAMES_SCHEMA, NAME_QUERY_EXAMPLES, NAME_QUERY_SAMPLES, nameClassCodec, nameRowCodec, nameSearchCodec } from "./namesQuery";
 import { NAMES_PARAMS } from "./namesRoutes";
 import type { NamesSource } from "./useNamesReport";
@@ -101,7 +101,7 @@ const sortMark = computed(() => {
   return key ? { key, dir: first.desc ? ("desc" as const) : ("asc" as const) } : null;
 });
 
-const typesOf = (entry: NameEntry): string => [...new Set(entry.ways.map((way) => way.type))].join(", ");
+const recordsOf = (entry: NameEntry): string => t(`servicePage.reached.${proxyOf(entry)}`, { type: [...new Set(entry.ways.map((way) => way.type))].join(", ") });
 
 const examples = computed(() => NAME_QUERY_EXAMPLES.map(({ key, query: text }) => ({ query: text, note: t(`names.query.examples.${key}`) })));
 const help = computed(() => ({
@@ -113,7 +113,7 @@ const help = computed(() => ({
 
 /** The names are there, or the server says for certain that there are none to show yet. Without a token an empty table would say that no name exists. */
 const hasTable = computed(() => !data.value || all.value.length > 0 || !["off", "refused", "never"].includes(data.value.import.status));
-const whole = computed(() => data.value?.import.status === "ok");
+const whole = computed(() => data.value?.import.status === "ok" && !data.value.cut);
 
 /* --------------------------------- opening -------------------------------- */
 
@@ -326,7 +326,7 @@ const CHIP =
           <ChevronRight :class="cn('mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', opened.has(row.name) && 'rotate-90')" aria-hidden="true" />
           <span class="min-w-0">
             <span class="block font-mono text-sm text-foreground [overflow-wrap:anywhere] group-hover/name:underline group-hover/name:underline-offset-4">{{ row.name }}</span>
-            <span class="block text-xs leading-5 text-muted-foreground">{{ t(row.proxied ? "servicePage.reached.proxied" : "servicePage.reached.record", { type: typesOf(row) }) }}</span>
+            <span class="block text-xs leading-5 text-muted-foreground">{{ recordsOf(row) }}</span>
           </span>
         </button>
       </template>
@@ -347,7 +347,7 @@ const CHIP =
             <ChevronRight :class="cn('mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', opened.has(row.name) && 'rotate-90')" aria-hidden="true" />
             <span class="min-w-0">
               <span class="block font-mono text-sm text-foreground [overflow-wrap:anywhere]">{{ row.name }}</span>
-              <span class="block text-xs leading-5 text-muted-foreground">{{ t(row.proxied ? "servicePage.reached.proxied" : "servicePage.reached.record", { type: typesOf(row) }) }}</span>
+              <span class="block text-xs leading-5 text-muted-foreground">{{ recordsOf(row) }}</span>
             </span>
           </button>
           <div class="space-y-1.5 ps-[1.375rem] text-sm">

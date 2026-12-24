@@ -221,6 +221,55 @@ test("while Cloudflare asked to wait, the button is off and says until when", as
   assert.equal(page!.all("names-read-now")[0]!.props["aria-disabled"], true);
 });
 
+test("an address of a removed machine is not told as free, in the closed row and in the open one", async () => {
+  const vps: NameRow = { ...old, name: "vps.example.org", end: "outside", reason: "address_unknown", path: [old.path[0]!, { kind: "outside", label: "198.51.100.7", how: "cloudflare", at: AT }] };
+  names = [200, report([vps])];
+  await open();
+  await page!.press("name-toggle");
+  for (const testid of ["name-was", "service-was"]) assert.match(textOf(page!.all(testid)[0]!), /^It belonged to edge-07, last seen there on .*\. That machine was removed from Lattice and may still run and answer\.$/, testid);
+  assert.doesNotMatch(textOf(rows()[0]!), /nowhere|remove the record|delete/i);
+  names = [200, report([old])];
+  await open();
+  assert.doesNotMatch(page!.text(), /removed from Lattice/);
+});
+
+test("the reasons of the review have sentences, and are not known", async () => {
+  const reasons = { rule_by_wildcard: /another rule may name it exactly; Lattice sees only the first name/, front_not_listening: /does not listen for this kind of address/, too_many_ways: /too many records/ };
+  names = [200, report(Object.keys(reasons).map((reason) => ({ ...old, was: undefined, name: `${reason}.example.org`, end: "not_known", reason })))];
+  await open();
+  for (const row of rows()) {
+    const text = textOf(row);
+    assert.match(text, /Not known/);
+    assert.match(text, reasons[String(row.props["data-row-key"]).split(".")[0] as keyof typeof reasons]);
+    assert.doesNotMatch(text, /given by the server/);
+  }
+});
+
+test("a list that is cut says so beside an import that is whole", async () => {
+  names = [200, { ...report(), cut: true }];
+  await open("/services?view=names&names.row=gone.example.org");
+  assert.match(textOf(page!.all("names-import")[0]!), /There are more names than one answer holds, so names are missing from this list\. A name that is missing here proves nothing\.$/);
+  assert.match(tabs(), /Names 2\+/);
+  assert.match(textOf(page!.all("names-missing")[0]!), /proves nothing/);
+});
+
+test("for an account that may not read machines, parts without a tunnel and records without content still read", async () => {
+  const hidden: NameRow = { ...push(), type: "CNAME", content: "", end: "not_known", reason: "forbidden", service_id: undefined, node_id: undefined, path: [{ kind: "name", label: "push.example.org", record: "CNAME", proxied: true }, { kind: "tunnel", how: "cloudflare", at: AT }, { kind: "hidden" }] };
+  const rules = { part: "tunnel_rules", zones: ["example.org"], status: "denied" };
+  const text = await lineOf({ status: "partial", parts: [whole.parts![0]!, rules, rules] }, [hidden]);
+  assert.equal(text.match(/Tunnel rules of example\.org: Cloudflare refused this/g)?.length, 1);
+  await page!.press("name-toggle");
+  assert.match(textOf(page!.all("name-record")[0]!), /^CNAME record\. This account may not see what it says\.$/);
+  assert.match(textOf(page!.all("name-ways")[0]!), /A tunnel this account may not see/);
+});
+
+test("an alias that is not proxied itself is not called proxied, and still carries the doubt", async () => {
+  names = [200, report([push({ type: "CNAME", content: "www.example.org", proxied: false })])];
+  await open();
+  assert.match(textOf(rows()[0]!), /CNAME record, leads to a proxied one/);
+  assert.equal(page!.all("names-proxied").length, 1);
+});
+
 test("the list speaks Chinese as well, and claims no more in it", async () => {
   await lineOf({}, [old, push()], "zh-CN");
   assert.match(tabs(), /域名 2/);

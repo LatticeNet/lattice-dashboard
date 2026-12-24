@@ -12,12 +12,14 @@
  *   ?import=<state>      IMPORTS in namesFixture.ts; with &code= for off, refused and failed
  *   ?shape=ends|long|codes|empty   every end and reason; the longest texts; unknown codes; no name
  *   ?count=10000         that many names
+ *   ?cut=1               the answer does not hold every name
  *   ?moving=1            every other read turns a name around, takes one away and adds one
  *   ?read=409|429|fail   what "Read now" answers; without it a read takes five seconds
  *   ?server=old          the server that is live before names: 404
  *   ?server=refuses      403 for an account whose scopes would allow it
  *   ?server=broken       502 from the second read on; ?server=down from the first
- *   ?role=reader         reads names and may not ask for a read; none: may not read names; confined: some machines only
+ *   ?role=reader         reads names and may not ask for a read; none: may not read names; confined: some machines only;
+ *                        nonodes: may not read the machines
  *   ?names.q=, ?names.end=, ?names.row=   the list's own address
  *   ?page=service&item=names|gaps|refused   the page of a service with the new hops; &reason= for gaps
  *   ?page=list&services.q=host:push         the list of services
@@ -63,7 +65,7 @@ async function list(options: RequestOptions = {}): Promise<NamesReport> {
   if (SERVER === "old") throw new ApiError(404, "404", "404 page not found");
   if (SERVER === "refuses") throw new ApiError(403, "capability_denied", "names are listed for the whole fleet; this token is restricted to specific nodes", "req-harness-names");
   if (SERVER === "down" || (SERVER === "broken" && mine > 1)) throw new ApiError(502, "bad_gateway", "names read failed: upstream timed out after 10s", "req-harness-names");
-  return { as_of: new Date().toISOString(), import: state(), names: nameRows(mine) };
+  return { as_of: new Date().toISOString(), import: state(), names: nameRows(mine), ...(NAMES_SWITCHES.has("cut") && { cut: true }) };
 }
 
 async function readNow(): Promise<{ import: NamesImport }> {
@@ -98,6 +100,7 @@ const overlay: Record<string, Record<string, unknown>> = {
     me: async (): Promise<Principal> => {
       const me = await service.auth.me();
       if (ROLE === "none") return { ...me, scopes: ["node:read", "monitor:read", "workload:read", "group:read"] };
+      if (ROLE === "nonodes") return { ...me, scopes: ["inventory:read", "workload:read"] };
       return ROLE === "confined" ? { ...me, server_allowlist: ["node_001"] } : me;
     },
   },

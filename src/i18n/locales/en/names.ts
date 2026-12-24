@@ -8,6 +8,7 @@ export default {
     onMachine: "on {machine}",
     morePlaces: "and {n} more place | and {n} more places",
     waysOf: "Ways of {name}",
+    contentHidden: ". This account may not see what it says.",
     urlPath: "Only requests whose path matches",
     missing: "{name} is not in this list.",
     dismiss: "Close the note",
@@ -36,6 +37,7 @@ export default {
       failed: "The last read from Cloudflare failed. Nothing here is newer than {age}.",
       failedEmpty: "The read from Cloudflare failed, and nothing was read before.",
       kept: "What is listed was read {age} ago, and nothing is read until the file can be used.",
+      cut: "There are more names than one answer holds, so names are missing from this list.",
       allOld: "Every part is too old to prove that something is missing. The oldest was read {age} ago.",
       off: {
         not_configured: "Lattice does not read names from Cloudflare. To turn it on, put a token that can only read into a file on the server and name that file in LATTICE_CLOUDFLARE_TOKEN_FILE.",

@@ -114,6 +114,9 @@ export const PAGE_REASONS = [
   "dns_elsewhere",
   "off",
   "unfollowed",
+  "rule_by_wildcard",
+  "front_not_listening",
+  "too_many_ways",
 ] as const;
 
 /**
@@ -205,7 +208,7 @@ export interface PathStep {
   proxied?: boolean;
   wildcard?: string;
   access?: ServiceHop["access"];
-  /** Of an end: the machine that had the address last. */
+  /** Of an end: the machine that had the address last. Of one outside, that machine was removed from Lattice and may still run. */
   was?: { label: string; until?: string };
   /** Not a place but where the path stops: the code of the end, with the reason in `gap`. */
   end?: string;

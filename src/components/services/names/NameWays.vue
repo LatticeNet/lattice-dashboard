@@ -33,7 +33,7 @@ const columns = computed(() => columnsOf(shown.value));
     <ul class="space-y-6" :aria-label="t('names.waysOf', { name: entry.name })">
       <li v-for="way in shown" :key="way.key" class="space-y-1">
         <p class="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]" data-testid="name-record">
-          {{ t("servicePage.reached.record", { type: way.row.type }) }} <span class="font-mono text-foreground">{{ way.row.content }}</span>
+          {{ t("servicePage.reached.record", { type: way.row.type }) }}<template v-if="way.row.content">{{ " " }}<span class="font-mono text-foreground">{{ way.row.content }}</span></template><template v-else>{{ t("names.contentHidden") }}</template>
           <span v-if="way.row.url_path" class="block">{{ t("names.urlPath") }} <span class="font-mono text-foreground">{{ way.row.url_path }}</span></span>
         </p>
         <PathLine :steps="way.steps" :columns="columns" :label="t('servicePage.reached.pathOf', { name: entry.name })" :now="now" />

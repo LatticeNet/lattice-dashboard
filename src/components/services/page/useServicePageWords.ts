@@ -24,6 +24,14 @@ export function useServicePageWords(now: Readonly<Ref<number>>) {
     return group === "page" ? t(`servicePage.reason.${code}`) : signing.because(code!);
   }
 
+  /** Which machine had an address, and until when Lattice saw it there. One that was removed from Lattice may still run, so nothing is said to be over. */
+  function was(before: { label: string; until?: string } | undefined, end: string | undefined): string {
+    if (!before) return "";
+    const date = signing.day(before.until);
+    const key = end === "outside" ? "wasRemoved" : "was";
+    return date ? t(`servicePage.reached.${key}`, { machine: before.label, date }) : t(`servicePage.reached.${key}Bare`, { machine: before.label });
+  }
+
   /** Where a relation comes from, in the four words there are; undefined for another one. */
   const sourceWord = (source: Source): string | undefined => (isKnown(SOURCES, source.how) ? t(`servicePage.source.${source.how}`) : undefined);
 
@@ -34,5 +42,5 @@ export function useServicePageWords(now: Readonly<Ref<number>>) {
   /** A service's row in the list of all of them. */
   const listTarget = (id: string): RouteLocationRaw => ({ path: SERVICES_PATH, query: { [serviceListParams("services").row]: id } });
 
-  return { age, day: signing.day, listTarget, machineTarget, reason, serviceTarget, sourceWord };
+  return { age, listTarget, machineTarget, reason, serviceTarget, sourceWord, was };
 }

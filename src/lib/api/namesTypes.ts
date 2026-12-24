@@ -15,6 +15,7 @@ export interface NamesImportPart {
   part: Code<"zones" | "records" | "tunnels" | "tunnel_rules" | "tunnel_connectors" | "access">;
   /** The zones the part speaks for. */
   zones?: string[];
+  /** Left out for an account that may not read the machines. */
   tunnel?: { id: string; label: string };
   status: Code<"ok" | "denied" | "failed" | "cut" | "never">;
   read_at?: string;
@@ -47,6 +48,7 @@ export interface NameRow {
   name: string;
   type: Code<"A" | "AAAA" | "CNAME">;
   zone: string;
+  /** Empty where it names a tunnel that this account may not see. */
   content: string;
   proxied: boolean;
   /** The rule of the tunnel is for requests whose path matches this regular expression. */
@@ -57,7 +59,7 @@ export interface NameRow {
   service_id?: string;
   /** The machine it ends on, when one is known. */
   node_id?: string;
-  /** With `address_released`: where Lattice last saw the address, and until when. */
+  /** Where Lattice last saw the address, and until when. With `address_released` the machine has another one now; with `address_unknown` it was removed from Lattice and may still run. */
   was?: { node_id: string; label: string; until: string };
   doubt?: ServicePath["doubt"];
   access: NameAccess;
@@ -68,4 +70,6 @@ export interface NamesReport {
   as_of: string;
   import: NamesImport;
   names: NameRow[];
+  /** There are more rows than one answer holds, so names are missing. */
+  cut?: boolean;
 }

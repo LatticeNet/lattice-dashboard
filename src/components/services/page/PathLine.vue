@@ -65,12 +65,6 @@ function detailOf(step: PathStep): string {
 }
 
 const reasonOf = (step: PathStep): string | undefined => words.reason(step.gap, step.ofRecord);
-/** Which machine had the address, and until when Lattice saw it there. */
-function wasOf(step: PathStep): string {
-  if (!step.was) return "";
-  const date = words.day(step.was.until);
-  return date ? t("servicePage.reached.was", { machine: step.was.label, date }) : t("servicePage.reached.wasBare", { machine: step.was.label });
-}
 
 /** Text in the mono face: what a machine or a server reads, not a title. */
 const isMono = (step: PathStep): boolean => step.kind === "name" || step.kind === "forward" || step.kind === "outside";
@@ -124,7 +118,7 @@ const isMono = (step: PathStep): boolean => step.kind === "name" || step.kind ==
             <span v-else-if="step.end" class="inline-block first-letter:uppercase">{{ reasonOf(step) ?? t("servicePage.section.noReason") }}</span>
             <template v-else>{{ step.gap ? t("servicePage.reached.gapReason", { reason: reasonOf(step) }) : t("servicePage.section.notKnownBare") }}</template>
           </p>
-          <p v-if="wasOf(step)" data-testid="service-was">{{ wasOf(step) }}</p>
+          <p v-if="step.was" data-testid="service-was">{{ words.was(step.was, step.end) }}</p>
         </div>
       </div>
     </li>
