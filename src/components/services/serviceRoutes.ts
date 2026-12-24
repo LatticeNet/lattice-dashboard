@@ -7,8 +7,9 @@
  * A server from before design 35 S4 has neither of the two reads behind the
  * page and the palette. It answers them the way it answers any address it does
  * not know: 404 without the error body of the API. The first such answer is
- * remembered until the console is loaded again, so nothing asks twice, and
- * every service then leads to its row in the list, as before.
+ * remembered until the server shows another build (useCapabilityRefresh) or the
+ * console is loaded again, so nothing asks twice, and every service then leads
+ * to its row in the list, as before.
  *
  * Free of components, so `node --test` covers it directly.
  */
@@ -26,7 +27,7 @@ export const servicePagesHere = computed(() => !missing.value);
 export function noteNoServicePages(): void {
   missing.value = true;
 }
-/** For tests: as after loading the console. */
+/** Another server build may have them: the next read asks again. */
 export function forgetServicePages(): void {
   missing.value = false;
 }

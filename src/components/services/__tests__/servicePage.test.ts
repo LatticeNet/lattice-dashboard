@@ -6,11 +6,13 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { createPinia, setActivePinia, type Pinia } from "pinia";
+import { effectScope, ref } from "vue";
 
 import en from "@/i18n/locales/en/fleet";
 import type { FleetService, ServiceItem, ServiceProposal, ServiceReport } from "@/lib/api";
 import type { clearGetCache as ClearGetCache } from "@/lib/api/client";
 import type * as Routes from "@/components/services/serviceRoutes";
+import type * as Capability from "@/composables/useCapabilityRefresh";
 import type { useAuthStore as UseAuth } from "@/stores/auth";
 import { textOf, viewMounter, type Mounted, type TestNode } from "@/testing/mountView";
 
@@ -104,6 +106,7 @@ beforeEach(() => {
       bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
       return new Response(JSON.stringify({ results: [{ id: BARK, status: 200 }] }), { status: 200 });
     }
+    if (path === "/api/me") return new Response(JSON.stringify({ actor_id: "me", scopes: ["*"], server_allowlist: [], csrf_token: "" }), { status: 200 });
     const [status, body] = Array.isArray(answer) ? answer : [200, JSON.stringify(answer)];
     return new Response(body, { status });
   }) as typeof fetch;
@@ -432,6 +435,32 @@ test("a server without the page gives way to the row in the list, and is not ask
   await open([404, "404 page not found\n"]);
   assert.equal(decodeURIComponent(page!.address()), row);
   assert.deepEqual(sent, []);
+});
+
+test("a server that is upgraded while the console is open has the pages without a reload", async () => {
+  const { useCapabilityRefresh } = await view.load<typeof Capability>("/src/composables/useCapabilityRefresh.ts");
+  const build = ref("alpha-14");
+  const console_ = effectScope();
+  try {
+    console_.run(() => useCapabilityRefresh(() => build.value));
+    await open([404, "404 page not found\n"]);
+    page!.unmount();
+    clearGetCache();
+    await openList();
+    assert.equal(page!.all("service-name").length, 0);
+    build.value = "alpha-14";
+    await page!.set({});
+    assert.equal(page!.all("service-name").length, 0, "the same build is no news");
+    build.value = "alpha-15";
+    await page!.set({});
+    assert.equal(page!.all("service-name").length, 2);
+    page!.unmount();
+    clearGetCache();
+    await open(item());
+    assert.equal(steps().length, 4);
+  } finally {
+    console_.stop();
+  }
 });
 
 test("a service that is not there says so, and is asked for again only by the button", async () => {
