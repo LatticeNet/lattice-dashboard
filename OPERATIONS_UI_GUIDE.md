@@ -523,22 +523,27 @@ failed or is late.
   that the server did not call empty reads as not known. "Not visible" says what
   Lattice cannot see at all, and is always printed.
 - **Ports.** Ports with one address and one answer share a row. Rules are listed
-  in the order they are tried. "Not confirmed by the machine" means that the
-  machine did not report the table these rules make.
+  in the order they are tried. Until the machine reported the table that these
+  rules make, every sentence says what the rules in Lattice would do, and not
+  what the machine does: it may still run the rules from before.
 - **Signing** uses the dialogs of the list. What differs stands above the path.
   A change that arrives while the page is open shows in the header, and the
   section moves only when the page is opened again or a decision was made, so
   nothing moves under a reader.
+- **Gone or not yours.** The server answers both with one 404, so the page says
+  both. What was read stays, dimmed, and nothing can be signed on it until it is
+  read again.
 - **Codes.** A code the console has no words for is printed as it is, after a
   sentence that says it came from the server.
 
 A server from before this page answers its address with a plain 404. The console
-asks once for each load, and names then lead to the row in the list.
+asks once for each server build, and names then lead to the row in the list.
 
 The command palette finds services as well: `:7001` is a port and nothing else,
 `7001` a port or a text, and a name counts by title, unit, then machine. Broken
 services come first and parts of the system last. Past eight, the last entry opens
-the list with the same question. The last entry in the menu of every list's search
+the list with exactly the services it counted: `any:nginx` there finds by the rule
+of the palette, a name of the service or its machine, or a port. The last entry in the menu of every list's search
 field opens the palette with the text that was typed.
 
 ### Signing what should run

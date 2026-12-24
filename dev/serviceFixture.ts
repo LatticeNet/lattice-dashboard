@@ -32,6 +32,7 @@ export const STATES: Readonly<Record<string, string>> = {
   codes: "codes this console has no words for, everywhere",
   old: "sources that are hours old, and rules the machine did not confirm",
   open: "ports beyond the machine: rules, none, the default, the SSH gate",
+  unconfirmed: "the same rules, and the machine has not confirmed them: what they would do, not what it does",
   unmanaged: "a machine whose firewall Lattice does not manage",
   container: "a container, where the firewall may not hold",
   proxy: "sing-box: VPN lines from other machines, a forwarded port, a hidden machine",
@@ -40,6 +41,7 @@ export const STATES: Readonly<Record<string, string>> = {
   unsigned: "nobody signed it",
   drifted: "it changed since it was signed",
   returned: "it was retired, and it runs",
+  retired: "it was retired and is stopped: nothing is compared with what was signed",
   gone: "signed, and the machine no longer has it",
   silent: "its machine stopped reporting",
   incident: "three incidents: the service, its certificate (acknowledged) and a check",
@@ -48,7 +50,8 @@ export const STATES: Readonly<Record<string, string>> = {
   failed: "the read fails",
   stale: "the first read lands, and every later one fails",
   missing: "the server has no such service",
-  vanished: "the first read lands, and then the service is no longer there",
+  lost: "the first read lands, and half a minute later the service is gone or this account lost it: dimmed, and nothing can be signed",
+  vanished: "the same as lost, by its first name",
 };
 
 const MINUTE = 60_000;
@@ -98,6 +101,7 @@ function pick(): string {
       return SING_BOX;
     case "front":
     case "open":
+    case "unconfirmed":
     case "unmanaged":
       return NGINX;
     case "sshd":
@@ -125,7 +129,8 @@ if (STATE === "drifted") {
   const row = rowOf(SERVICE)!;
   Object.assign(row, { ports: ["tcp/0.0.0.0:7001", "tcp/0.0.0.0:7002"], exposure: "public", exe: "bark-server-next" });
 }
-if (STATE === "returned" && !SWITCHES.has("sign")) retire(SERVICE, "Moved to another machine.");
+if ((STATE === "returned" || STATE === "retired") && !SWITCHES.has("sign")) retire(SERVICE, "Moved to another machine.");
+if (STATE === "retired") Object.assign(rowOf(SERVICE)!, { health: "stopped", active: "inactive", sub: "dead", ports: [], exposure: "none", exe: "bark-server-next" });
 
 /* ----------------------------------- paths --------------------------------- */
 
@@ -265,6 +270,8 @@ function inState(item: ServiceItem, reads: number): ServiceItem {
     }
     case "open":
       return { ...item, ssh_gate: { state: "ok", ports: [443], how: "stated" } };
+    case "unconfirmed":
+      return { ...item, firewall: { ...item.firewall!, confirmed_at: undefined } };
     case "unmanaged":
       return { ...item, firewall: { state: "ok", managed: false, not_visible: VISIBLE.firewall, listeners: listenersOf(row, false, false) } };
     case "container":

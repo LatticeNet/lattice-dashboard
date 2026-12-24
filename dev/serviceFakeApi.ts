@@ -61,7 +61,7 @@ async function item(id: string, options: RequestOptions = {}): Promise<ServiceIt
   await wait(mine && STATE === "loading" ? 60_000 : 140, options.signal);
   if (OLD) throw noRoute();
   if (mine && (STATE === "failed" || (STATE === "stale" && read > 1))) throw new ApiError(502, "bad_gateway", "service read failed: upstream timed out after 10s", "req-harness-s4");
-  const found = mine && (STATE === "missing" || (STATE === "vanished" && read > 1)) ? undefined : serviceItem(id, read);
+  const found = mine && (STATE === "missing" || ((STATE === "lost" || STATE === "vanished") && read > 1)) ? undefined : serviceItem(id, read);
   if (!found) throw new ApiError(404, "not_found", "service not found", "req-harness-s4");
   return structuredClone(found);
 }
