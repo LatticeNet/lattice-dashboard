@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 import { HOP_KINDS, isKnown, keyed, notVisible, sectionView } from "../servicePageModel";
 import NotVisible from "./NotVisible.vue";
+import PageSection from "./PageSection.vue";
 import SectionNote from "./SectionNote.vue";
 import ServerCode from "./ServerCode.vue";
 import SourceLabel from "./SourceLabel.vue";
@@ -34,16 +35,15 @@ const nameOf = (item: ServiceReach): string => (item.kind === "hidden" ? t("serv
 </script>
 
 <template>
-  <section aria-labelledby="service-reaches" class="space-y-2" data-place data-section="reaches">
-    <h2 id="service-reaches" class="text-base font-semibold text-foreground">{{ t("servicePage.reaches.title") }}</h2>
+  <PageSection :title="t('servicePage.reaches.title')" data-section="reaches">
     <SectionNote :view="view" :none="t('servicePage.reaches.none')" :sentences="{ not_visible: t('servicePage.reaches.notSeen') }" :now="now" />
     <template v-if="view.state === 'ok'">
-      <ul class="space-y-1 text-sm" data-testid="service-reaches">
-        <li v-for="{ entry: item, key } in shown" :key="key" class="flex flex-wrap items-center gap-x-2 pointer-coarse:min-h-11">
+      <ul class="space-y-1.5 text-sm" data-testid="service-reaches">
+        <li v-for="{ entry: item, key } in shown" :key="key" class="flex flex-wrap items-center gap-x-2 rounded-md border border-border/70 bg-card/50 px-3 py-1.5 pointer-coarse:min-h-11">
           <ArrowRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <RouterLink v-if="targetOf(item)" :to="targetOf(item)!" :class="cn(TEXT_LINK, 'min-w-0 font-medium')">{{ nameOf(item) }}</RouterLink>
           <span v-else class="min-w-0 [overflow-wrap:anywhere]">{{ nameOf(item) }}</span>
-          <span v-if="item.port" class="font-mono tabular">:{{ item.port }}</span>
+          <span v-if="item.port" class="rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 font-mono text-xs tabular">:{{ item.port }}</span>
           <span v-if="item.lines" class="text-xs text-muted-foreground">{{ t("servicePage.reached.lines", { n: formatCount(item.lines) }, item.lines) }}</span>
           <span v-if="!isKnown(HOP_KINDS, item.kind)" class="text-xs text-muted-foreground"><ServerCode kind="kind" :code="item.kind" /></span>
           <SourceLabel v-if="item.how" :source="{ how: item.how, at: item.at, within_s: item.within_s }" :now="now" />
@@ -55,5 +55,5 @@ const nameOf = (item: ServiceReach): string => (item.kind === "hidden" ? t("serv
       </button>
     </template>
     <NotVisible v-if="view.state !== 'refused'" :codes="notVisible('reaches', reaches)" />
-  </section>
+  </PageSection>
 </template>

@@ -48,15 +48,15 @@ function labelOf(way: DrawnWay): string {
 
 <template>
   <!-- The path turns by the width of the container of this name, as on a service's page. -->
-  <div class="@container/service-page space-y-3 pt-2" data-testid="name-ways">
-    <ul class="space-y-6" :aria-label="t('names.waysOf', { name: entry.name })">
-      <li v-for="way in shown" :key="way.key" class="space-y-1">
-        <p class="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]" data-testid="name-record">
-          {{ t("servicePage.reached.record", { type: way.row.type }) }}<template v-if="way.row.content">{{ " " }}<span class="font-mono text-foreground">{{ way.row.content }}</span></template><template v-else>{{ t("names.contentHidden") }}</template>
-          <span v-if="way.row.url_path" class="block">{{ t("names.urlPath") }} <span class="font-mono text-foreground">{{ way.row.url_path }}</span></span>
-          <span v-for="limit in limitsOf(way)" :key="limit" class="block" data-testid="name-limit">{{ limit }}</span>
+  <div class="@container/service-page space-y-3 border-l-2 border-border/70 py-1.5 pl-4" data-testid="name-ways">
+    <ul class="space-y-4" :aria-label="t('names.waysOf', { name: entry.name })">
+      <li v-for="way in shown" :key="way.key" class="space-y-2.5 rounded-lg border border-border/80 bg-card/60 p-3">
+        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]" data-testid="name-record">
+          <span class="inline-flex items-center rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-foreground">{{ t("servicePage.reached.record", { type: way.row.type }) }}</span><template v-if="way.row.content">{{ " " }}<span class="rounded bg-muted/50 px-1.5 py-0.5 font-mono text-xs text-foreground">{{ way.row.content }}</span></template><template v-else>{{ t("names.contentHidden") }}</template>
+          <span v-if="way.row.url_path" class="block basis-full text-muted-foreground">{{ t("names.urlPath") }} <span class="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-foreground">{{ way.row.url_path }}</span></span>
+          <span v-for="limit in limitsOf(way)" :key="limit" class="block basis-full text-muted-foreground" data-testid="name-limit">{{ limit }}</span>
         </p>
-        <PathLine :steps="way.steps" :columns="columns" :label="labelOf(way)" :now="now" />
+        <PathLine :steps="way.steps" :columns="columns" :label="labelOf(way)" :now="now" hide-simple-access />
         <p v-for="doubt in ownDoubts(way)" :key="doubt" class="text-xs leading-5 text-warning-text" data-testid="service-doubt">
           <template v-if="isKnown(DOUBTS, doubt)">{{ t(`servicePage.doubt.${doubt}`) }}</template>
           <ServerCode v-else kind="doubt" :code="doubt" />
@@ -67,6 +67,6 @@ function labelOf(way: DrawnWay): string {
       {{ open ? t("servicePage.reached.showFewer", { n: PATHS_SHOWN }) : t("servicePage.reached.showAll", { n: formatCount(all.length) }) }}
       <ChevronDown :class="cn('size-3.5 transition-transform', open && 'rotate-180')" aria-hidden="true" />
     </button>
-    <p v-if="isAnyProxied(all)" class="max-w-prose text-xs leading-5 text-muted-foreground" data-testid="service-doubt">{{ t("servicePage.doubt.proxied") }}</p>
+    <p v-if="isAnyProxied(all)" class="max-w-prose rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs leading-5 text-muted-foreground" data-testid="service-doubt">{{ t("servicePage.doubt.proxied") }}</p>
   </div>
 </template>

@@ -56,11 +56,11 @@ const direct = computed(() => {
     <h2 id="service-reached" class="text-base font-semibold text-foreground">{{ t("servicePage.reached.title") }}</h2>
     <SectionNote :view="view" :none="t('servicePage.reached.none')" :sentences="{ not_visible: t('servicePage.reached.notSeen') }" :now="now" />
     <template v-if="view.state === 'ok'">
-      <!-- Stacked, a path is a block of its own and needs an edge; beside each other the stations are the edge. -->
-      <ul class="space-y-6 max-sm:space-y-5" data-testid="service-paths">
+      <!-- Each path is a clean visual row of connected stage cards. -->
+      <ul class="space-y-3.5" data-testid="service-paths">
         <li v-for="path in shown" :key="path.key" data-place>
           <PathLine :steps="path.steps" :columns="columns" :label="path.title ? t('servicePage.reached.pathOf', { name: path.title }) : t('servicePage.reached.pathHidden')" :now="now" />
-          <p v-for="doubt in ownDoubts(path)" :key="doubt" class="mt-1 text-xs leading-5 text-warning-text" data-testid="service-doubt">
+          <p v-for="doubt in ownDoubts(path)" :key="doubt" class="mt-1.5 text-xs leading-5 text-warning-text" data-testid="service-doubt">
             <template v-if="isKnown(DOUBTS, doubt)">{{ t(`servicePage.doubt.${doubt}`) }}</template>
             <ServerCode v-else kind="doubt" :code="doubt" />
           </p>
@@ -70,14 +70,14 @@ const direct = computed(() => {
         {{ open ? t("servicePage.reached.showFewer", { n: PATHS_SHOWN }) : t("servicePage.reached.showAll", { n: formatCount(all.length) }) }}
         <ChevronDown :class="cn('size-3.5 transition-transform', open && 'rotate-180')" aria-hidden="true" />
       </button>
-      <p v-if="isAnyProxied(shown)" class="max-w-prose text-xs leading-5 text-muted-foreground" data-testid="service-doubt">{{ t("servicePage.doubt.proxied") }}</p>
+      <p v-if="isAnyProxied(shown)" class="max-w-prose rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs leading-5 text-muted-foreground" data-testid="service-doubt">{{ t("servicePage.doubt.proxied") }}</p>
     </template>
-    <div v-if="names" class="text-xs leading-5 text-muted-foreground" data-testid="service-names-gap">
-      <SectionNote class="!text-xs" :view="names" :none="t('servicePage.names.none')" :lead="t('servicePage.names.lead')" :now="now" />
-      <p>{{ t("servicePage.names.provesNothing") }}</p>
-    </div>
-    <div class="space-y-0.5">
-      <p v-if="direct" class="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]" data-testid="service-direct">{{ direct }}</p>
+    <div v-if="names || direct || view.state !== 'refused'" class="space-y-1 rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground">
+      <div v-if="names" data-testid="service-names-gap">
+        <SectionNote class="!text-xs" :view="names" :none="t('servicePage.names.none')" :lead="t('servicePage.names.lead')" :now="now" />
+        <p>{{ t("servicePage.names.provesNothing") }}</p>
+      </div>
+      <p v-if="direct" class="[overflow-wrap:anywhere]" data-testid="service-direct">{{ direct }}</p>
       <NotVisible v-if="view.state !== 'refused'" :codes="notVisible('reached', reached)" />
     </div>
   </section>
