@@ -12,6 +12,8 @@ import { useI18n } from "vue-i18n";
 import type { NameAccess } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 
+import { gapAfter } from "@/lib/textGap";
+
 import { ACCESS_STATES, isKnown } from "../servicePageModel";
 import ServerCode from "./ServerCode.vue";
 import { useServicePageWords } from "./useServicePageWords";
@@ -48,9 +50,9 @@ const details = computed(() => {
 <template>
   <div class="[overflow-wrap:anywhere]" :data-access="access.state" data-testid="name-access">
     <p v-if="state">
-      {{ sentence }}<template v-if="access.reason && !reason">. <ServerCode kind="reason" :code="access.reason" /></template>
+      {{ sentence }}<template v-if="access.reason && !reason">{{ t("servicePage.stop") }}{{ gapAfter(t("servicePage.stop")) }}<ServerCode kind="reason" :code="access.reason" /></template>
     </p>
     <p v-else><ServerCode kind="access" :code="access.state" /></p>
-    <p v-for="detail in details" :key="detail.key">{{ detail.label }} <span class="font-mono text-foreground">{{ detail.text }}</span><template v-if="detail.more">{{ " " }}{{ detail.more }}</template></p>
+    <p v-for="detail in details" :key="detail.key">{{ detail.label }}{{ gapAfter(detail.label) }}<span class="font-mono text-foreground">{{ detail.text }}</span><template v-if="detail.more">{{ " " }}{{ detail.more }}</template></p>
   </div>
 </template>

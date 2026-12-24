@@ -125,6 +125,14 @@ test("a name that is missing proves nothing unless the names are whole", async (
   }
 });
 
+test("the note about names reads as one line in Chinese", async () => {
+  await show({ ...ok(way()), names: { state: "not_known", reason: "unfollowed" } }, "zh-CN");
+  const text = textOf(page!.all("service-names-gap")[0]!);
+  assert.match(text, /^来自 Cloudflare 的域名。未知：有域名没能追踪到终点/);
+  await show({ ...ok(way()), names: { state: "not_known", reason: "a_later_reason" } }, "zh-CN");
+  assert.match(textOf(page!.all("service-names-gap")[0]!), /^来自 Cloudflare 的域名。未知。服务器给出的原因：a_later_reason/);
+});
+
 test("the doubts about a tunnel and an address stand under their own path", async () => {
   await show(ok(way({ doubt: ["tunnel_not_proxied", "address_withheld", "a_later_doubt"] })));
   const doubts = page!.all("service-doubt").map(textOf);

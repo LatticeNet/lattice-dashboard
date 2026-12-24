@@ -3,6 +3,8 @@
 // is what Lattice has, not what a provider in front lets through.
 export default {
   servicePage: {
+    // The end of a sentence that a code follows.
+    stop: ".",
     on: "on",
     machine: "Machine",
     reported: "reported {age} ago",

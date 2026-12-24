@@ -31,6 +31,7 @@ import { bindQueryParam } from "@/composables/useQueryParam";
 import { rowSelector } from "@/composables/routeOpenModel";
 import { formatCount } from "@/lib/format";
 import { withoutSorts } from "@/lib/query/syntax";
+import { joinTexts } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -275,7 +276,7 @@ const CHIP =
 
     <p v-if="missing" class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground" role="status" data-testid="names-missing">
       <CircleHelp class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ t("names.missing", { name: missing }) }}<template v-if="!whole">{{ " " }}{{ t("servicePage.names.provesNothing") }}</template></span>
+      <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ joinTexts(t("names.missing", { name: missing }), whole ? "" : t("servicePage.names.provesNothing")) }}</span>
       <button type="button" class="touch-target rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" :aria-label="t('names.dismiss')" @click="closeMissing">
         <X class="size-4" aria-hidden="true" />
       </button>

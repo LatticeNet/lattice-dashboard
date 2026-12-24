@@ -21,6 +21,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import { formatCount } from "@/lib/format";
+import { gapAfter } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 
 import { HOP_KINDS, PATH_ENDS, STATIONS_ACROSS, isKnown, placeSteps, type PathStep } from "../servicePageModel";
@@ -107,12 +108,12 @@ const isMono = (step: PathStep): boolean => step.kind === "name" || step.kind ==
         <div v-if="detailOf(step) || step.wildcard || step.access || step.gap !== undefined || !isKnown(HOP_KINDS, step.kind)" class="detail">
           <p v-if="!isKnown(HOP_KINDS, step.kind)"><ServerCode kind="kind" :code="step.kind" /></p>
           <p v-if="detailOf(step)">{{ detailOf(step) }}</p>
-          <p v-if="step.wildcard">{{ t("servicePage.reached.wildcard") }} <span class="font-mono text-foreground">{{ step.wildcard }}</span></p>
+          <p v-if="step.wildcard">{{ t("servicePage.reached.wildcard") }}{{ gapAfter(t("servicePage.reached.wildcard")) }}<span class="font-mono text-foreground">{{ step.wildcard }}</span></p>
           <AccessNote v-if="step.access" :access="step.access" :name="step.label" :now="now" />
           <p v-if="step.end && !isKnown(PATH_ENDS, step.end)"><ServerCode kind="end" :code="step.end" /></p>
           <p v-if="step.gap !== undefined" class="text-foreground" data-testid="service-gap">
             <template v-if="step.gap && !reasonOf(step)">
-              <template v-if="!step.end">{{ t("servicePage.reached.gap") }}. </template>
+              <template v-if="!step.end">{{ t("servicePage.reached.gap") }}{{ t("servicePage.stop") }}{{ gapAfter(t("servicePage.stop")) }}</template>
               <ServerCode kind="reason" :code="step.gap" />
             </template>
             <span v-else-if="step.end" class="inline-block first-letter:uppercase">{{ reasonOf(step) ?? t("servicePage.section.noReason") }}</span>

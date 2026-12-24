@@ -1,6 +1,8 @@
 // 单个服务的页面（design 35 S4）。每句话都不超出服务器的回答：“未知”不等于“没有”。
 export default {
   servicePage: {
+    // 后面接代码时句子的结尾。
+    stop: "。",
     on: "位于",
     machine: "机器",
     reported: "{age}前上报",

@@ -270,6 +270,37 @@ test("an alias that is not proxied itself is not called proxied, and still carri
   assert.equal(page!.all("names-proxied").length, 1);
 });
 
+/** The text of each line as it is written: textOf puts a blank around every block, which is what this looks for. */
+const linesOf = (node: TestNode): string[] => {
+  const inside = (at: TestNode): string => (at.tag === "#text" ? at.text : at.tag === "#comment" || at.tag === "svg" ? "" : at.children.map(inside).join(""));
+  return find(node, (at) => (at.tag === "p" || at.tag === "li") && !find(at, (child) => child !== at && /^(p|li|ul)$/.test(child.tag)).length).map(inside);
+};
+
+test("in Chinese no space follows full-width punctuation, and no sentence ends in an ASCII stop", async () => {
+  const later = { ...old, name: "later.example.org", end: "not_known", reason: "a_later_reason", access: { state: "not_known", reason: "a_later_reason" } };
+  const wild = push({ name: "wild.example.org", access: { state: "app", app: "Phones", host: "*.example.org", decisions: ["allow"], paths: ["wild.example.org/health"] }, doubt: ["proxied", "a_later_doubt"], path: [{ kind: "name", label: "wild.example.org", record: "A", proxied: true, wildcard: "*.example.org" }, { kind: "machine", id: "node_a1", label: "edge-01", reason: "a_later_reason" }, push().path[2]!] });
+  const states: Partial<NamesImport>[] = [
+    {},
+    { status: "partial", parts: [whole.parts![0]!, { part: "records", zones: ["example.net"], status: "failed", tried_at: AT, code: 502, message: "status 502" }, { part: "a_later_part", status: "a_later_status", code: 1 }] },
+    { status: "refused", code: "a_later_code", next_at: undefined },
+    { status: "off", code: "a_later_code", next_at: undefined },
+    { status: "a_later_status" },
+  ];
+  for (const state of states) {
+    names = [200, { ...report([old, later, wild], { ...whole, ...state }), cut: true }];
+    await open("/services?view=names&names.row=gone.example.org", "zh-CN");
+    for (let index = 0; index < 3; index += 1) await page!.press("name-toggle", index);
+    const lines = linesOf(page!.all("names-roster")[0]!);
+    assert.ok(lines.length > 20);
+    for (const line of lines) {
+      assert.doesNotMatch(line, /[。：；，、！？]\s+\S/, line);
+      assert.doesNotMatch(line, /[\u4e00-\u9fff]\.(\s|$)/, line);
+    }
+  }
+  const [line] = linesOf(page!.all("names-import-line")[0]!);
+  assert.match(line!, /^10 分钟前从 Cloudflare 读取。此令牌能读取 2 个区域。服务器给出的状态：a_later_status$/);
+});
+
 test("the list speaks Chinese as well, and claims no more in it", async () => {
   await lineOf({}, [old, push()], "zh-CN");
   assert.match(tabs(), /域名 2/);

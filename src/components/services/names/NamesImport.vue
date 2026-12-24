@@ -13,6 +13,7 @@ import { ChevronDown, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-vue-
 
 import type { NamesReport } from "@/lib/api";
 import { formatAge, formatClock, formatCount } from "@/lib/format";
+import { gapAfter, joinTexts } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
@@ -47,7 +48,7 @@ const headline = computed((): string => {
     default: {
       const zones = zoneCount(state.value);
       const line = read ? t("names.import.read", { age: read }) : t("names.import.readBare");
-      return zones === undefined ? line : `${line} ${t("names.import.zones", { n: formatCount(zones) }, zones)}`;
+      return zones === undefined ? line : joinTexts(line, t("names.import.zones", { n: formatCount(zones) }, zones));
     }
   }
 });
@@ -146,7 +147,7 @@ const live = computed(() => (busy.value ? t("names.import.running") : waits.valu
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <p :class="cn('flex min-w-0 max-w-prose items-start gap-1.5 [overflow-wrap:anywhere]', loud ? 'text-foreground' : 'text-muted-foreground')" data-testid="names-import-line">
         <TriangleAlert v-if="loud" class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
-        <span class="min-w-0">{{ headline }}<template v-if="codeOf">{{ " " }}<ServerCode kind="reason" :code="codeOf" /></template><template v-if="!isKnown(IMPORT_STATES, state.status)">{{ " " }}<ServerCode kind="state" :code="state.status" /></template><template v-if="kept">{{ " " }}{{ kept }}</template></span>
+        <span class="min-w-0">{{ headline }}<template v-if="codeOf">{{ gapAfter(headline) }}<ServerCode kind="reason" :code="codeOf" /></template><template v-if="!isKnown(IMPORT_STATES, state.status)">{{ gapAfter(headline) }}<ServerCode kind="state" :code="state.status" /></template><template v-if="kept">{{ codeOf ? " " : gapAfter(headline) }}{{ kept }}</template></span>
       </p>
       <!-- Off with aria-disabled and not disabled: the focus stays on it while the read runs. -->
       <Button
@@ -172,9 +173,9 @@ const live = computed(() => (busy.value ? t("names.import.running") : waits.valu
       <ul class="max-w-prose list-disc space-y-1 ps-9 text-muted-foreground marker:text-warning-text" data-testid="names-import-notes">
         <li v-for="note in shown" :key="note.key" class="[overflow-wrap:anywhere]" :data-part="note.part" :data-problem="note.problem">
           <span class="text-foreground">{{ sentence(note) }}</span>
-          <template v-if="!isKnown(IMPORT_PARTS, note.part)">{{ " " }}<ServerCode kind="kind" :code="note.part" /></template>
-          <template v-if="!isKnown(PART_PROBLEMS, note.problem)">{{ " " }}<ServerCode kind="state" :code="note.problem" /></template>
-          <template v-if="note.code || note.message">{{ " " }}{{ t("names.import.error") }} <span class="font-mono text-xs">{{ [note.code, note.message].filter(Boolean).join(" ") }}</span></template>
+          <template v-if="!isKnown(IMPORT_PARTS, note.part)">{{ gapAfter(sentence(note)) }}<ServerCode kind="kind" :code="note.part" /></template>
+          <template v-if="!isKnown(PART_PROBLEMS, note.problem)">{{ isKnown(IMPORT_PARTS, note.part) ? gapAfter(sentence(note)) : " " }}<ServerCode kind="state" :code="note.problem" /></template>
+          <template v-if="note.code || note.message">{{ isKnown(IMPORT_PARTS, note.part) && isKnown(PART_PROBLEMS, note.problem) ? gapAfter(sentence(note)) : " " }}{{ t("names.import.error") }}{{ gapAfter(t("names.import.error")) }}<span class="font-mono text-xs">{{ [note.code, note.message].filter(Boolean).join(" ") }}</span></template>
         </li>
       </ul>
       <button v-if="folds" type="button" :class="cn(FOLD_BUTTON, 'ms-9')" :aria-expanded="open" @click="open = !open">

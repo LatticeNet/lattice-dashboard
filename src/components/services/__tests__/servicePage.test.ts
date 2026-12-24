@@ -333,6 +333,11 @@ test("a code the console does not know is printed also when another one stands b
   assert.match(text, /State given by the server: a_later_answer Reason given by the server: a_later_cause/);
 });
 
+test("in Chinese a code follows its sentence without a space", async () => {
+  await open(item({ service: bark({ ports: ["tcp/0.0.0.0:443"] }), firewall: { state: "ok", managed: true, default: "drop", listeners: [{ listen: "tcp/0.0.0.0:443", applies: "not_known", reason: "a_later_cause" }] } }), "zh-CN");
+  assert.match(page!.text(), /不知道防火墙对它是否适用。服务器给出的原因：a_later_cause/);
+});
+
 test("nothing found is not nothing there", async () => {
   await open(item({ reached_by: { state: "not_known", reason: "not_visible", not_visible: ["clients", "other_fronts", "a_later_code"] } }));
   assert.match(page!.text(), /No configuration that Lattice reads leads to it\. Something that Lattice cannot see still may\./);

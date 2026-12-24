@@ -7,6 +7,8 @@
 import { computed, toRef } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { gapAfter } from "@/lib/textGap";
+
 import type { SectionView } from "../servicePageModel";
 import ServerCode from "./ServerCode.vue";
 import { useServicePageWords } from "./useServicePageWords";
@@ -32,10 +34,10 @@ const words = useServicePageWords(toRef(props, "now"));
 
 <template>
   <p v-if="view.state !== 'ok'" class="text-sm text-muted-foreground [overflow-wrap:anywhere]" :data-state="view.state" data-testid="service-section-note">
-    <template v-if="lead">{{ lead }}{{ " " }}</template>
+    <template v-if="lead">{{ lead }}{{ gapAfter(lead) }}</template>
     <template v-if="own">{{ own }}</template>
     <!-- No sentence says why there is none, so a reason for it is one the console does not know. -->
-    <template v-else-if="view.state === 'none'">{{ none }}<template v-if="reason">{{ " " }}<ServerCode kind="reason" :code="reason" /></template></template>
+    <template v-else-if="view.state === 'none'">{{ none }}<template v-if="reason">{{ gapAfter(none) }}<ServerCode kind="reason" :code="reason" /></template></template>
     <template v-else-if="view.state === 'refused'">
       <i18n-t v-if="view.scope" keypath="servicePage.section.refused" tag="span" scope="global">
         <template #scope><code class="font-mono text-xs text-foreground">{{ view.scope }}</code></template>
@@ -43,9 +45,9 @@ const words = useServicePageWords(toRef(props, "now"));
       <template v-else>{{ t("servicePage.section.refusedBare") }}</template>
     </template>
     <template v-else-if="words.reason(reason)">{{ t("servicePage.section.notKnown", { reason: words.reason(reason) }) }}</template>
-    <template v-else-if="reason">{{ t("servicePage.reached.gap") }}. <ServerCode kind="reason" :code="reason" /></template>
-    <template v-else-if="code">{{ t("servicePage.reached.gap") }}.</template>
+    <template v-else-if="reason">{{ t("servicePage.reached.gap") }}{{ t("servicePage.stop") }}{{ gapAfter(t("servicePage.stop")) }}<ServerCode kind="reason" :code="reason" /></template>
+    <template v-else-if="code">{{ t("servicePage.reached.gap") }}{{ t("servicePage.stop") }}</template>
     <template v-else>{{ t("servicePage.section.notKnownBare") }}</template>
-    <template v-if="code">{{ " " }}<ServerCode kind="state" :code="code" /></template>
+    <template v-if="code">{{ reason && !words.reason(reason) ? " " : gapAfter(t("servicePage.stop")) }}<ServerCode kind="state" :code="code" /></template>
   </p>
 </template>
