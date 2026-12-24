@@ -23,8 +23,12 @@
  *
  * A server from before S4 has no such page. The first answer says so, and the
  * page gives way to the service's row in the list (serviceRoutes).
+ *
+ * A later 404 says that the service is gone or that this account lost it, and
+ * not which. What was read stays, dimmed, and nothing is signed on it until a
+ * read lands again.
  */
-import { computed, nextTick, ref, shallowRef, watch, type Component } from "vue";
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useNow } from "@vueuse/core";
@@ -37,6 +41,7 @@ import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { useProof } from "@/composables/useProof";
 import { useObjectTitle } from "@/layout/useObjectTitle";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import { serviceListTarget, serviceMarks } from "@/views/fleet/attentionModel";
 
@@ -79,7 +84,7 @@ const id = serviceIdOf(route.params);
 /* ----------------------------------- read ---------------------------------- */
 
 let again = false;
-/** The server answered that there is no such service. It is not asked again every half minute, only by the button. */
+/** The server answered that there is no such service for this account. It is not asked again every half minute, only by the button. */
 const gone = shallowRef<Error>();
 const read = useAsyncData<ServiceItem>(
   (signal) => {
@@ -90,7 +95,11 @@ const read = useAsyncData<ServiceItem>(
   },
   { immediate: servicePagesHere.value, pollInterval: servicePagesHere.value ? SERVICE_POLL_MS : 0 },
 );
+let left = false;
+onScopeDispose(() => (left = true));
+/** A decision can end after the page was left, and nobody is there to read for. */
 function readAgain(): Promise<void> {
+  if (left || !owned.owns()) return Promise.resolve();
   again = true;
   return read.refresh();
 }
@@ -180,7 +189,7 @@ const segments = computed((): ProofSegment[] => {
 
 /* --------------------------------- signing --------------------------------- */
 
-const maySign = computed(() => !!service.value?.balance && auth.can("workload:admin"));
+const maySign = computed(() => !!service.value?.balance && !gone.value && auth.can("workload:admin"));
 const main = computed((): LedgerAction => (service.value && maySign.value ? mainAction(service.value, true) : "view"));
 /** Whether the signature stands under the incidents, settled as the comment at the top says. */
 const signedFirst = ref(false);
@@ -238,11 +247,18 @@ async function afterDecision(): Promise<void> {
   settled = false;
   await readAgain();
   await nextTick();
+  if (left) return;
   if (document.activeElement === document.body) returnFocus()?.focus({ preventScroll: true });
 }
 
 const undeclareOpen = ref(false);
 const undeclaring = ref(false);
+// A decision that is still open was about a service that this account no longer has.
+watch(gone, (now) => {
+  if (!now) return;
+  undeclareOpen.value = false;
+  if (reviewed.value?.action !== "view") reviewOpen.value = false;
+});
 function askUndeclare(): void {
   rememberOpener();
   undeclareOpen.value = true;
@@ -288,23 +304,28 @@ async function confirmUndeclare(): Promise<void> {
               <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span class="min-w-0">{{ reportNote }}</span>
             </p>
-            <p v-if="gone" class="flex flex-wrap items-center gap-x-3 text-sm text-warning-text" role="status" data-testid="service-gone">
-              {{ t("servicePage.missing.now") }}
+            <p v-if="gone" class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-warning-text" role="status" data-testid="service-gone">
+              <span class="min-w-0 max-w-prose">
+                <span class="block font-medium">{{ t("servicePage.missing.title") }}</span>
+                <span class="block">{{ t("servicePage.missing.text") }} {{ t("servicePage.missing.now") }}</span>
+              </span>
               <Button variant="outline" size="sm" type="button" @click="readAgain">{{ t("servicePage.actions.readAgain") }}</Button>
             </p>
           </template>
         </PageHeader>
 
-        <ServiceIncidents :incidents="item.incidents" :checks="item.checks" :now="now" />
-        <ServiceSignature v-if="signedFirst" :service="service" @review="review" />
-        <ServiceReached :reached="item.reached_by" :service="service" :now="now" />
-        <ServiceReaches :reaches="item.reaches" :now="now" />
-        <ServicePorts :item="item" :now="now" />
-        <ServiceCertificates v-if="showsCertificates(item)" :item="item" :now="now" />
-        <!-- Down here the button of the header is off screen, so the section has its own. -->
-        <ServiceSignature v-if="!signedFirst" :service="service" :action="main" @review="review" />
-        <ServiceChecks :checks="item.checks" :now="now" />
-        <ServiceMachineCost :item="item" :now="now" />
+        <div :class="cn('space-y-6', gone && 'opacity-70')" :data-outdated="!!gone || undefined" data-testid="service-sections">
+          <ServiceIncidents :incidents="item.incidents" :checks="item.checks" :now="now" />
+          <ServiceSignature v-if="signedFirst" :service="service" @review="review" />
+          <ServiceReached :reached="item.reached_by" :service="service" :now="now" />
+          <ServiceReaches :reaches="item.reaches" :now="now" />
+          <ServicePorts :item="item" :now="now" />
+          <ServiceCertificates v-if="showsCertificates(item)" :item="item" :now="now" />
+          <!-- Down here the button of the header is off screen, so the section has its own. -->
+          <ServiceSignature v-if="!signedFirst" :service="service" :action="main" @review="review" />
+          <ServiceChecks :checks="item.checks" :now="now" />
+          <ServiceMachineCost :item="item" :now="now" />
+        </div>
       </div>
     </template>
 

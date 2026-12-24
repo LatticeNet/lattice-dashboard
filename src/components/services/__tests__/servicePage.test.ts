@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { createPinia, setActivePinia, type Pinia } from "pinia";
 
+import en from "@/i18n/locales/en/fleet";
 import type { FleetService, ServiceItem, ServiceProposal, ServiceReport } from "@/lib/api";
 import type { clearGetCache as ClearGetCache } from "@/lib/api/client";
 import type * as Routes from "@/components/services/serviceRoutes";
@@ -14,6 +15,7 @@ import type { useAuthStore as UseAuth } from "@/stores/auth";
 import { textOf, viewMounter, type Mounted, type TestNode } from "@/testing/mountView";
 
 const view = await viewMounter();
+const find = (root: TestNode, is: (node: TestNode) => boolean): TestNode[] => [...(is(root) ? [root] : []), ...root.children.flatMap((child) => find(child, is))];
 const { useAuthStore } = await view.load<{ useAuthStore: typeof UseAuth }>("/src/stores/auth.ts");
 const { clearGetCache } = await view.load<{ clearGetCache: typeof ClearGetCache }>("/src/lib/api/client.ts");
 const { forgetServicePages, noteNoServicePages } = await view.load<typeof Routes>("/src/components/services/serviceRoutes.ts");
@@ -128,8 +130,7 @@ const openList = async (query = "") => {
 };
 /** Enter in the search field, as the bar tells its page. */
 const enter = async () => {
-  const find = (node: TestNode): TestNode | undefined => (node.props.onEnter ? node : node.children.map(find).find(Boolean));
-  (find(page!.root)!.props.onEnter as () => void)();
+  (find(page!.root, (node) => !!node.props.onEnter)[0]!.props.onEnter as () => void)();
   await new Promise((resolve) => setTimeout(resolve, 20));
 };
 
@@ -473,18 +474,48 @@ test("a later read that fails keeps what is known, and the next one that lands g
   assert.equal(steps().length, 4);
 });
 
-test("a service that vanished stays readable, says so, and is not asked for every half minute", async () => {
+const menuItem = (key: string) => (find(page!.root, (node) => Array.isArray(node.props.items))[0]!.props.items as { key: string; run?: () => void }[]).find((entry) => entry.key === key);
+
+test("a service that is gone or lost to the account stays readable, dimmed, and cannot be signed until it is read again", async () => {
   const read = await openPolled();
+  assert.equal(page!.all("service-sections")[0]!.props["data-outdated"], undefined);
+  await page!.press("service-signed-act");
+  assert.equal(page!.all("service-review").length, 1);
   const missing: typeof answer = [404, JSON.stringify({ error: { code: "not_found", message: "service not found" } })];
   await read(missing);
-  assert.equal(page!.all("service-gone").length, 1);
+  assert.match(textOf(page!.all("service-gone")[0]!), /^No such service here It is neither listed nor signed, or this account may not read its machine\./);
+  assert.equal(page!.all("service-sections")[0]!.props["data-outdated"], true);
   assert.equal(steps().length, 4);
+  assert.equal(page!.all("service-review").length, 0, "the open decision is closed");
+  for (const button of ["service-main-action", "service-signed-act"]) assert.equal(page!.all(button).length, 0, button);
+  assert.equal(menuItem("sign"), undefined);
+  assert.ok(menuItem("list"));
   await read(missing);
   assert.equal(sent.length, 2, "the second 404 was not asked for");
   answer = item();
   await page!.pressLabel("Read again");
   assert.equal(sent.length, 3);
   assert.equal(page!.all("service-gone").length, 0);
+  assert.equal(page!.all("service-sections")[0]!.props["data-outdated"], undefined);
+  assert.equal(page!.all("service-signed-act").length, 1);
+});
+
+test("a signature that is removed after the page was left asks for nothing more", async () => {
+  await open(item({ service: bark({ balance: "ok", ownership: "declared", declaration: signed }) }));
+  const real = globalThis.fetch;
+  let finish = () => {};
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    if (init?.method === "POST") await new Promise<void>((resolve) => (finish = resolve));
+    return real(path, init);
+  }) as typeof fetch;
+  menuItem("undeclare")!.run!();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await page!.pressLabel(en.fleet.services.signing.undeclare.confirm);
+  page!.unmount();
+  page = undefined;
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(sent.map((line) => line.split("?")[0]), ["GET /api/services/item", "POST /api/services/undeclare"]);
 });
 
 test("a rule in Chinese has a space beside an address and none between its own words", async () => {

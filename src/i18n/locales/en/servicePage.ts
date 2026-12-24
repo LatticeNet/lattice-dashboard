@@ -249,7 +249,7 @@ export default {
     missing: {
       title: "No such service here",
       text: "It is neither listed nor signed, or this account may not read its machine.",
-      now: "The server no longer has this service. What is below is the last answer.",
+      now: "What is below was last read before that, and nothing can be signed until it is read again.",
     },
     failed: {
       title: "The service was not read",
