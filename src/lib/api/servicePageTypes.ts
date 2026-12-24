@@ -23,9 +23,23 @@ export interface ServiceSection {
   not_visible?: Code<"clients" | "other_fronts" | "outgoing" | "provider_firewall" | "list_cut" | "more_paths" | "vpn_lines" | "more_listeners">[];
 }
 
+/** What Cloudflare Access does with a name. `app` and `host` are the application with the most specific host. */
+export interface NameAccess {
+  /** "bypass": an application covers the name, and one of its policies lets requests through without a login, some or all. "paths": only single paths of the name are covered. "none": from a complete list. */
+  state: Code<"app" | "bypass" | "paths" | "none" | "no_effect" | "not_known">;
+  reason?: string;
+  app?: string;
+  host?: string;
+  /** Cloudflare's words: allow, deny, non_identity, bypass. */
+  decisions?: string[];
+  /** Paths that have a rule of their own, or are public. */
+  paths?: string[];
+}
+
 /** One step from outside to the service. `how` and `at` describe the step that leads into it; `reason` stands in place of `how` when nobody saw that step. */
 export interface ServiceHop {
-  kind: Code<"name" | "machine" | "service" | "tunnel" | "hidden">;
+  kind: Code<"name" | "machine" | "service" | "tunnel" | "outside" | "hidden">;
+  /** A tunnel that leads through a machine this account may not read has neither `id` nor `label`. */
   id?: string;
   label?: string;
   /** The address or port a front listens on. */
@@ -39,7 +53,9 @@ export interface ServiceHop {
   /** A name's DNS record. */
   record?: string;
   proxied?: boolean;
-  access?: { state: Code<"ok" | "none" | "bypass" | "no_effect" | "not_known">; reason?: string; app?: string };
+  /** The wildcard record that answers for a name without one of its own. */
+  wildcard?: string;
+  access?: NameAccess;
 }
 
 export interface ServicePath {
@@ -48,7 +64,7 @@ export interface ServicePath {
   end: Code<"service" | "machine" | "outside" | "nowhere" | "not_known">;
   /** Why it does not end at a service. */
   reason?: string;
-  doubt?: Code<"proxied" | "front_not_running">[];
+  doubt?: Code<"proxied" | "front_not_running" | "tunnel_not_proxied" | "address_withheld">[];
   hops: ServiceHop[];
 }
 
@@ -69,6 +85,8 @@ export interface ServiceReachedBy extends ServiceSection {
   paths?: ServicePath[];
   machines?: ServiceMachineLink[];
   forwards?: ServiceForward[];
+  /** Whether the names from Cloudflare are whole. With anything but "ok" a name that is missing proves nothing. Left out by a server that does not read them. */
+  names?: ServiceSection;
 }
 
 export interface ServiceReach {

@@ -149,7 +149,7 @@ function cloudflarePaths(row: FleetService): ServicePath[] {
   return [
     { name: "push.example.org", end: "service", doubt: ["proxied"], hops: [{ kind: "name", label: "push.example.org", record: "A", proxied: true, access: { state: "not_known", reason: "permission" } }, machineOf(row, cloudflare()), nginxHop(), selfHop(row)] },
     { name: "bark.example.org", end: "service", hops: [{ kind: "name", label: "bark.example.org", record: "CNAME", proxied: false, access: { state: "no_effect" } }, machineOf(row, cloudflare()), nginxHop(), selfHop(row)] },
-    { name: "notify.example.net", end: "service", doubt: ["proxied"], hops: [{ kind: "name", label: "notify.example.net", record: "CNAME", proxied: true, access: { state: "ok", app: "Phones" } }, { kind: "tunnel", id: "tunnel_a1", label: "edge tunnel", ...cloudflare() }, machineOf(row, cloudflare()), selfHop(row, cloudflare())] },
+    { name: "notify.example.net", end: "service", doubt: ["proxied"], hops: [{ kind: "name", label: "notify.example.net", record: "CNAME", proxied: true, access: { state: "app", app: "Phones", host: "notify.example.net", decisions: ["allow"] } }, { kind: "tunnel", id: "tunnel_a1", label: "edge tunnel", ...cloudflare() }, machineOf(row, cloudflare()), selfHop(row, cloudflare())] },
   ];
 }
 

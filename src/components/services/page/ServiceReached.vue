@@ -32,6 +32,13 @@ const folds = computed(() => all.value.length > PATHS_SHOWN);
 const shown = computed(() => (folds.value && !open.value ? all.value.slice(0, PATHS_SHOWN) : all.value));
 const columns = computed(() => columnsOf(shown.value));
 
+/** Whether a name can lead here that is not listed. A server that reads no names leaves the section out, and then nothing is said. */
+const names = computed(() => {
+  const section = props.reached?.names;
+  const found = section && sectionView(section);
+  return found && found.state !== "ok" ? found : undefined;
+});
+
 /** What the service opens itself beyond the machine, which needs no path to be reachable. */
 const direct = computed(() => {
   const beyond = summarizePorts(props.service.ports, Infinity).all.filter((group) => group.reach !== "local");
@@ -65,6 +72,10 @@ const direct = computed(() => {
       </button>
       <p v-if="isAnyProxied(shown)" class="max-w-prose text-xs leading-5 text-muted-foreground" data-testid="service-doubt">{{ t("servicePage.doubt.proxied") }}</p>
     </template>
+    <div v-if="names" class="text-xs leading-5 text-muted-foreground" data-testid="service-names-gap">
+      <SectionNote class="!text-xs" :view="names" :none="t('servicePage.names.none')" :lead="t('servicePage.names.lead')" :now="now" />
+      <p>{{ t("servicePage.names.provesNothing") }}</p>
+    </div>
     <div class="space-y-0.5">
       <p v-if="direct" class="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]" data-testid="service-direct">{{ direct }}</p>
       <NotVisible v-if="view.state !== 'refused'" :codes="notVisible('reached', reached)" />

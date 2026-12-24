@@ -17,6 +17,8 @@ const props = defineProps<{
   none: string;
   /** Whole sentences of this section for a reason, where "Not known: ..." would say too little. */
   sentences?: Readonly<Record<string, string>>;
+  /** Said before the note, where it stands inside a section and is about a part of it. */
+  lead?: string;
   now: number;
 }>();
 
@@ -30,6 +32,7 @@ const words = useServicePageWords(toRef(props, "now"));
 
 <template>
   <p v-if="view.state !== 'ok'" class="text-sm text-muted-foreground [overflow-wrap:anywhere]" :data-state="view.state" data-testid="service-section-note">
+    <template v-if="lead">{{ lead }}{{ " " }}</template>
     <template v-if="own">{{ own }}</template>
     <!-- No sentence says why there is none, so a reason for it is one the console does not know. -->
     <template v-else-if="view.state === 'none'">{{ none }}<template v-if="reason">{{ " " }}<ServerCode kind="reason" :code="reason" /></template></template>

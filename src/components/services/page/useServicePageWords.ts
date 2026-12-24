@@ -5,7 +5,7 @@ import type { RouteLocationRaw } from "vue-router";
 
 import { formatAge } from "@/lib/format";
 
-import { SOURCES, isKnown, reasonGroup, type Source } from "../servicePageModel";
+import { RECORD_REASONS, SOURCES, isKnown, reasonGroup, type Source } from "../servicePageModel";
 import { SERVICES_PATH, servicePagesHere, servicePath } from "../serviceRoutes";
 import { serviceListParams } from "../serviceRosterModel";
 import { useSigningWords } from "../useSigningWords";
@@ -16,8 +16,9 @@ export function useServicePageWords(now: Readonly<Ref<number>>) {
 
   const age = (at: string | undefined): string => (Number.isNaN(Date.parse(at ?? "")) ? "" : formatAge(now.value - Date.parse(at!), locale.value));
 
-  /** A reason as the second half of a sentence; undefined for a code that has none and is printed as it is. */
-  function reason(code: string | undefined): string | undefined {
+  /** A reason as the second half of a sentence; undefined for a code that has none and is printed as it is. `ofRecord`: about a record and its address (RECORD_REASONS). */
+  function reason(code: string | undefined, ofRecord = false): string | undefined {
+    if (ofRecord && isKnown(RECORD_REASONS, code)) return t(`servicePage.recordReason.${code}`);
     const group = code ? reasonGroup(code) : undefined;
     if (!group) return undefined;
     return group === "page" ? t(`servicePage.reason.${code}`) : signing.because(code!);
@@ -33,5 +34,5 @@ export function useServicePageWords(now: Readonly<Ref<number>>) {
   /** A service's row in the list of all of them. */
   const listTarget = (id: string): RouteLocationRaw => ({ path: SERVICES_PATH, query: { [serviceListParams("services").row]: id } });
 
-  return { age, listTarget, machineTarget, reason, serviceTarget, sourceWord };
+  return { age, day: signing.day, listTarget, machineTarget, reason, serviceTarget, sourceWord };
 }
