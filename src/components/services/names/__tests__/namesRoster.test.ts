@@ -36,6 +36,8 @@ const services: ServiceReport = { services: [], coverage: [], totals: { services
 
 type Answer = [status: number, body: unknown, headers?: Record<string, string>];
 const realFetch = globalThis.fetch;
+const realSetInterval = globalThis.setInterval;
+const clocks: ReturnType<typeof setInterval>[] = [];
 let pinia: Pinia;
 let page: Mounted | undefined;
 let sent: string[] = [];
@@ -52,6 +54,11 @@ beforeEach(() => {
   clearGetCache();
   forgetNoNames();
   sent = [];
+  globalThis.setInterval = ((...given: Parameters<typeof realSetInterval>) => {
+    const clock = realSetInterval(...given);
+    clocks.push(clock);
+    return clock;
+  }) as typeof setInterval;
   names = [200, report()];
   readNow = [202, { import: { ...whole, next_at: undefined } }];
   globalThis.fetch = (async (path: string, init?: RequestInit) => {
@@ -62,14 +69,25 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 afterEach(() => {
-  page?.unmount();
-  page = undefined;
-  globalThis.fetch = realFetch;
+  try {
+    close();
+  } finally {
+    globalThis.fetch = realFetch;
+    // A view that failed while it was drawn cannot be unmounted, and its clock would keep this file from ending.
+    for (const one of clocks.splice(0)) clearInterval(one);
+    globalThis.setInterval = realSetInterval;
+  }
 });
 after(() => view.close());
 
+/** Lets go of the page first, so one that does not unmount fails its own case only. */
+function close(): void {
+  const before = page;
+  page = undefined;
+  before?.unmount();
+}
 const open = async (url = "/services?view=names", locale: "en" | "zh-CN" = "en") => {
-  page?.unmount();
+  close();
   clearGetCache();
   return (page = await view.mount("/src/views/platform/CloudServicesView.vue", {}, { pinia, locale, url }));
 };
