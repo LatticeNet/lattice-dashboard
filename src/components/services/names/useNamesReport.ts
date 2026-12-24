@@ -9,13 +9,14 @@
  */
 import { computed, onScopeDispose, ref, watch, type ComputedRef, type Ref } from "vue";
 import { useDocumentVisibility } from "@vueuse/core";
+import { useI18n } from "vue-i18n";
 
 import { ApiError, api, isOrderNotSent, type NamesReport } from "@/lib/api";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
 import { useAuthStore } from "@/stores/auth";
 
 import { isImportBusy } from "./namesModel";
-import { mayReadNames, readNames } from "./namesRoutes";
+import { UNREADABLE, mayReadNames, readNames } from "./namesRoutes";
 
 export const NAMES_POLL_MS = 60_000;
 export const NAMES_FOLLOW_MS = 3_000;
@@ -38,14 +39,19 @@ export interface NamesSource {
 
 export function useNamesReport(onScreen: () => boolean): NamesSource {
   const auth = useAuthStore();
+  const { t } = useI18n();
   const visibility = useDocumentVisibility();
   const may = computed(() => mayReadNames(auth));
 
   let triedAt = 0;
   const report = useAsyncData<NamesReport>(
-    (signal) => {
+    async (signal) => {
       triedAt = Date.now();
-      return readNames(auth.principal?.actor_id, { signal });
+      try {
+        return await readNames(auth.principal?.actor_id, { signal });
+      } catch (error) {
+        throw error instanceof ApiError && error.code === UNREADABLE ? new Error(t("names.unreadable")) : error;
+      }
     },
     { immediate: may.value },
   );

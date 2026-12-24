@@ -15,6 +15,7 @@ export default {
     wayLabel: "{path}：{which}",
     missing: "列表里没有 {name}。",
     dismiss: "关闭提示",
+    unreadable: "服务器有应答，但内容不是域名列表。",
     columns: { name: "域名", end: "通向", access: "Cloudflare Access" },
     class: {
       all: "全部",

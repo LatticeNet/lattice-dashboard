@@ -16,6 +16,7 @@ export default {
     wayLabel: "{path}: {which}",
     missing: "{name} is not in this list.",
     dismiss: "Close the note",
+    unreadable: "The server answered, but not with a list of names.",
     columns: { name: "Name", end: "Leads to", access: "Cloudflare Access" },
     class: {
       all: "All",

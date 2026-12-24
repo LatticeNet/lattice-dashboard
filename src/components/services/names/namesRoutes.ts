@@ -40,10 +40,40 @@ export function mayReadNames(account: Account): boolean {
   return account.can("inventory:read") && (!machines.length || machines.includes("*")) && !namesAbsent(account.principal?.actor_id);
 }
 
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const hasTexts = (value: Json, keys: readonly string[]): boolean => keys.every((key) => typeof value[key] === "string");
+const listsOnly = (value: Json, keys: readonly string[]): boolean => keys.every((key) => value[key] === undefined || Array.isArray(value[key]));
+
+const isPart = (part: unknown): boolean => isObject(part) && hasTexts(part, ["part", "status"]) && listsOnly(part, ["zones"]);
+const isRow = (row: unknown): boolean =>
+  isObject(row) &&
+  hasTexts(row, ["name", "type", "zone", "content", "end"]) &&
+  listsOnly(row, ["doubt"]) &&
+  isObject(row.access) &&
+  hasTexts(row.access, ["state"]) &&
+  listsOnly(row.access, ["decisions", "paths"]) &&
+  Array.isArray(row.path) &&
+  row.path.every((hop) => isObject(hop) && hasTexts(hop, ["kind"]));
+
+/** Whether an answer has what the tab, the list and the palette read without asking. A proxy or a server at fault can answer 200 with anything. */
+export function isNamesReport(value: unknown): value is NamesReport {
+  if (!isObject(value) || !isObject(value.import) || !hasTexts(value.import, ["status"])) return false;
+  const { parts } = value.import;
+  return (parts === undefined || (Array.isArray(parts) && parts.every(isPart))) && Array.isArray(value.names) && value.names.every(isRow);
+}
+/** The code of the error for an answer that is no list of names. */
+export const UNREADABLE = "names_unreadable";
+
 /** The one read of the names, for the tab and for the palette. */
 export async function readNames(actor: string | undefined, options?: RequestOptions): Promise<NamesReport> {
   try {
-    return await api.names.list(options);
+    // yagni: the whole list in one answer, also for the count on the tab. Fine for the
+    // sixty names there are; at the limit of 10,000 it is about 7 MB for each opening of
+    // the services page. Then read it on the Names layer only, and leave the count out.
+    const report: unknown = await api.names.list(options);
+    if (!isNamesReport(report)) throw new ApiError(200, UNREADABLE, "The answer of the server is not a list of names.");
+    return report;
   } catch (error) {
     if (isRouteMissing(error)) serverHasNone.value = true;
     else if (error instanceof ApiError && error.isForbidden) refusedTo.value = actor;

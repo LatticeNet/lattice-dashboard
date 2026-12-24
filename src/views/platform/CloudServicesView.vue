@@ -56,8 +56,9 @@ const canWrite = computed(() => auth.can("workload:admin") && !isConfined.value)
 const CLOUD_LAYERS = ["services", "names", "workloads", "databases", "routes", "sdk"] as const;
 type CloudLayer = (typeof CLOUD_LAYERS)[number];
 // Names are there for an account that may read them on a server that has them.
-// The first answer decides it; until then a link to them waits on their layer,
-// and the row of layers does not offer them.
+// The first answer decides it, and a failure is no answer: the tab is there and
+// says so. Until then a link to them waits on their layer, and the row of layers
+// does not offer them.
 const names = useNamesReport((): boolean => layer.value === "names");
 const layer = useLayer<CloudLayer>(
   () => (names.may.value ? CLOUD_LAYERS : CLOUD_LAYERS.filter((entry) => entry !== "names")),
@@ -121,7 +122,7 @@ const tabs = computed<LayerTab<CloudLayer>[]>(() => {
       count: signatures.value ? listedCount(signatures.value.services) : totals?.services,
       tone: totals?.failed ? "destructive" : totals?.flapping || totals?.drifted || totals?.gone || totals?.returned ? "warning" : "default",
     },
-    ...(names.may.value && (names.report.data.value || layer.value === "names")
+    ...(names.may.value && (names.report.data.value || names.report.error.value || layer.value === "names")
       ? [{ value: "names" as const, label: t("platform.cloud.tabs.names"), count: nameTotals.value?.names, tone: nameTotals.value?.nowhere ? ("warning" as const) : ("default" as const) }]
       : []),
     { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
@@ -239,7 +240,7 @@ async function refreshAll() {
   const tasks: Promise<unknown>[] = [workloads.refresh(), databases.refresh(), routes.refresh()];
   if (canReadOverview.value) tasks.push(overview.refresh());
   if (canReadNodes.value) tasks.push(services.report.refresh());
-  if (names.may.value && layer.value === "names") tasks.push(names.report.refresh());
+  if (names.may.value && (layer.value === "names" || names.report.error.value)) tasks.push(names.report.refresh());
   await Promise.all(tasks);
 }
 

@@ -18,6 +18,8 @@
  *   ?server=old          the server that is live before names: 404
  *   ?server=refuses      403 for an account whose scopes would allow it
  *   ?server=broken       502 from the second read on; ?server=down from the first
+ *   ?server=flaky        502 for the first read only, so Retry brings the list
+ *   ?server=shapeless    200 with a body that has no names
  *   ?role=reader         reads names and may not ask for a read; none: may not read names; confined: some machines only;
  *                        nonodes: may not read the machines
  *   ?names.q=, ?names.end=, ?names.row=   the list's own address
@@ -64,7 +66,8 @@ async function list(options: RequestOptions = {}): Promise<NamesReport> {
   options.signal?.throwIfAborted();
   if (SERVER === "old") throw new ApiError(404, "404", "404 page not found");
   if (SERVER === "refuses") throw new ApiError(403, "capability_denied", "names are listed for the whole fleet; this token is restricted to specific nodes", "req-harness-names");
-  if (SERVER === "down" || (SERVER === "broken" && mine > 1)) throw new ApiError(502, "bad_gateway", "names read failed: upstream timed out after 10s", "req-harness-names");
+  if (SERVER === "down" || (SERVER === "broken" && mine > 1) || (SERVER === "flaky" && mine === 1)) throw new ApiError(502, "bad_gateway", "names read failed: upstream timed out after 10s", "req-harness-names");
+  if (SERVER === "shapeless") return {} as NamesReport;
   return { as_of: new Date().toISOString(), import: state(), names: nameRows(mine), ...(NAMES_SWITCHES.has("cut") && { cut: true }) };
 }
 

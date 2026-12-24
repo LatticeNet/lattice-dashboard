@@ -357,6 +357,44 @@ test("an address behind NAT is not said to be something that Lattice did not see
   assert.match(textOf(rows()[0]!), /在 NAT 之后/);
 });
 
+test("an answer that is no list of names is a failure in words, and the page around it works", async () => {
+  const good = report();
+  const bodies: Record<string, unknown> = {
+    "no field": {},
+    "a page": "<!doctype html><title>Sign in</title>",
+    "no names": { as_of: AS_OF, import: whole },
+    "a row without access": { ...good, names: [{ ...old, access: undefined }] },
+    "a row without a path": { ...good, names: [{ ...old, path: undefined }] },
+    "parts that are no list": { ...good, import: { ...whole, parts: {} } },
+  };
+  for (const [what, body] of Object.entries(bodies)) {
+    names = [200, body];
+    await open("/services");
+    assert.match(tabs(), /All services.*Names.*Workloads/, what);
+    assert.equal(page!.all("service-roster").length, 1, what);
+    await open();
+    assert.match(textOf(page!.all("names-roster")[0]!), /The server answered, but not with a list of names\. Retry$/, what);
+  }
+  await open(undefined, "zh-CN");
+  assert.match(textOf(page!.all("names-roster")[0]!), /服务器有应答，但内容不是域名列表。/);
+});
+
+test("a first read that fails leaves the tab, says so and can be tried again", async () => {
+  for (const status of [401, 409, 429, 500]) {
+    names = [status, { error: { code: "later", message: `no luck ${status}` } }];
+    await open("/services");
+    assert.match(tabs(), /Names Workloads/, `${status}: the tab, and no count`);
+    await open();
+    assert.match(textOf(page!.all("names-roster")[0]!), new RegExp(`no luck ${status} Retry$`));
+  }
+  const before = asked();
+  names = [200, report()];
+  await page!.pressLabel("Retry");
+  assert.equal(asked(), before + 1);
+  assert.equal(rows().length, 2);
+  assert.match(tabs(), /Names 2/);
+});
+
 test("two reasons why a name is not known stand under one not known", async () => {
   const silent: NameRow = { ...old, was: undefined, end: "not_known", reason: "node_silent" };
   const path = push().path.slice(0, 2);
