@@ -53,7 +53,7 @@ function find(id: string): ApprovalView | undefined {
 // A read-only operator must be able to see the explanation and be told plainly
 // that the exits are not theirs to take.
 const READ_ONLY_SCOPES = ["node:read", "approval:read", "task:read", "audit:read"];
-const FULL_SCOPES = [...READ_ONLY_SCOPES, "group:read", "network:apply", "network:plan", "node:admin", "netpolicy:admin", "proxy:admin", "sshguard:admin"];
+const FULL_SCOPES = [...READ_ONLY_SCOPES, "group:read", "network:apply", "network:plan", "node:admin", "netpolicy:admin", "proxy:admin", "sshguard:admin", "service:write"];
 
 const principal: Principal = {
   actor_id: "cdcd",
@@ -86,7 +86,7 @@ export const api = {
       // that one was sent, which is the console's half of the contract.
       if (!plan_sha256) return Promise.reject(new Error("plan_sha256 is required"));
       // The server's refusal (server.go): these kinds must queue their apply.
-      if (!queue_apply && (approval.plugin === "singbox-lineuser" || approval.plugin === "singbox-managedline")) {
+      if (!queue_apply && (approval.plugin === "singbox-lineuser" || approval.plugin === "singbox-managedline" || approval.plugin === "service" || !!approval.token_id)) {
         return Promise.reject(new Error(`${approval.plugin} approvals must queue their apply task: approve with queue_apply, since an approval approved without one can never be applied`));
       }
       if (!queue_apply && isLineChain(approval)) return Promise.reject(new Error("line chain approvals must atomically queue their apply task"));

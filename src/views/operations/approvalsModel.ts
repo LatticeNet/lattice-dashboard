@@ -22,6 +22,7 @@
 
 import { isOrderNotSent } from "@/lib/api/orders";
 import { approvalActionPrefix, approvalKind } from "@/lib/approvalKind";
+import { shortId } from "@/lib/format";
 
 export { approvalActionPrefix };
 
@@ -37,6 +38,8 @@ export interface ApprovalEventItem {
   plan?: string;
   status: string;
   actor_id?: string;
+  token_id?: string;
+  token_name?: string;
   created_at?: string;
 }
 
@@ -53,6 +56,8 @@ export interface ApprovalEventGroup<T extends ApprovalEventItem = ApprovalEventI
   key: string;
   /** Normalized writer. Never empty ("unknown" fallback). */
   writer: string;
+  /** Token attribution display label (`token_name` or shortened `token_id`) when proposed via bearer token. */
+  tokenLabel?: string;
   plugin: string;
   actionPrefix: string;
   transition?: VersionTransition;
@@ -95,6 +100,18 @@ export function isApprovalEventGroupable(item: Pick<ApprovalEventItem, "status">
 export function approvalWriter(item: Pick<ApprovalEventItem, "actor_id">): string {
   const writer = (item.actor_id ?? "").trim();
   return writer || UNKNOWN_WRITER;
+}
+
+/**
+ * Display name for the proposing bearer token (`token_name || shortId(token_id)`),
+ * or `""` when the plan was proposed from an interactive operator session.
+ */
+export function approvalTokenLabel(item: { token_id?: string; token_name?: string }): string {
+  const name = (item.token_name ?? "").trim();
+  if (name) return name;
+  const id = (item.token_id ?? "").trim();
+  if (id) return shortId(id);
+  return "";
 }
 
 function unquote(value: string): string {
@@ -181,8 +198,16 @@ export function approvalEventTitle(
  * differ only by method. The known kind joins the key so each gets its own
  * card under its own title.
  */
-function groupKey(writer: string, plugin: string, actionPrefix: string, kind: string, transition?: VersionTransition): string {
-  return [writer, plugin, actionPrefix, kind, transition ? `${transition.current}→${transition.target}` : ""].join("|");
+function groupKey(
+  writer: string,
+  plugin: string,
+  actionPrefix: string,
+  kind: string,
+  transition?: VersionTransition,
+  tokenIdentity?: string,
+): string {
+  const base = [writer, plugin, actionPrefix, kind, transition ? `${transition.current}→${transition.target}` : ""].join("|");
+  return tokenIdentity ? `${base}|token:${tokenIdentity}` : base;
 }
 
 /**
@@ -194,15 +219,18 @@ export function groupApprovalsIntoEvents<T extends ApprovalEventItem>(items: rea
   for (const item of items) {
     if (!isApprovalEventGroupable(item)) continue;
     const writer = approvalWriter(item);
+    const tokenIdentity = (item.token_id ?? "").trim() || (item.token_name ?? "").trim();
+    const tokenLabel = approvalTokenLabel(item);
     const prefix = approvalActionPrefix(item.action);
     const transition = item.plugin === "agentupdate" ? parseAgentUpdatePlan(item.plan ?? "").transition : undefined;
-    const key = groupKey(writer, item.plugin, prefix, approvalKind(item) ?? "", transition);
+    const key = groupKey(writer, item.plugin, prefix, approvalKind(item) ?? "", transition, tokenIdentity);
     let group = groups.get(key);
     if (!group) {
       const { titleKind, title } = approvalEventTitle(item.plugin, prefix, transition);
       group = {
         key,
         writer,
+        ...(tokenLabel ? { tokenLabel } : {}),
         plugin: item.plugin,
         actionPrefix: prefix,
         transition,
@@ -210,7 +238,7 @@ export function groupApprovalsIntoEvents<T extends ApprovalEventItem>(items: rea
         title,
         items: [],
         newestCreatedAt: "",
-        isSystem: writer === SYSTEM_WRITER,
+        isSystem: writer === SYSTEM_WRITER && !tokenIdentity,
       };
       groups.set(key, group);
     }

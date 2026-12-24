@@ -78,3 +78,15 @@ test("vpn:probe is grantable and implied only by its own domain", () => {
   assert.equal(allowsScopeGrant(["vpn:*"], "vpn:*"), true, "vpn:* is a valid wildcard once vpn:probe exists");
   assert.equal(allowsScopeGrant(["*"], "vpn:probe"), true);
 });
+
+test("service:write is grantable, satisfied by workload:admin, and does not grant workload:admin", () => {
+  assert.ok(SCOPE_CATALOG.includes("service:write"));
+  assert.equal(allowsRuntimeScope(["service:write"], "service:write"), true);
+  assert.equal(allowsRuntimeScope(["workload:admin"], "service:write"), true);
+  assert.equal(allowsRuntimeScope(["*"], "service:write"), true);
+  assert.equal(allowsRuntimeScope(["service:*"], "service:write"), true);
+  assert.equal(allowsRuntimeScope(["service:write"], "workload:admin"), false);
+  assert.equal(allowsRuntimeScope(["workload:read"], "service:write"), false);
+  assert.equal(allowsScopeGrant(["service:write"], "service:write"), true);
+  assert.equal(allowsScopeGrant(["*"], "service:write"), true);
+});

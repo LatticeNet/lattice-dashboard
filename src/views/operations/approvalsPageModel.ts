@@ -199,8 +199,8 @@ export function nextToReview(order: readonly ReviewItem[], decided: { id: string
  * fails with that 400. Change both together.
  */
 
-/** Plugins refused by name (singBoxLineUserPlugin, singBoxManagedLinePlugin). */
-export const QUEUE_REQUIRED_PLUGINS = ["singbox-lineuser", "singbox-managedline"] as const;
+/** Plugins refused by name (singBoxLineUserPlugin, singBoxManagedLinePlugin, and service proposals). */
+export const QUEUE_REQUIRED_PLUGINS = ["singbox-lineuser", "singbox-managedline", "service"] as const;
 
 /** The line chain binding, refused when isLineChainApproval (server_linechain.go) holds. */
 export const LINE_CHAIN_BINDING = {
@@ -210,7 +210,7 @@ export const LINE_CHAIN_BINDING = {
   actionPrefix: "apply-line-chain:",
 } as const;
 
-type QueueGateFields = Pick<ApprovalView, "plugin" | "action" | "service" | "method">;
+type QueueGateFields = Pick<ApprovalView, "plugin" | "action" | "service" | "method" | "token_id">;
 
 function isLineChainApproval(approval: QueueGateFields): boolean {
   return (
@@ -241,6 +241,7 @@ export function appliesOnApproval(approval: Pick<ApprovalView, "plugin">): boole
  */
 export function approvesWithoutQueue(approval: QueueGateFields): boolean {
   if ((QUEUE_REQUIRED_PLUGINS as readonly string[]).includes(approval.plugin)) return false;
+  if (approval.token_id) return false;
   if (appliesOnApproval(approval)) return false;
   return !isLineChainApproval(approval);
 }

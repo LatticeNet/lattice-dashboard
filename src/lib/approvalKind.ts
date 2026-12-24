@@ -58,6 +58,10 @@ export const APPROVAL_KINDS = [
   "witnessRemove",
   "nodeBeacon",
   "agentMirrors",
+  "serviceTrial",
+  "servicePromote",
+  "serviceRevert",
+  "servicePublish",
 ] as const;
 
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
@@ -121,6 +125,12 @@ export function approvalKind(source: ApprovalKindSource): ApprovalKind | null {
     case "controlplane-witness":
       if (prefix === "witness-configure") return "witnessConfigure";
       if (prefix === "witness-remove") return "witnessRemove";
+      return null;
+    case "service":
+      if (prefix === "service.trial") return "serviceTrial";
+      if (prefix === "service.promote") return "servicePromote";
+      if (prefix === "service.revert") return "serviceRevert";
+      if (prefix === "service.publish") return "servicePublish";
       return null;
     default:
       return null;

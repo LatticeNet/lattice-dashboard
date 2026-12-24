@@ -62,7 +62,7 @@
  * from `api` and fails loudly.
  */
 import { ApiError, reportUnauthorized } from "@/lib/api/client";
-import type { AuditEvent, BeaconPlanRequest, CheckDefinition, CheckDefinitionSave, CheckDefinitionView, LatencyProbeConfig, LatencyWindow, MachineProfileInput, MachineView, MaintenanceWindowInput, MonitorCreateInput, MonitorHeader, MonitorUpdateInput, MonitorView, MonitorWindow, PathSeriesQuery, PathsResponse, PlacementNode, PlacementQuery, PlacementReachabilityToken, PlacementReport, Principal } from "@/lib/api/index";
+import type { AuditEvent, BeaconPlanRequest, CheckDefinition, CheckDefinitionSave, CheckDefinitionView, LatencyProbeConfig, LatencyWindow, MachineProfileInput, MachineView, MaintenanceWindowInput, MonitorCreateInput, MonitorHeader, MonitorUpdateInput, MonitorView, MonitorWindow, PathSeriesQuery, PathsResponse, PlacementNode, PlacementQuery, PlacementReachabilityToken, PlacementReport, Principal, ServicePromoteProposalRequest, ServiceProposalResult, ServicePublishProposalRequest, ServiceRevertProposalRequest, ServiceTrialProposalRequest } from "@/lib/api/index";
 import { canonicalHeaderName, monitorOrigin } from "@/views/fleet/checkRulesModel";
 import { formatDay } from "@/views/fleet/inventoryEditorModel";
 import { nextReminder } from "@/views/fleet/reminderModel";
@@ -197,6 +197,8 @@ const principal: Principal = {
     "notify:admin",
     "proxy:read",
     "log:read",
+    "service:write",
+    "dns:admin",
   ].filter((scope) => !DROPPED_SCOPES.has(scope) && ![...DENY].some((name) => DENIED_SCOPES[name] === scope)),
   server_allowlist: [],
   csrf_token: "harness",
@@ -1058,6 +1060,38 @@ export const api = {
   services: {
     list: (query: { node_id?: string; system?: 1 } = {}) =>
       !MAP_SHAPE || SERVICES_OLD ? missingRoute("/api/services") : answer("services", () => serviceReport(query, (id) => nodes.some((node) => node.id === id))),
+    proposeTrial: (payload: ServiceTrialProposalRequest) =>
+      answer("servicesTrial", (): ServiceProposalResult => {
+        const suffix = Date.now().toString(36);
+        return {
+          approval_id: `approval_trial_${suffix}`,
+          trial_id: `trial_${suffix}`,
+          status: "pending",
+          plan_sha256: "a".repeat(64),
+          summary: `Trial ${payload.unit} (${payload.mode}) on ${payload.node_id}`,
+        };
+      }),
+    proposePromote: (payload: ServicePromoteProposalRequest) =>
+      answer("servicesPromote", (): ServiceProposalResult => ({
+        approval_id: `approval_promote_${Date.now().toString(36)}`,
+        trial_id: payload.trial_id,
+        status: "pending",
+        plan_sha256: "b".repeat(64),
+      })),
+    proposeRevert: (payload: ServiceRevertProposalRequest) =>
+      answer("servicesRevert", (): ServiceProposalResult => ({
+        approval_id: `approval_revert_${Date.now().toString(36)}`,
+        trial_id: payload.trial_id,
+        status: "pending",
+        plan_sha256: "c".repeat(64),
+      })),
+    proposePublish: (payload: ServicePublishProposalRequest) =>
+      answer("servicesPublish", (): ServiceProposalResult => ({
+        approval_id: `approval_publish_${Date.now().toString(36)}`,
+        status: "pending",
+        plan_sha256: "d".repeat(64),
+        summary: `Publish ${payload.service_id} on ${payload.hostname}`,
+      })),
   },
   placement: {
     list: (query: PlacementQuery = {}) => {

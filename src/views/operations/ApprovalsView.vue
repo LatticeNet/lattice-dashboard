@@ -87,6 +87,7 @@ import { AGENT_MIRRORS_PLUGIN, isNodeConfined, mirrorPlanStale, parseAgentMirror
 import {
   UNKNOWN_WRITER,
   agentUpdateStaleValueKind,
+  approvalTokenLabel,
   approvalWaitLabelKey,
   describeAgentUpdateStale,
   groupApprovalsIntoEvents,
@@ -364,6 +365,8 @@ function extraScope(approval: ApprovalView): string {
       return "proxy:admin";
     case "cftunnel":
       return "tunnel:admin";
+    case "service":
+      return "service:write";
     default:
       return "";
   }
@@ -1005,6 +1008,11 @@ function eventWriter(group: ApprovalEventGroup<ApprovalView>): string {
   return group.writer === UNKNOWN_WRITER ? t("operations.approvals.events.unknownWriter") : group.writer;
 }
 
+function tokenBadgeText(row: { token_id?: string; token_name?: string }): string {
+  const label = approvalTokenLabel(row);
+  return label ? t("operations.approvals.tokenBadge", { token: label }) : "";
+}
+
 function askRejectGroup(group: ApprovalEventGroup<ApprovalView>): void {
   const targets = group.items.filter((item) => item.status === "pending");
   if (!targets.length || batches.value[group.key]?.running) return;
@@ -1343,7 +1351,7 @@ const filterCount = computed(() => {
   return (applied.enums.status?.length ?? 0) + (applied.values.plugin ? 1 : 0) + (applied.values.node ? 1 : 0);
 });
 
-const PLUGINS = ["agentupdate", "vpn-core", "netguard", "nftpolicy", "sshguard", "wireguard", "sub-store"] as const;
+const PLUGINS = ["agentupdate", "service", "vpn-core", "netguard", "nftpolicy", "sshguard", "wireguard", "sub-store"] as const;
 
 const filterGroups = computed<QueryFilterGroup[]>(() => {
   const applied = query.applied.value;
@@ -1452,10 +1460,18 @@ function refreshAll(): void {
                   <div class="min-w-0">
                     <p class="text-sm font-medium leading-snug">{{ eventTitle(group) }}</p>
                     <p class="font-mono text-xs break-all text-muted-foreground">{{ group.plugin }} · {{ group.actionPrefix }}</p>
-                    <p class="mt-0.5 text-xs text-muted-foreground">
-                      {{ $t('operations.approvals.events.count', { count: group.items.length }, group.items.length) }}
-                      · {{ $t('operations.approvals.events.writerBy', { writer: eventWriter(group) }) }}
-                      · {{ $t('operations.approvals.events.newest', { age: formatRelativeTime(group.newestCreatedAt) }) }}
+                    <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                      <span>{{ $t('operations.approvals.events.count', { count: group.items.length }, group.items.length) }}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{{ $t('operations.approvals.events.writerBy', { writer: eventWriter(group) }) }}</span>
+                      <template v-if="group.tokenLabel">
+                        <span aria-hidden="true">·</span>
+                        <Badge variant="outline" class="px-1.5 py-0 font-mono text-[11px] font-normal" data-testid="approval-card-token">
+                          {{ $t('operations.approvals.tokenBadge', { token: group.tokenLabel }) }}
+                        </Badge>
+                      </template>
+                      <span aria-hidden="true">·</span>
+                      <span>{{ $t('operations.approvals.events.newest', { age: formatRelativeTime(group.newestCreatedAt) }) }}</span>
                     </p>
                   </div>
                   <span class="flex shrink-0 flex-wrap items-center gap-1">
@@ -1662,7 +1678,12 @@ function refreshAll(): void {
             <span v-else class="text-muted-foreground">{{ $t('common.misc.global') }}</span>
           </template>
           <template #cell-writer="{ row }">
-            <span class="text-sm">{{ row.actor_id || $t('operations.approvals.events.unknownWriter') }}</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-sm">{{ row.actor_id || $t('operations.approvals.events.unknownWriter') }}</span>
+              <Badge v-if="tokenBadgeText(row)" variant="outline" class="px-1.5 py-0 font-mono text-[11px] font-normal" data-testid="approval-history-token">
+                {{ tokenBadgeText(row) }}
+              </Badge>
+            </div>
             <span v-if="row.approved_by || row.rejected_by" class="block text-xs text-muted-foreground">
               {{ row.approved_by ? $t('operations.approvals.sheet.approvedBy', { actor: row.approved_by }) : $t('operations.approvals.sheet.rejectedBy', { actor: row.rejected_by }) }}
             </span>

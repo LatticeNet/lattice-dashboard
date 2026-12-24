@@ -142,7 +142,7 @@ test("nothing is offered when no decidable plan is left", () => {
 test("approve without queueing is offered for every kind but those the server refuses it for", () => {
   // lattice-server refuses approve without queue_apply for these plugins and
   // for line chain approvals (400: such an approval could never be applied).
-  assert.deepEqual([...QUEUE_REQUIRED_PLUGINS], ["singbox-lineuser", "singbox-managedline"]);
+  assert.deepEqual([...QUEUE_REQUIRED_PLUGINS], ["singbox-lineuser", "singbox-managedline", "service"]);
   assert.deepEqual(LINE_CHAIN_BINDING, {
     plugin: "singbox-linechain",
     service: "network/lines",
@@ -151,6 +151,8 @@ test("approve without queueing is offered for every kind but those the server re
   });
   assert.equal(approvesWithoutQueue(row({ plugin: "singbox-lineuser", action: "apply-line-user:9f2c" })), false);
   assert.equal(approvesWithoutQueue(row({ plugin: "singbox-managedline", action: "apply-managed-line:4d1a" })), false);
+  assert.equal(approvesWithoutQueue(row({ plugin: "service", action: "service.trial" })), false);
+  assert.equal(approvesWithoutQueue(row({ plugin: "nftpolicy", token_id: "tok_h1" })), false);
   const chain = { plugin: "singbox-linechain", service: "network/lines", action: "apply-line-chain:d1d1" };
   assert.equal(approvesWithoutQueue(row({ ...chain, method: "chain_set_apply" })), false);
   assert.equal(approvesWithoutQueue(row({ ...chain, method: "chain_remove_apply" })), false);

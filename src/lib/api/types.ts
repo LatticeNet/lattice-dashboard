@@ -857,6 +857,8 @@ export interface ApprovalView {
   stale?: boolean;
   stale_code?: string;
   actor_id?: string;
+  token_id?: string;
+  token_name?: string;
   approved_by?: string;
   created_at?: string;
   updated_at?: string;
@@ -870,6 +872,8 @@ export interface ApprovalView {
   /** Present only while status is "approved". See ApprovalWaitingView. */
   waiting?: ApprovalWaitingView;
 }
+
+export type Approval = ApprovalView;
 
 /**
  * Status breakdown of the approvals a principal can see, from

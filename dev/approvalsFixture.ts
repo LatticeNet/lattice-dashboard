@@ -604,6 +604,31 @@ export const PENDING_KINDS: ApprovalView[] = [
     created_at: iso(-5 * HOUR),
     updated_at: iso(-5 * HOUR),
   },
+  {
+    id: "approval_k10servicetrial",
+    node_id: nodeIdFor(0),
+    plugin: "service",
+    action: "service.trial",
+    plan: [
+      "# Lattice service.trial review plan",
+      "",
+      `node_id: ${nodeIdFor(0)}`,
+      "unit: bark-server.service",
+      "mode: dropin",
+      "trial_sec: 180",
+      "local_check: http://127.0.0.1:7001/ping",
+      "",
+      "[Service]",
+      "MemoryMax=512M",
+      "CPUQuota=100%",
+    ].join("\n"),
+    status: "pending",
+    actor_id: "cdcd",
+    token_id: ["id", "courier", "01020304"].join("_"),
+    token_name: "courier-mcp",
+    created_at: iso(-8 * MINUTE),
+    updated_at: iso(-8 * MINUTE),
+  },
 ];
 
 /**

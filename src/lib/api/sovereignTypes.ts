@@ -1,3 +1,5 @@
+import type { ApprovalView } from "./types";
+
 export interface PortForwardingRule {
   id: string;
   protocol: "tcp" | "udp" | "both" | string;
@@ -294,6 +296,95 @@ export interface FleetService {
   observed_hash?: string;
   /** Latest 5-minute cgroup v2 resource sample (anon + swap memory, CPU %, optional non-zero I/O rate) from S5 servers. */
   usage?: ServiceUsage;
+  /** Optional systemd /run trial state attached by S6 servers. */
+  trial?: ServiceTrial;
+}
+
+export type ServiceTrialStatus = "pending_approval" | "active" | "promoted" | "reverted" | "failed";
+export type ServiceTrialMode = "unit" | "dropin";
+
+export interface ServiceLocalCheck {
+  kind: "http" | "tcp";
+  port: number;
+  path?: string;
+  expect_status?: number;
+}
+
+export interface ServiceTrial {
+  trial_id: string;
+  approval_id: string;
+  status: ServiceTrialStatus;
+  mode: ServiceTrialMode;
+  trial_sec: number;
+  started_at?: string;
+  expires_at?: string;
+  local_check?: ServiceLocalCheck;
+  revert_reason?: string;
+}
+
+export interface ServiceTrialProposalRequest {
+  node_id: string;
+  unit: string;
+  mode: ServiceTrialMode;
+  unit_content?: string;
+  exec_start?: string;
+  working_directory?: string;
+  user?: string;
+  environment?: Record<string, string>;
+  memory_max_mb?: number;
+  cpu_quota_pct?: number;
+  cpu_weight?: number;
+  io_max_mbps?: number;
+  artifact_url?: string;
+  artifact_sha256?: string;
+  install_path?: string;
+  enable?: boolean;
+  local_check?: ServiceLocalCheck;
+  trial_sec?: number;
+  reason?: string;
+}
+
+export interface ServicePromoteProposalRequest {
+  id: string;
+  trial_id: string;
+  name?: string;
+  note?: string;
+  reason?: string;
+}
+
+export interface ServiceRevertProposalRequest {
+  id: string;
+  trial_id: string;
+  reason?: string;
+}
+
+export type ServicePublishFront = "nginx" | "caddy" | "cloudflared";
+export type ServicePublishAccessMode = "public" | "cloudflare_access" | "bearer_header";
+export type ServicePublishDnsMode = "auto" | "manual_diff";
+
+export interface ServicePublishProposalRequest {
+  service_id: string;
+  hostname: string;
+  front: ServicePublishFront;
+  origin?: string;
+  path_prefix?: string;
+  access_mode: ServicePublishAccessMode;
+  bearer_secret_ref?: string;
+  dns_mode?: ServicePublishDnsMode;
+  ddns_profile_id?: string;
+  proxied?: boolean;
+  health_path?: string;
+  declare?: boolean;
+  reason?: string;
+}
+
+export interface ServiceProposalResult {
+  approval_id: string;
+  trial_id?: string;
+  status: string;
+  plan_sha256: string;
+  summary?: string;
+  approval?: ApprovalView;
 }
 
 /** Observed 5-minute cgroup v2 resource sample attached to a service row (design 35 S5). */

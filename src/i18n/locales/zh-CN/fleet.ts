@@ -963,7 +963,11 @@ export default {
           traffic: "本月剩余流量",
           reachability: "可达方式",
           cost: "月费与续期",
+          action: "操作",
           reason: "排除原因",
+        },
+        actions: {
+          proposeTrial: "提议试运行",
         },
         cell: {
           ofTotal: "共 {total}",

@@ -15,9 +15,14 @@ import type {
   NodeReachabilitySpec,
   PublishedRoute,
   ServiceDeclaration,
+  ServicePromoteProposalRequest,
+  ServiceProposalResult,
+  ServicePublishProposalRequest,
   ServiceReport,
+  ServiceRevertProposalRequest,
   ServiceSignItem,
   ServiceSignResult,
+  ServiceTrialProposalRequest,
   CleanupReport,
   SpendSummaryResponse,
   WorkloadUnit,
@@ -1263,6 +1268,18 @@ export const api = {
     },
     /** What looks left over on the nodes the caller reads. 404 on a server from before design 35 S2. */
     cleanup: (opts?: RequestOptions) => http.get<CleanupReport>("/api/cleanup", undefined, opts),
+    /** Propose a time-limited systemd /run trial for operator approval (design 35 S6). */
+    proposeTrial: (payload: ServiceTrialProposalRequest) =>
+      http.post<ServiceProposalResult>("/api/services/trial", payload),
+    /** Propose promoting an active /run trial into permanent /etc configuration (design 35 S6). */
+    proposePromote: (payload: ServicePromoteProposalRequest) =>
+      http.post<ServiceProposalResult>("/api/services/promote", payload),
+    /** Propose reverting an active /run trial immediately (design 35 S6). */
+    proposeRevert: (payload: ServiceRevertProposalRequest) =>
+      http.post<ServiceProposalResult>("/api/services/revert", payload),
+    /** Propose publishing a service on a domain with local ingress and Cloudflare DNS (design 35 S7). */
+    proposePublish: (payload: ServicePublishProposalRequest) =>
+      http.post<ServiceProposalResult>("/api/services/publish", payload),
   },
 
   names: {

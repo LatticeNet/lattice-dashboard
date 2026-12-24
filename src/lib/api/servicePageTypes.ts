@@ -6,10 +6,19 @@
  * Codes are open strings: a newer server may send one the console has no words
  * for, and it is then printed as it is (components/services/servicePageModel).
  */
-import type { FleetService, ServiceCoverage, ServiceHealth, ServiceUsage } from "./sovereignTypes";
+import type {
+  FleetService,
+  ServiceCoverage,
+  ServiceHealth,
+  ServiceLocalCheck,
+  ServiceTrial,
+  ServiceTrialMode,
+  ServiceTrialStatus,
+  ServiceUsage,
+} from "./sovereignTypes";
 import type { Incident } from "./types";
 
-export type { ServiceUsage };
+export type { ServiceLocalCheck, ServiceTrial, ServiceTrialMode, ServiceTrialStatus, ServiceUsage };
 
 type Code<T extends string> = T | (string & {});
 
