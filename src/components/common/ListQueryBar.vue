@@ -48,7 +48,7 @@ export interface ListQueryExample {
  * error on the page it is read on teaches the wrong thing.
  */
 export interface ListQueryHelp {
-  /** Queries for the syntax table, by the key of the line they replace. */
+  /** Queries for the syntax table, by the key of the line they replace. An empty one leaves the line out, for a kind of field the page does not have. */
   samples?: Readonly<Record<string, string>>;
   /** What a bare word finds, already translated. */
   word?: string;
@@ -414,7 +414,7 @@ const SYNTAX: readonly { query: string; key: string }[] = [
 ];
 
 const syntax = computed(() =>
-  SYNTAX.map(({ query, key }) => ({
+  SYNTAX.filter(({ key }) => props.help.samples?.[key] !== "").map(({ query, key }) => ({
     key,
     query: props.help.samples?.[key] ?? query,
     note: key === "word" && props.help.word ? props.help.word : t(`common.listQuery.help.syntax.${key}`),

@@ -28,6 +28,7 @@ export default {
       tabsLabel: "Cloud service layers",
       tabs: {
         services: "All services",
+        names: "Names",
         workloads: "Workloads",
         databases: "Managed databases",
         routes: "Edge routes",

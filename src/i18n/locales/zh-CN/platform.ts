@@ -26,6 +26,7 @@ export default {
       tabsLabel: "云服务分层",
       tabs: {
         services: "全部服务",
+        names: "域名",
         workloads: "工作负载",
         databases: "托管数据库",
         routes: "边缘路由",

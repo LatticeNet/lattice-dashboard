@@ -1,0 +1,230 @@
+/**
+ * The tab of names in the real services page, with its real buttons and the
+ * real client: when it is there, what the import and each row say, and what is
+ * asked of the server.
+ */
+import assert from "node:assert/strict";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { createPinia, setActivePinia, type Pinia } from "pinia";
+
+import type { NameRow, NamesImport, NamesReport, ServiceReport } from "@/lib/api";
+import type { clearGetCache as ClearGetCache } from "@/lib/api/client";
+import type { useAuthStore as UseAuth } from "@/stores/auth";
+import { textOf, viewMounter, type Mounted, type TestNode } from "@/testing/mountView";
+
+import type * as Routes from "../namesRoutes";
+
+const view = await viewMounter();
+const { useAuthStore } = await view.load<{ useAuthStore: typeof UseAuth }>("/src/stores/auth.ts");
+const { clearGetCache } = await view.load<{ clearGetCache: typeof ClearGetCache }>("/src/lib/api/client.ts");
+const { forgetNoNames } = await view.load<typeof Routes>("/src/components/services/names/namesRoutes.ts");
+
+const AS_OF = "2026-12-24T09:30:00Z";
+const AT = "2026-12-24T09:20:00Z";
+const BARK = "service:node_a1/systemd/bark-server.service";
+const whole: NamesImport = { status: "ok", running: false, read_at: AT, next_at: "2026-12-24T09:35:00Z", parts: [{ part: "zones", status: "ok", read_at: AT, count: 2 }] };
+const push = (over: Partial<NameRow> = {}): NameRow => ({
+  name: "push.example.org", type: "A", zone: "example.org", content: "203.0.113.10", proxied: true, end: "service", service_id: BARK, node_id: "node_a1", doubt: ["proxied"], access: { state: "none" },
+  path: [{ kind: "name", label: "push.example.org", record: "A", proxied: true }, { kind: "machine", id: "node_a1", label: "edge-01", how: "cloudflare", at: AT }, { kind: "service", id: BARK, label: "Bark", port: 7001, how: "configured", at: AT }],
+  ...over,
+});
+const old: NameRow = { name: "old.example.org", type: "A", zone: "example.org", content: "198.51.100.7", proxied: false, end: "nowhere", reason: "address_released", was: { node_id: "node_b7", label: "edge-07", until: "2026-11-30T04:10:00Z" }, access: { state: "no_effect" }, path: [{ kind: "name", label: "old.example.org", record: "A", proxied: false }] };
+const report = (names: NameRow[] = [old, push()], state: NamesImport = whole): NamesReport => ({ as_of: AS_OF, import: state, names });
+const services: ServiceReport = { services: [], coverage: [], totals: { services: 0, running: 0, failed: 0, flapping: 0, stopped: 0, unknown: 0, loose: 0, system: 0, declared: 0, declared_unknown: 0 } } as unknown as ServiceReport;
+
+type Answer = [status: number, body: unknown, headers?: Record<string, string>];
+const realFetch = globalThis.fetch;
+let pinia: Pinia;
+let page: Mounted | undefined;
+let sent: string[] = [];
+let names: Answer;
+let readNow: Answer;
+
+const signIn = (over: object = {}) => {
+  useAuthStore().principal = { actor_id: "me", scopes: ["*"], server_allowlist: [], csrf_token: "", ...over };
+};
+beforeEach(() => {
+  pinia = createPinia();
+  setActivePinia(pinia);
+  signIn();
+  clearGetCache();
+  forgetNoNames();
+  sent = [];
+  names = [200, report()];
+  readNow = [202, { import: { ...whole, next_at: undefined } }];
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    const line = `${init?.method ?? "GET"} ${path}`;
+    sent.push(line);
+    const [status, body, headers] = line === "GET /api/names" ? names : line === "POST /api/names/read" ? readNow : ([200, path.startsWith("/api/services") ? services : []] as Answer);
+    return new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  page?.unmount();
+  page = undefined;
+  globalThis.fetch = realFetch;
+});
+after(() => view.close());
+
+const open = async (url = "/services?view=names", locale: "en" | "zh-CN" = "en") => {
+  page?.unmount();
+  clearGetCache();
+  return (page = await view.mount("/src/views/platform/CloudServicesView.vue", {}, { pinia, locale, url }));
+};
+const asked = () => sent.filter((line) => line === "GET /api/names").length;
+const find = (root: TestNode, is: (node: TestNode) => boolean): TestNode[] => [...(is(root) ? [root] : []), ...root.children.flatMap((child) => find(child, is))];
+/** The rows of the table; the cards of a phone are in the page as well. */
+const rows = () => find(page!.root, (node) => node.tag === "tr" && !!node.props["data-row-key"]);
+const tabs = () => textOf(page!.all("layer-tabs")[0]!);
+
+test("a server without the route is asked once, and nothing of the names is there", async () => {
+  names = [404, "404 page not found\n"];
+  await open("/services");
+  assert.doesNotMatch(tabs(), /Names/);
+  await open("/services?view=names");
+  assert.doesNotMatch(tabs(), /Names/);
+  assert.equal(page!.all("names-roster").length, 0);
+  assert.equal(page!.all("service-roster").length, 1, "the services take its place");
+  assert.equal(asked(), 1);
+});
+
+test("an account that may not read names has no tab, whether the console knows it or the server says it", async () => {
+  signIn({ scopes: ["node:read", "workload:read"] });
+  await open();
+  assert.doesNotMatch(tabs(), /Names/);
+  signIn({ server_allowlist: ["node_a1"] });
+  await open();
+  assert.doesNotMatch(tabs(), /Names/);
+  assert.equal(asked(), 0, "nothing is asked for to be refused");
+  signIn();
+  names = [403, { error: { code: "capability_denied", message: "forbidden" } }];
+  await open();
+  assert.doesNotMatch(tabs(), /Names/);
+  await open();
+  assert.equal(asked(), 1);
+});
+
+test("the tab counts names and not rows, and what leads nowhere comes first with its reason", async () => {
+  names = [200, report([old, push(), push({ type: "AAAA", content: "2001:db8::10" })])];
+  await open();
+  assert.match(tabs(), /Names 2/);
+  assert.deepEqual(rows().map((row) => row.props["data-row-key"]), ["old.example.org", "push.example.org"]);
+  const [first, second] = rows().map(textOf);
+  assert.match(first!, /Leads nowhere The address belonged to a machine of yours earlier|Leads nowhere the address belonged to a machine of yours earlier/);
+  assert.match(first!, /It belonged to edge-07, last seen there on /);
+  assert.match(second!, /A, AAAA record, proxied Bark on edge-01 No Access application covers it/);
+  assert.match(textOf(page!.all("names-proxied")[0]!), /Cloudflare answers for the name/);
+});
+
+test("a row opens its path in place, and stays open while the list is read again", async () => {
+  await open();
+  const toggles = () => rows().map((row) => find(row, (node) => node.props["data-testid"] === "name-toggle")[0]!);
+  assert.deepEqual(toggles().map((button) => button.props["aria-expanded"]), [false, false]);
+  await page!.press("name-toggle", 1);
+  assert.deepEqual(toggles().map((button) => button.props["aria-expanded"]), [false, true]);
+  assert.match(textOf(page!.all("name-ways")[0]!), /A record 203\.0\.113\.10 .*push\.example\.org.*edge-01.*Bark ?:7001.*Proxied: Cloudflare answers/);
+  names = [200, report([push(), old, { ...old, name: "aaa.example.org" }])];
+  clearGetCache();
+  await page!.pressLabel("Read now");
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  assert.equal(rows().length, 3, "read again while Cloudflare is read");
+  assert.deepEqual(toggles().map((button) => button.props["aria-expanded"]), [false, false, true]);
+});
+
+test("a chip keeps the names that end there, and a link to a hidden name clears what hides it and opens it", async () => {
+  await open();
+  const chip = (name: string) => find(page!.root, (node) => node.props["data-class"] === name)[0]!;
+  await (chip("nowhere").props.onClick as () => void)();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(rows().map((row) => row.props["data-row-key"]), ["old.example.org"]);
+  assert.match(page!.address(), /names\.end=nowhere/);
+  await open("/services?view=names&names.end=nowhere&names.row=push.example.org");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(rows().length, 2);
+  assert.ok(page!.all("name-ways").length > 0);
+  await open("/services?view=names&names.row=gone.example.org");
+  assert.match(textOf(page!.all("names-missing")[0]!), /gone\.example\.org is not in this list\.$/);
+});
+
+const lineOf = async (state: Partial<NamesImport>, rowsHeld: NameRow[] = [old, push()], locale: "en" | "zh-CN" = "en") => {
+  names = [200, report(rowsHeld, { ...whole, ...state })];
+  await open(undefined, locale);
+  return textOf(page!.all("names-import")[0]!);
+};
+
+test("all well, the import is one quiet line", async () => {
+  const text = await lineOf({});
+  assert.match(text, /Read from Cloudflare 10m ago\. This token can read 2 zones\. Read now$/);
+  assert.doesNotMatch(text, /proves nothing/);
+});
+
+test("off, refused and the time before the first read say what to do, and show no empty table", async () => {
+  for (const [code, words] of [["not_configured", /LATTICE_CLOUDFLARE_TOKEN_FILE/], ["token_file_missing", /Put it back/], ["token_file_empty", /Write the token into it/]] as const) {
+    assert.match(await lineOf({ status: "off", code, read_at: undefined, next_at: undefined, parts: undefined }, []), words);
+    assert.equal(rows().length, 0);
+    assert.doesNotMatch(page!.text(), /No names/);
+    assert.equal(page!.all("names-read-now").length, 0, "it would be refused");
+    assert.doesNotMatch(tabs(), /Names 0/);
+  }
+  assert.match(await lineOf({ status: "refused", code: "token_file_mode", next_at: undefined }), /Set its mode to 0400\. What is listed was read 10m ago.*A name that is missing here proves nothing/);
+  assert.equal(rows().length, 2, "what was read before stays");
+  assert.match(await lineOf({ status: "refused", code: "a_later_code", next_at: undefined }), /The token file is not used\. Reason given by the server: a_later_code/);
+  assert.match(await lineOf({ status: "never", read_at: undefined, next_at: undefined, parts: undefined }, []), /The first read from Cloudflare has not ended/);
+});
+
+test("each part that is not whole is one sentence, with Cloudflare's own text as text", async () => {
+  const text = await lineOf({
+    status: "partial",
+    parts: [
+      whole.parts![0]!,
+      { part: "records", zones: ["example.net"], status: "failed", read_at: "2026-12-24T08:20:00Z", tried_at: AT, old: true, count: 12, code: 502, message: "<b>status 502</b>" },
+      { part: "records", zones: ["example.org"], status: "cut", read_at: AT, count: 5000 },
+      { part: "tunnels", zones: ["example.org"], status: "ok", read_at: "2026-12-24T08:20:00Z", old: true, count: 1 },
+      { part: "access", zones: ["example.org"], status: "denied", tried_at: AT, code: 10000, message: "Authentication error", count: 0 },
+      { part: "a_later_part", status: "a_later_status" },
+    ],
+  });
+  assert.match(text, /Records of example\.net: the last read failed, and what is shown is from 1h ago\. Error: 502 <b>status 502<\/b>/);
+  assert.match(text, /Records of example\.org: the list is not whole, so what is missing from it can still exist\./);
+  assert.match(text, /Tunnels of example\.org: last read 1h ago, which is too old to prove that something is missing\./);
+  assert.match(text, /Access applications of example\.org: Cloudflare refused this to the token, so nothing is known\. It takes the permission Access: Apps and Policies Read\. Error: 10000 Authentication error/);
+  assert.match(text, /A part of the import: not whole\. Kind given by the server: a_later_part State given by the server: a_later_status/);
+  assert.match(text, /A name that is missing here proves nothing\.$/);
+  assert.match(await lineOf({ status: "failed", parts: [{ part: "zones", status: "denied", tried_at: AT, code: 9109, message: "Invalid access token", count: 0 }] }), /Nothing here is newer than 10m\..*The list of zones: Cloudflare refused this/);
+});
+
+test("Read now asks once, and says why when the server does not take it", async () => {
+  await open();
+  await page!.press("names-read-now");
+  assert.match(textOf(page!.all("names-import-live")[0]!), /Cloudflare is being read/);
+  assert.equal(page!.all("names-read-now")[0]!.props["aria-disabled"], true);
+  await page!.press("names-read-now");
+  assert.equal(sent.filter((line) => line.startsWith("POST")).length, 1);
+  readNow = [429, { error: { code: "rate_limited", message: "later" } }, { "Retry-After": "41" }];
+  await open();
+  await page!.press("names-read-now");
+  assert.equal(textOf(page!.all("names-import-live")[0]!), "Not yet. Cloudflare can be read again in 41 seconds.");
+  assert.equal(page!.all("names-read-now")[0]!.props["aria-disabled"], true);
+  readNow = [409, { error: { code: "conflict", message: "names are not read from Cloudflare now" } }];
+  await open();
+  await page!.press("names-read-now");
+  assert.equal(textOf(page!.all("names-import-live")[0]!), "Nothing was read: there is no token that can be used.");
+  signIn({ scopes: ["inventory:read", "node:read"] });
+  await open();
+  assert.equal(page!.all("names-read-now").length, 0);
+  assert.equal(rows().length, 2);
+});
+
+test("while Cloudflare asked to wait, the button is off and says until when", async () => {
+  const text = await lineOf({ wait_until: "2026-12-24T09:34:00Z" });
+  assert.match(text, /Cloudflare asked to wait\. The next read is not before \d\d:\d\d/);
+  assert.equal(page!.all("names-read-now")[0]!.props["aria-disabled"], true);
+});
+
+test("the list speaks Chinese as well, and claims no more in it", async () => {
+  await lineOf({}, [old, push()], "zh-CN");
+  assert.match(tabs(), /域名 2/);
+  const [first, second] = rows().map(textOf);
+  assert.match(first!, /没有通向任何地方/);
+  assert.match(second!, /没有 Access 应用覆盖它/);
+});

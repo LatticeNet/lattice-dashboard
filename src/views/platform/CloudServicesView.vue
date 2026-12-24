@@ -28,6 +28,9 @@ import MetricStrip, { type Metric } from "@/components/common/MetricStrip.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import ServiceCleanup from "@/components/services/ServiceCleanup.vue";
 import ServiceRoster from "@/components/services/ServiceRoster.vue";
+import NamesRoster from "@/components/services/names/NamesRoster.vue";
+import { nameEntries } from "@/components/services/names/namesModel";
+import { useNamesReport } from "@/components/services/names/useNamesReport";
 import { signingOf } from "@/components/services/serviceBalanceModel";
 import { listedCount, serviceListParams } from "@/components/services/serviceRosterModel";
 import { useServiceReport } from "@/components/services/useServiceReport";
@@ -50,12 +53,22 @@ const canWrite = computed(() => auth.can("workload:admin") && !isConfined.value)
 
 // "services" replaced the "discover" layer and is the default, so an old
 // ?view=discover link, naming a layer that no longer exists, lands on it.
-const CLOUD_LAYERS = ["services", "workloads", "databases", "routes", "sdk"] as const;
+const CLOUD_LAYERS = ["services", "names", "workloads", "databases", "routes", "sdk"] as const;
 type CloudLayer = (typeof CLOUD_LAYERS)[number];
+// Names are there for an account that may read them on a server that has them.
+// The first answer decides it; until then a link to them waits on their layer,
+// and the row of layers does not offer them.
+const names = useNamesReport((): boolean => layer.value === "names");
 const layer = useLayer<CloudLayer>(
-  () => CLOUD_LAYERS,
+  () => (names.may.value ? CLOUD_LAYERS : CLOUD_LAYERS.filter((entry) => entry !== "names")),
   () => "services",
 );
+const nameTotals = computed(() => {
+  const report = names.report.data.value;
+  if (!report?.import.read_at) return undefined;
+  const entries = nameEntries(report.names);
+  return { names: entries.length, nowhere: entries.some((entry) => entry.ends.includes("nowhere")) };
+});
 
 // Read here, not in the list, because the layer row prints its totals whichever layer is open.
 const services = useServiceReport();
@@ -94,6 +107,7 @@ const proof = useProof(() => [
   workloads,
   databases,
   routes,
+  ...(layer.value === "names" ? [names.report] : []),
 ]);
 
 const tabs = computed<LayerTab<CloudLayer>[]>(() => {
@@ -106,6 +120,9 @@ const tabs = computed<LayerTab<CloudLayer>[]>(() => {
       count: signatures.value ? listedCount(signatures.value.services) : totals?.services,
       tone: totals?.failed ? "destructive" : totals?.flapping || totals?.drifted || totals?.gone || totals?.returned ? "warning" : "default",
     },
+    ...(names.may.value && (names.report.data.value || layer.value === "names")
+      ? [{ value: "names" as const, label: t("platform.cloud.tabs.names"), count: nameTotals.value && formatCount(nameTotals.value.names), tone: nameTotals.value?.nowhere ? ("warning" as const) : ("default" as const) }]
+      : []),
     { value: "workloads", label: t("platform.cloud.tabs.workloads"), count: workloads.data.value?.length ?? 0 },
     { value: "databases", label: t("platform.cloud.tabs.databases"), count: databases.data.value?.length ?? 0 },
     { value: "routes", label: t("platform.cloud.tabs.routes"), count: routes.data.value?.length ?? 0 },
@@ -221,6 +238,7 @@ async function refreshAll() {
   const tasks: Promise<unknown>[] = [workloads.refresh(), databases.refresh(), routes.refresh()];
   if (canReadOverview.value) tasks.push(overview.refresh());
   if (canReadNodes.value) tasks.push(services.report.refresh());
+  if (names.may.value && layer.value === "names") tasks.push(names.report.refresh());
   await Promise.all(tasks);
 }
 
@@ -317,6 +335,8 @@ async function submitRoute() {
       <ServiceRoster :source="services" :nodes="nodes" />
       <ServiceCleanup />
     </template>
+
+    <NamesRoster v-else-if="layer === 'names'" :source="names" />
 
     <section v-else-if="layer === 'workloads'" class="space-y-4">
       <p v-if="signatures" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="workloads-moved">

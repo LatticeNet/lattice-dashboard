@@ -23,6 +23,7 @@ import type {
   WorkloadUnit,
 } from "./sovereignTypes";
 import type { ServiceIndex, ServiceItem } from "./servicePageTypes";
+import type { NamesImport, NamesReport } from "./namesTypes";
 import type {
   AccountTokens,
   Incident,
@@ -211,6 +212,7 @@ export * from "./types";
 export * from "./systemTypes";
 export * from "./sovereignTypes";
 export * from "./servicePageTypes";
+export * from "./namesTypes";
 export * from "./approvalsEnvelope";
 export * from "./orders";
 export { ApiError, setCsrfToken, getCsrfToken, setUnauthorizedListener } from "./client";
@@ -1256,6 +1258,13 @@ export const api = {
     },
     /** What looks left over on the nodes the caller reads. 404 on a server from before design 35 S2. */
     cleanup: (opts?: RequestOptions) => http.get<CleanupReport>("/api/cleanup", undefined, opts),
+  },
+
+  names: {
+    /** Every name of the zones the Cloudflare token can read. 404 on a server from before it, 403 for an account that reads some machines only. */
+    list: (opts?: RequestOptions) => http.get<NamesReport>("/api/names", undefined, opts),
+    /** Asks for a read of Cloudflare and does not wait for it. 409 without a token that can be used, 429 with Retry-After while it is too early. */
+    readNow: () => http.post<{ import: NamesImport }>("/api/names/read"),
   },
 
   cloud: {
