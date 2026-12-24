@@ -993,7 +993,7 @@ export default {
           noNodesTitle: "No machines visible",
           noNodesDescription: "Enroll a node or sign in with an account that holds node:read.",
           routeMissingTitle: "Placement ranking is not on this server yet",
-          routeMissingDescription: "This control plane predates Design 35 S5 (/api/placement). The standard fleet table remains available.",
+          routeMissingDescription: "This control plane does not expose /api/placement yet. The standard fleet table remains available.",
           forbiddenTitle: "Placement ranking is not permitted for this session",
           forbiddenDescription: "Reading placement requires node:read.",
         },

@@ -81,10 +81,14 @@ test("placement URL codecs parse valid values, drop zero/invalid values, and kee
   assert.equal(minMemMbCodec.parse("-10"), "");
   assert.equal(minMemMbCodec.format("0"), undefined);
   assert.equal(minMemMbCodec.format("1024"), "1024");
+  assert.equal(minMemMbCodec.format(1024 as unknown as string), "1024");
 
   assert.equal(minCpuCoresCodec.parse("1.5"), "1.5");
+  assert.equal(minCpuCoresCodec.format(2.5 as unknown as string), "2.5");
   assert.equal(minDiskGbCodec.parse("20"), "20");
+  assert.equal(minDiskGbCodec.format(40 as unknown as string), "40");
   assert.equal(minTrafficGbCodec.parse("500"), "500");
+  assert.equal(minTrafficGbCodec.format(1000 as unknown as string), "1000");
 
   assert.equal(placementArchCodec.parse("ARM64"), "arm64");
   assert.equal(placementArchCodec.parse("all"), "all");

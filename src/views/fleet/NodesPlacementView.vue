@@ -23,7 +23,8 @@ import { api, type PlacementNode, type PlacementReachabilityToken, type Placemen
 import { useAsyncData } from "@/composables/useAsyncData";
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
-import { NO_VALUE, formatBytes } from "@/lib/format";
+import { fieldText } from "@/lib/formValue";
+import { NO_VALUE, formatBytes, formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
@@ -87,26 +88,26 @@ const windowParam = bindQueryParam(owned, "window", placementWindowCodec);
 // Local text mirrors for debounced numeric/text inputs so typing never drops a
 // character or fires a request per keystroke, while staying synchronized with
 // URL back/forward navigation.
-const memDraft = ref(minMemMb.value);
-const cpuDraft = ref(minCpuCores.value);
-const diskDraft = ref(minDiskGb.value);
-const trafficDraft = ref(minTrafficGb.value);
-const regionDraft = ref(region.value);
+const memDraft = ref<string | number>(minMemMb.value);
+const cpuDraft = ref<string | number>(minCpuCores.value);
+const diskDraft = ref<string | number>(minDiskGb.value);
+const trafficDraft = ref<string | number>(minTrafficGb.value);
+const regionDraft = ref<string>(region.value);
 
 watch(minMemMb, (v) => {
-  if (v !== memDraft.value) memDraft.value = v;
+  if (v !== fieldText(memDraft.value)) memDraft.value = v;
 });
 watch(minCpuCores, (v) => {
-  if (v !== cpuDraft.value) cpuDraft.value = v;
+  if (v !== fieldText(cpuDraft.value)) cpuDraft.value = v;
 });
 watch(minDiskGb, (v) => {
-  if (v !== diskDraft.value) diskDraft.value = v;
+  if (v !== fieldText(diskDraft.value)) diskDraft.value = v;
 });
 watch(minTrafficGb, (v) => {
-  if (v !== trafficDraft.value) trafficDraft.value = v;
+  if (v !== fieldText(trafficDraft.value)) trafficDraft.value = v;
 });
 watch(region, (v) => {
-  if (v !== regionDraft.value) regionDraft.value = v;
+  if (v !== fieldText(regionDraft.value)) regionDraft.value = v;
 });
 
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -115,11 +116,12 @@ function flushDrafts(): void {
     clearTimeout(debounceTimer);
     debounceTimer = undefined;
   }
-  minMemMb.value = memDraft.value;
-  minCpuCores.value = cpuDraft.value;
-  minDiskGb.value = diskDraft.value;
-  minTrafficGb.value = trafficDraft.value;
-  region.value = regionDraft.value;
+  minMemMb.value = fieldText(memDraft.value);
+  minCpuCores.value = fieldText(cpuDraft.value);
+  diskDraft.value = fieldText(diskDraft.value);
+  minDiskGb.value = fieldText(diskDraft.value);
+  minTrafficGb.value = fieldText(trafficDraft.value);
+  region.value = fieldText(regionDraft.value);
 }
 
 function scheduleFlush(): void {
@@ -218,6 +220,13 @@ watch(
   },
 );
 
+watch(unavailable, (curr, prev) => {
+  if (prev && !curr) {
+    armPoll();
+    void placementQuery.refresh();
+  }
+});
+
 function refreshNow(): Promise<void> {
   if (placementAbsent(actorId.value)) return Promise.resolve();
   forceFresh = true;
@@ -236,7 +245,22 @@ defineExpose({
 const groups = computed(() => partitionPlacementNodes(placementQuery.data.value));
 const eligible = computed(() => groups.value.eligible);
 const excluded = computed(() => groups.value.excluded);
-const sectionBasis = computed(() => dominantBasis(eligible.value, windowParam.value));
+const reportWindow = computed<PlacementWindow>(() =>
+  placementQuery.data.value?.window === "7d" ? "7d" : placementQuery.data.value?.window === "24h" ? "24h" : windowParam.value,
+);
+const sectionBasis = computed(() => dominantBasis(eligible.value, reportWindow.value));
+const asOfText = computed(() => {
+  const iso = placementQuery.data.value?.as_of;
+  return iso ? formatRelativeTime(iso) : "";
+});
+
+const KNOWN_MODES = new Set(["direct", "nat_port_mapped", "nat_outbound_only", "cgnat_cellular"]);
+function fallbackReachabilityMode(mode: string | undefined): string {
+  if (mode && KNOWN_MODES.has(mode)) {
+    return t(`fleet.nodes.placement.reachability.${mode}`);
+  }
+  return NO_VALUE;
+}
 
 // Excluded machines start collapsed when eligible machines exist, and auto-open
 // when zero machines are eligible so the operator immediately sees why.
@@ -497,6 +521,22 @@ function setWindow(next: PlacementWindow): void {
 
     <!-- Loaded placement report -->
     <template v-else-if="placementQuery.data.value">
+      <!-- Stale / refresh error banner when an update fails after initial load -->
+      <div
+        v-if="placementQuery.error.value"
+        role="alert"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
+        data-testid="placement-refresh-error"
+      >
+        <span>
+          {{ placementQuery.error.value.message }}
+          <span v-if="asOfText" class="text-muted-foreground"> · {{ t("fleet.nodes.card.staleReading", { time: asOfText }) }}</span>
+        </span>
+        <Button variant="outline" size="sm" type="button" class="h-7 px-2 text-xs" @click="refreshNow">
+          {{ t("common.actions.retry") }}
+        </Button>
+      </div>
+
       <!-- Empty fleet -->
       <EmptyState
         v-if="eligible.length === 0 && excluded.length === 0"
@@ -519,7 +559,7 @@ function setWindow(next: PlacementWindow): void {
               {{ t("fleet.nodes.placement.eligibleHeading", { n: eligible.length }) }}
             </h2>
             <span v-if="eligible.length > 0" class="text-xs text-muted-foreground" data-testid="placement-basis-note">
-              {{ t(`fleet.nodes.placement.basis.${sectionBasis}`) }}
+              {{ t(`fleet.nodes.placement.basis.${sectionBasis}`) }}<template v-if="asOfText"> · {{ asOfText }}</template>
             </span>
           </div>
 
@@ -654,7 +694,7 @@ function setWindow(next: PlacementWindow): void {
                         v-if="activeReachabilityTokens(node.reachability).length === 0"
                         class="whitespace-nowrap text-[11px] text-muted-foreground"
                       >
-                        {{ node.reachability?.mode ? t(`fleet.nodes.placement.reachability.${node.reachability.mode}`) : t("fleet.nodes.placement.reachability.none") }}
+                        {{ fallbackReachabilityMode(node.reachability?.mode) }}
                       </span>
                     </div>
                   </td>
@@ -715,6 +755,11 @@ function setWindow(next: PlacementWindow): void {
                       {{ formatCalendarDay(co.nextRenewal, locale) }}
                     </div>
                   </div>
+                  <span v-else-if="co.kind === 'free'" class="shrink-0 text-muted-foreground">{{ t("fleet.nodes.placement.cell.freeCost") }}</span>
+                  <span v-else-if="co.kind === 'one_time'" class="shrink-0 text-muted-foreground">{{ t("fleet.nodes.placement.cell.oneTime") }}</span>
+                  <span v-else-if="co.kind === 'not_entered'" class="shrink-0 text-muted-foreground">{{ t("fleet.nodes.placement.cell.notEntered") }}</span>
+                  <span v-else-if="co.kind === 'refused'" class="shrink-0 text-muted-foreground">{{ t("fleet.nodes.placement.cell.refusedBare") }}</span>
+                  <span v-else class="shrink-0 font-mono text-muted-foreground">{{ co.reason || NO_VALUE }}</span>
                 </template>
               </div>
 
@@ -747,6 +792,7 @@ function setWindow(next: PlacementWindow): void {
                   <span v-if="tr.kind === 'ok'" class="font-mono tabular text-foreground">{{ tr.leftText }}</span>
                   <span v-else-if="tr.kind === 'not_entered'">{{ t("fleet.nodes.placement.cell.notEntered") }}</span>
                   <span v-else-if="tr.kind === 'refused'">{{ t("fleet.nodes.placement.cell.refusedBare") }}</span>
+                  <span v-else class="font-mono">{{ tr.reason || NO_VALUE }}</span>
                 </template>
               </div>
             </li>
@@ -796,7 +842,7 @@ function setWindow(next: PlacementWindow): void {
               <template v-for="reasons in [nodeExclusionReasons(node)]" :key="node.node_id">
                 <div class="flex flex-wrap items-baseline gap-1.5 sm:justify-end">
                   <template v-for="primary in [reasonText(reasons.primary)]" :key="primary.code">
-                    <span class="text-muted-foreground">{{ primary.label }}</span>
+                    <span v-if="primary.known" class="text-muted-foreground">{{ primary.label }}</span>
                     <code class="rounded-sm bg-muted px-1.5 py-px font-mono text-[11px] text-foreground">{{ primary.code }}</code>
                   </template>
                   <template v-for="extraCode in reasons.extra" :key="extraCode">

@@ -489,12 +489,12 @@ export interface FormattedServiceUsage {
  * pre-S5 servers and loose processes render nothing extra.
  */
 export function formatServiceUsage(usage: ServiceUsage | undefined): FormattedServiceUsage | undefined {
-  if (!usage) return undefined;
-  const cpu = Math.max(0, usage.cpu_percent ?? 0);
+  if (!usage || typeof usage.mem_bytes !== "number" || typeof usage.cpu_percent !== "number") return undefined;
+  const cpu = Math.max(0, usage.cpu_percent);
   const cpuPercentText = cpu >= 10 || cpu === 0 ? cpu.toFixed(0) : cpu.toFixed(1);
   const ioRateText = usage.io_bps && usage.io_bps > 0 ? formatBytesPerSec(usage.io_bps) : undefined;
   return {
-    memText: formatBytes(Math.max(0, usage.mem_bytes ?? 0)),
+    memText: formatBytes(Math.max(0, usage.mem_bytes)),
     cpuPercentText,
     ioRateText,
     at: usage.at,

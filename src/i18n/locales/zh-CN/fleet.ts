@@ -987,7 +987,7 @@ export default {
           noNodesTitle: "暂无可见机器",
           noNodesDescription: "请先接入节点，或使用具备 node:read 权限的账号登录。",
           routeMissingTitle: "当前服务端尚未支持算力放置推荐",
-          routeMissingDescription: "控制平面版本早于 Design 35 S5（缺少 /api/placement），仍可使用标准机群列表。",
+          routeMissingDescription: "当前控制平面尚未提供 /api/placement 接口，仍可使用标准机群列表。",
           forbiddenTitle: "当前会话无权查看算力放置推荐",
           forbiddenDescription: "读取算力放置需要 node:read 权限。",
         },

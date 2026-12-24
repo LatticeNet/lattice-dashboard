@@ -22,6 +22,7 @@ import type {
   PlacementWindow,
 } from "@/lib/api/types";
 import { isRouteMissing } from "@/components/services/serviceRoutes";
+import { fieldText } from "@/lib/formValue";
 import { NO_VALUE, formatBytes, formatMoney } from "@/lib/format";
 
 /* ------------------------------------------------------------------ */
@@ -140,7 +141,7 @@ function nonNegativeNumberCodec(integer = false): QueryParamCodec<string> {
       return integer ? String(Math.floor(n)) : String(n);
     },
     format: (value) => {
-      const trimmed = value.trim();
+      const trimmed = fieldText(value);
       if (!trimmed) return undefined;
       const n = Number(trimmed);
       if (!Number.isFinite(n) || n <= 0) return undefined;
@@ -161,14 +162,17 @@ export const placementArchCodec: QueryParamCodec<string> = {
     return trimmed && trimmed !== "all" ? trimmed : "all";
   },
   format: (value) => {
-    const trimmed = value.trim().toLowerCase();
+    const trimmed = fieldText(value).toLowerCase();
     return trimmed && trimmed !== "all" ? trimmed : undefined;
   },
 };
 
 export const placementRegionCodec: QueryParamCodec<string> = {
   parse: (raw) => (typeof raw === "string" ? raw : ""),
-  format: (value) => (value.trim() ? value.trim() : undefined),
+  format: (value) => {
+    const trimmed = fieldText(value);
+    return trimmed ? trimmed : undefined;
+  },
 };
 
 export const placementReachabilityCodec: QueryParamCodec<PlacementReachabilityToken[]> = {
@@ -197,24 +201,24 @@ export const placementWindowCodec: QueryParamCodec<PlacementWindow> = {
 /* ------------------------------------------------------------------ */
 
 export interface PlacementFilterInput {
-  minMemMb: string;
-  minCpuCores: string;
-  minDiskGb: string;
-  minTrafficGb: string;
+  minMemMb: string | number;
+  minCpuCores: string | number;
+  minDiskGb: string | number;
+  minTrafficGb: string | number;
   arch: string;
   region: string;
   reachability: readonly PlacementReachabilityToken[];
   window: PlacementWindow;
 }
 
-function positiveFloat(raw: string): number | undefined {
-  const trimmed = raw.trim();
+function positiveFloat(raw: unknown): number | undefined {
+  const trimmed = fieldText(raw);
   if (!trimmed) return undefined;
   const n = Number(trimmed);
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-function positiveInt(raw: string): number | undefined {
+function positiveInt(raw: unknown): number | undefined {
   const n = positiveFloat(raw);
   return n !== undefined ? Math.floor(n) : undefined;
 }
@@ -229,9 +233,9 @@ export function buildPlacementQuery(filters: PlacementFilterInput): PlacementQue
   if (disk !== undefined) query.min_disk_gb = disk;
   const traffic = positiveFloat(filters.minTrafficGb);
   if (traffic !== undefined) query.min_traffic_gb = traffic;
-  const arch = filters.arch.trim().toLowerCase();
+  const arch = fieldText(filters.arch).toLowerCase();
   if (arch && arch !== "all") query.arch = arch;
-  const region = filters.region.trim();
+  const region = fieldText(filters.region);
   if (region) query.region = region;
   const reach = PLACEMENT_REACHABILITY_TOKENS.filter((token) => filters.reachability.includes(token));
   if (reach.length > 0) query.reachability = reach.join(",");
@@ -244,8 +248,8 @@ export function hasActivePlacementFilters(filters: PlacementFilterInput): boolea
       positiveFloat(filters.minCpuCores) ||
       positiveFloat(filters.minDiskGb) ||
       positiveFloat(filters.minTrafficGb) ||
-      (filters.arch && filters.arch !== "all") ||
-      filters.region.trim() ||
+      (fieldText(filters.arch) && fieldText(filters.arch).toLowerCase() !== "all") ||
+      fieldText(filters.region) ||
       filters.reachability.length > 0,
   );
 }
@@ -291,20 +295,22 @@ export type KnownPlacementBasis = "sustained_24h" | "sustained_7d" | "instant";
 
 export function normalizeBasis(basis: PlacementBasis | undefined): KnownPlacementBasis {
   if (basis === "sustained_7d") return "sustained_7d";
-  if (basis === "instant") return "instant";
-  return "sustained_24h";
+  if (basis === "sustained_24h") return "sustained_24h";
+  return "instant";
 }
 
 /**
- * Summarize fleet-wide basis: when every eligible node shares one basis, state it
- * once in the section header so rows stay quiet; mark individual rows only when
- * they fall back to `"instant"` while the window is sustained (or differ).
+ * Summarize fleet-wide basis from the report's eligible nodes (and `reportWindow`
+ * when the eligible list is empty) so a stale 24h response is never mislabelled 7d.
  */
-export function dominantBasis(nodes: readonly PlacementNode[], window: PlacementWindow): KnownPlacementBasis {
-  if (nodes.length === 0) return window === "7d" ? "sustained_7d" : "sustained_24h";
-  const allInstant = nodes.every((n) => normalizeBasis(n.basis) === "instant");
-  if (allInstant) return "instant";
-  return window === "7d" ? "sustained_7d" : "sustained_24h";
+export function dominantBasis(
+  nodes: readonly PlacementNode[],
+  reportWindow: PlacementWindow,
+): KnownPlacementBasis {
+  if (nodes.some((n) => n.basis === "sustained_7d")) return "sustained_7d";
+  if (nodes.some((n) => n.basis === "sustained_24h")) return "sustained_24h";
+  if (nodes.length > 0) return "instant";
+  return reportWindow === "7d" ? "sustained_7d" : "sustained_24h";
 }
 
 export function activeReachabilityTokens(reach: PlacementReachability | undefined): PlacementReachabilityToken[] {
