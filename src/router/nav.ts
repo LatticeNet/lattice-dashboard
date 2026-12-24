@@ -104,7 +104,7 @@ export const NAV: NavSection[] = [
     title: "Cloud Services",
     icon: Cloud,
     items: [
-      { name: "platform-cloud-services", title: "Cloud Services", path: "/platform/cloud", icon: Cloud, scopes: ["workload:read", "workload:admin", "node:read"] },
+      { name: "platform-cloud-services", title: "Cloud Services", path: "/services", icon: Cloud, scopes: ["workload:read", "workload:admin", "node:read"] },
       // One page owns what URL content is visible at and who may read it, for
       // every origin, shares included: proxy:admin is what the server requires
       // on /api/subscription-shares.

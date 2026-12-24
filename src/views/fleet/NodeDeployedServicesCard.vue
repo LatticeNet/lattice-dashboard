@@ -110,7 +110,7 @@ const totalCount = computed(
           <li v-for="w in nodeWorkloads" :key="w.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
             <div class="min-w-0">
               <RouterLink
-                :to="{ path: '/platform/cloud', query: { view: 'workloads' } }"
+                :to="{ path: '/services', query: { view: 'workloads' } }"
                 class="font-medium text-foreground hover:underline"
               >
                 {{ w.name }}
@@ -131,7 +131,7 @@ const totalCount = computed(
           <li v-for="db in nodeDatabases" :key="db.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
             <div class="min-w-0">
               <RouterLink
-                :to="{ path: '/platform/cloud', query: { view: 'databases' } }"
+                :to="{ path: '/services', query: { view: 'databases' } }"
                 class="font-medium text-foreground hover:underline"
               >
                 {{ db.name }}
@@ -151,7 +151,7 @@ const totalCount = computed(
         <ul class="divide-y divide-border rounded-md border border-border">
           <li v-for="rt in nodeRoutes" :key="rt.id" class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
             <RouterLink
-              :to="{ path: '/platform/cloud', query: { view: 'routes' } }"
+              :to="{ path: '/services', query: { view: 'routes' } }"
               class="min-w-0 truncate font-mono font-medium text-primary hover:underline"
             >
               https://{{ rt.hostname }}{{ rt.path_prefix || "/" }}

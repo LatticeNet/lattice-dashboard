@@ -1,0 +1,59 @@
+<script setup lang="ts">
+/** What was signed about the service and what differs from it. The decision itself is made in the dialog that every list opens. */
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+import type { FleetService } from "@/lib/api";
+
+import { Button } from "@/components/ui/button";
+
+import { mainAction, signBlock } from "../serviceBalanceModel";
+import ServiceDifferences from "../ServiceDifferences.vue";
+import { useSigningWords } from "../useSigningWords";
+import PageSection from "./PageSection.vue";
+
+const props = defineProps<{ service: FleetService; maySign: boolean }>();
+const emit = defineEmits<{ review: [action: "main" | "view"] }>();
+
+const { t } = useI18n();
+const words = useSigningWords();
+
+const signed = computed(() => props.service.declaration);
+const drift = computed(() => (props.service.balance === "drifted" ? (props.service.drift ?? []) : []));
+
+const verdict = computed(() => {
+  const { balance } = props.service;
+  if (!balance) return t("servicePage.signed.noSignatures");
+  if (balance === "undeclared" || !signed.value) return t("servicePage.signed.never");
+  if (balance === "unknown") return words.notKnown(props.service) ?? "";
+  if (balance === "ok" || balance === "gone" || balance === "returned") return t(`servicePage.signed.${balance}`);
+  return "";
+});
+/** Why it cannot be signed, when that was not said already. */
+const block = computed(() => {
+  const why = props.service.balance === "unknown" ? undefined : signBlock(props.service);
+  return props.service.balance && why && why !== "signed" && why !== "gone" ? words.blocked(why) : "";
+});
+const action = computed(() => (props.service.balance ? mainAction(props.service, props.maySign) : "view"));
+</script>
+
+<template>
+  <PageSection :title="t('servicePage.signed.title')" data-section="signed">
+    <p v-if="verdict" class="[overflow-wrap:anywhere]" data-testid="service-signed-verdict">{{ verdict }}</p>
+    <ServiceDifferences
+      v-if="drift.length"
+      class="max-w-3xl"
+      :differences="drift"
+      :title="t('servicePage.signed.difference')"
+      :before-label="t('fleet.services.signing.dialog.signedColumn')"
+      :now-label="t('fleet.services.signing.dialog.nowColumn')"
+    />
+    <p v-if="signed" class="text-muted-foreground">{{ words.signature(signed) }}</p>
+    <p v-if="signed?.note" class="max-w-prose whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{{ t("fleet.services.signing.by.note", { note: signed.note }) }}</p>
+    <p v-if="block" class="text-muted-foreground" data-testid="service-signed-block">{{ block }}</p>
+    <div v-if="service.balance" class="flex flex-wrap gap-2 pt-1">
+      <Button v-if="action !== 'view'" variant="outline" size="sm" type="button" data-testid="service-signed-act" @click="emit('review', 'main')">{{ t(`fleet.services.signing.action.${action}`) }}</Button>
+      <Button variant="ghost" size="sm" type="button" data-testid="service-signed-values" @click="emit('review', 'view')">{{ t(signed ? "servicePage.signed.showValues" : "servicePage.signed.showNow") }}</Button>
+    </div>
+  </PageSection>
+</template>

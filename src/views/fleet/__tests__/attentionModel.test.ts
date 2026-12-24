@@ -12,11 +12,13 @@ import {
   marksNotice,
   readAttention,
   serviceMarks,
+  serviceListTarget,
   serviceRowTarget,
   splitUser,
   unexpectedServices,
   type Attention,
 } from "../attentionModel.ts";
+import { forgetServicePages, noteNoServicePages } from "../../../components/services/serviceRoutes.ts";
 
 const NGINX = "service:n1/systemd/nginx.service";
 const CERT = "cert:n1/lineage/certbot/shop.example";
@@ -163,19 +165,30 @@ test("an advice code the console does not know shows the server's text", () => {
   assert.deepEqual(attentionAdvice(incident({ ...over, detail: undefined }), read(over)), { text: "Disk full" });
 });
 
-test("one link: a service to its row, a certificate to a service using it, the gate to SSH Guard", () => {
-  assert.deepEqual(attentionTarget(read(), "n1"), { name: "node-detail", params: { id: "n1" }, query: { view: "services", "services.row": NGINX } });
+test("one link: a service to its page, a certificate to a service using it, the gate to SSH Guard", () => {
+  assert.deepEqual(attentionTarget(read(), "n1"), { path: "/services/n1/systemd/nginx.service" });
   const used = certificate({ affects: { status: "named", items: [host("shop.example"), service(NGINX, "nginx.service")] } });
   assert.deepEqual(attentionTarget(readAttention(used)!, "n1"), serviceRowTarget("n1", NGINX));
-  assert.deepEqual(attentionTarget(readAttention(certificate())!, "n1"), serviceRowTarget("n1", CERT));
+  assert.deepEqual(attentionTarget(readAttention(certificate())!, "n1"), { name: "node-detail", params: { id: "n1" }, query: { view: "services", "services.row": CERT } }, "a certificate has no page");
   // "id:=" is an exact match: n1 must not list n10 as well.
   assert.deepEqual(attentionTarget(readAttention(control("knock-gate"))!, "n1"), { name: "network-ssh-guard", query: { q: "id:=n1" } });
   assert.deepEqual(attentionTarget(readAttention(control("inbound-firewall"))!, "n1"), { name: "node-detail", params: { id: "n1" }, query: { view: "network" } });
   assert.equal(attentionTarget(read(), undefined), undefined);
 });
 
+test("on a server without pages a service leads to its row in the list, as before", () => {
+  noteNoServicePages();
+  try {
+    assert.deepEqual(serviceRowTarget("n1", NGINX), { name: "node-detail", params: { id: "n1" }, query: { view: "services", "services.row": NGINX } });
+  } finally {
+    forgetServicePages();
+  }
+  assert.deepEqual(serviceRowTarget("n1", NGINX), { path: "/services/n1/systemd/nginx.service" });
+});
+
 test("the row key of a link is not remembered as part of a page's view", () => {
-  for (const key of Object.keys(serviceRowTarget("n1", NGINX).query)) {
+  const target = serviceListTarget("n1", NGINX);
+  for (const key of Object.keys("query" in target ? target.query : {})) {
     if (key !== "view") assert.ok(TRANSIENT_VIEW_KEYS.has(key), key);
   }
 });

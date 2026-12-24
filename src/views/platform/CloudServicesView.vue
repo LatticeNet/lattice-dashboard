@@ -323,7 +323,7 @@ async function submitRoute() {
         <span>{{ $t("fleet.services.signing.records.moved") }}</span>
         <RouterLink
           v-if="canReadNodes"
-          to="/platform/cloud"
+          to="/services"
           class="inline-flex min-h-6 items-center rounded-sm text-foreground underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
         >
           {{ $t("fleet.services.signing.records.open") }}
@@ -380,14 +380,14 @@ async function submitRoute() {
               <td v-if="signatures" class="px-3 py-2.5">
                 <RouterLink
                   v-if="recordServices.get(w.id)"
-                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordServices.get(w.id)!.id } }"
+                  :to="{ path: '/services', query: { [serviceRowParam]: recordServices.get(w.id)!.id } }"
                   class="text-foreground underline decoration-dotted underline-offset-2 hover:decoration-solid"
                 >
                   {{ $t("fleet.services.signing.records.signed") }}
                 </RouterLink>
                 <RouterLink
                   v-else-if="recordPending.get(w.id)?.service_id"
-                  :to="{ path: '/platform/cloud', query: { [serviceRowParam]: recordPending.get(w.id)!.service_id } }"
+                  :to="{ path: '/services', query: { [serviceRowParam]: recordPending.get(w.id)!.service_id } }"
                   class="inline-block text-foreground underline decoration-dotted underline-offset-2 first-letter:uppercase hover:decoration-solid"
                 >
                   {{ words.recordReason(recordPending.get(w.id)!.reason) }}

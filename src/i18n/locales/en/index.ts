@@ -9,6 +9,7 @@ import networking from "./networking";
 import platform from "./platform";
 import settings from "./settings";
 import orders from "./orders";
+import servicePage from "./servicePage";
 
 export default {
   ...frame,
@@ -18,4 +19,5 @@ export default {
   ...platform,
   ...settings,
   ...orders,
+  ...servicePage,
 };

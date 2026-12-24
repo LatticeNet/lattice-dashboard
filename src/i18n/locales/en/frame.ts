@@ -455,6 +455,7 @@ export default {
       "network-tunnels": "Tunnels",
       "network-ssh-guard": "SSH Guard",
       "platform-cloud-services": "Cloud Services",
+      "service-detail": "Service",
       "platform-plugins": "Plugins",
       "platform-publishing": "Publishing",
       "platform-store": "Store",

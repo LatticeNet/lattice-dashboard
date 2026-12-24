@@ -22,7 +22,7 @@ const overview = useAsyncData<CloudOverviewResponse>((signal) => api.cloud.overv
 
 <template>
   <RouterLink
-    to="/platform/cloud"
+    to="/services"
     class="surface-interactive flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >
     <div class="flex flex-wrap items-start justify-between gap-2">

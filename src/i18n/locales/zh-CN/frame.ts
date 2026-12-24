@@ -448,6 +448,7 @@ export default {
       "network-tunnels": "隧道",
       "network-ssh-guard": "SSH 加固",
       "platform-cloud-services": "云服务",
+      "service-detail": "服务",
       "platform-plugins": "插件",
       "platform-publishing": "发布",
       "platform-store": "存储",

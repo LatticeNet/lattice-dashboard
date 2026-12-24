@@ -75,7 +75,11 @@ const props = withDefaults(
   { count: undefined, placeholder: undefined, examples: () => [], help: () => ({}), testid: "list-query" },
 );
 
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: string];
+  /** Enter with nothing marked in the menu: the query is kept, and a page may open the one row it left. */
+  enter: [];
+}>();
 
 const { t, te } = useI18n();
 
@@ -237,6 +241,7 @@ function onKeydown(event: KeyboardEvent): void {
         close();
         props.query.reveal();
         remember(props.modelValue);
+        emit("enter");
       }
       break;
     case "Tab":
