@@ -382,7 +382,7 @@ test("an address of a removed machine is not told as free, in the closed row and
 });
 
 test("the reasons of the review have sentences, and are not known", async () => {
-  const reasons = { rule_by_wildcard: /another rule may name it exactly; Lattice sees only the first name/, front_not_listening: /does not listen for this kind of address/, too_many_ways: /too many records/ };
+  const reasons = { rule_by_wildcard: /another rule may name it exactly; Lattice sees only the first name/, front_not_listening: /does not listen for this kind of address/, rule_unnamed: /one by a regular expression or without a name can take the request/, too_many_ways: /too many records/ };
   names = [200, report(Object.keys(reasons).map((reason) => ({ ...old, was: undefined, name: `${reason}.example.org`, end: "not_known", reason })))];
   await open();
   for (const row of rows()) {

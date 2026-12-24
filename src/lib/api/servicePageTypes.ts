@@ -204,4 +204,6 @@ export interface ServiceIndexEntry {
 export interface ServiceIndex {
   as_of: string;
   services: ServiceIndexEntry[];
+  /** There are more names than one answer holds, so names are missing from it. */
+  cut?: boolean;
 }

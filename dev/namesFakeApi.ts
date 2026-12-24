@@ -12,7 +12,7 @@
  *   ?import=<state>      IMPORTS in namesFixture.ts; with &code= for off, refused and failed
  *   ?shape=ends|long|overlap|codes|empty   every end and reason; the longest texts; rules by path that overlap; unknown codes; no name
  *   ?count=10000         that many names
- *   ?cut=1               the answer does not hold every name
+ *   ?cut=1               the answer does not hold every name, and neither does the index of the services (?page=list)
  *   ?moving=1            every other read turns a name around, takes one away and adds one
  *   ?read=409|429|early|fail|lost   what "Read now" answers: no token, too early with and without a time, 502, no answer;
  *                        without it a read takes five seconds
@@ -102,7 +102,7 @@ const overlay: Record<string, Record<string, unknown>> = {
     index: async (options?: RequestOptions): Promise<ServiceIndex> => {
       const index = await service.services.index(options);
       const names = SERVER === "old" ? new Map<string, string[]>() : namesByService();
-      return { ...index, services: index.services.map(({ names: _names, ...entry }) => ({ ...entry, ...(names.has(entry.id) && { names: names.get(entry.id) }) })) };
+      return { ...index, ...(NAMES_SWITCHES.has("cut") && { cut: true }), services: index.services.map(({ names: _names, ...entry }) => ({ ...entry, ...(names.has(entry.id) && { names: names.get(entry.id) }) })) };
     },
   },
   auth: {

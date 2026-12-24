@@ -5,7 +5,7 @@ import type { RouteLocationRaw } from "vue-router";
 
 import { formatAge } from "@/lib/format";
 
-import { RECORD_REASONS, SOURCES, isKnown, reasonGroup, type Source } from "../servicePageModel";
+import { ARRIVAL_REASONS, RECORD_REASONS, SOURCES, isKnown, reasonGroup, type Source } from "../servicePageModel";
 import { SERVICES_PATH, servicePagesHere, servicePath } from "../serviceRoutes";
 import { serviceListParams } from "../serviceRosterModel";
 import { useSigningWords } from "../useSigningWords";
@@ -16,8 +16,9 @@ export function useServicePageWords(now: Readonly<Ref<number>>) {
 
   const age = (at: string | undefined): string => (Number.isNaN(Date.parse(at ?? "")) ? "" : formatAge(now.value - Date.parse(at!), locale.value));
 
-  /** A reason as the second half of a sentence; undefined for a code that has none and is printed as it is. `ofRecord`: about a record and its address (RECORD_REASONS). */
-  function reason(code: string | undefined, ofRecord = false): string | undefined {
+  /** A reason as the second half of a sentence; undefined for a code that has none and is printed as it is. `ofRecord`: about a record and its address (RECORD_REASONS). `arrival`: why a name is not known to reach the machine (ARRIVAL_REASONS). */
+  function reason(code: string | undefined, ofRecord = false, arrival = false): string | undefined {
+    if (arrival && isKnown(ARRIVAL_REASONS, code)) return t(`servicePage.arrivalReason.${code}`);
     if (ofRecord && isKnown(RECORD_REASONS, code)) return t(`servicePage.recordReason.${code}`);
     const group = code ? reasonGroup(code) : undefined;
     if (!group) return undefined;

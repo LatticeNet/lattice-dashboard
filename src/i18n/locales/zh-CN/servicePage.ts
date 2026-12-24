@@ -173,8 +173,14 @@ export default {
       off: "Lattice 现在不从 Cloudflare 读取域名",
       unfollowed: "有域名没能追踪到终点，它可能通向这里",
       rule_by_wildcard: "nginx 的一条通配符规则匹配这个域名，但可能有另一条规则写明了它；Lattice 只看到每条规则的第一个域名",
+      rule_unnamed: "Web 服务器没有规则写明这个主机，但有一条用正则表达式或没有名称的规则，可能处理这个请求",
       front_not_listening: "拥有这条规则的 Web 服务器没有监听这类地址",
       too_many_ways: "这个域名的记录太多，无法全部追踪",
+    },
+    // 同样的代码，用在本页的机器上：不确定域名是否到达它。
+    arrivalReason: {
+      address_unknown: "域名的一条记录里有一个地址，Lattice 在任何机器上都没有找到，它可能就是这台机器的，例如在 NAT 之后",
+      unfollowed: "Lattice 没有把每个域名都追踪到终点，这个域名可能通向这里",
     },
     // 同样的代码，用在从记录追踪到地址的时候：说的不是机器的服务。
     recordReason: {

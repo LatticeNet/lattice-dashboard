@@ -585,6 +585,11 @@ shows another build, and a 403 for as long as that account is signed in.
 - An address that belonged to a machine which was removed from Lattice says so,
   and that the machine may still run and answer. Nothing suggests that a record
   can go.
+- On the page of a service, a name whose record has an address that no machine is
+  known to have says that it can be the address of this machine. It is not told
+  as leading elsewhere.
+- When names are missing from the index of the services, a `host:` query says so
+  beside its result.
 - A proxied name says so in its row, and what that leaves open stands under the
   list and in every opened row.
 - Over the list stands how whole it is: one quiet line when all is well,

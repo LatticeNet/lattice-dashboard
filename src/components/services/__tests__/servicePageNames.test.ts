@@ -97,8 +97,8 @@ test("a code of Access without a sentence is printed as it is, and a text from C
 });
 
 test("a name of nginx that does not provably lead here says why, about the records and not about services", async () => {
-  const why = async (reason: string) => {
-    await show(ok(way({ hops: [{ kind: "name", label: "push.example.org" }, { kind: "machine", id: "n1", label: "edge-02", reason }, self] })));
+  const why = async (reason: string, locale: "en" | "zh-CN" = "en") => {
+    await show(ok(way({ hops: [{ kind: "name", label: "push.example.org" }, { kind: "machine", id: "n1", label: "edge-02", reason }, self] })), locale);
     return steps()[1]!;
   };
   assert.equal(await why("dns_elsewhere"), "edge-02 Not known: the records of the name lead somewhere else");
@@ -106,6 +106,11 @@ test("a name of nginx that does not provably lead here says why, about the recor
   assert.equal(await why("withheld"), "edge-02 Not known: a machine of yours does not say which addresses it has, and it may be that one");
   assert.equal(await why("node_silent"), "edge-02 Not known: the machine that had the address last reports none now, so it may still have it");
   assert.match(await why("not_visible"), /interfaces of the machine that had the address last show no public one of this kind, as behind NAT, so it may still have it$/);
+  assert.equal(await why("address_unknown"), "edge-02 Not known: a record of the name has an address that Lattice finds on no machine, and it can be the address of this one, for example behind NAT");
+  assert.match(await why("address_unknown", "zh-CN"), /它可能就是这台机器的，例如在 NAT 之后$/);
+  assert.equal(await why("unfollowed"), "edge-02 Not known: Lattice did not follow every name to its end, so this one may lead here");
+  assert.match(await why("unfollowed", "zh-CN"), /这个域名可能通向这里$/);
+  assert.match(await why("rule_unnamed"), /no rule of the web server names the host, but one by a regular expression or without a name can take the request$/);
   assert.match(await why("too_many_ways"), /too many records to follow them all/);
   assert.match(await why("a_later_reason"), /Not known\. Reason given by the server: a_later_reason/);
 });

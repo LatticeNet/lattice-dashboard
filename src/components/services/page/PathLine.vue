@@ -66,7 +66,7 @@ function detailOf(step: PathStep): string {
   return step.proxied ? t("servicePage.reached.proxiedBare") : "";
 }
 
-const reasonOf = (step: PathStep): string | undefined => words.reason(step.gap, step.ofRecord);
+const reasonOf = (step: PathStep): string | undefined => words.reason(step.gap, step.ofRecord, step.arrival);
 
 /** Text in the mono face: what a machine or a server reads, not a title. */
 const isMono = (step: PathStep): boolean => step.kind === "name" || step.kind === "forward" || step.kind === "outside";

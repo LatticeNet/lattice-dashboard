@@ -103,7 +103,7 @@ function everyEnd(): NameRow[] {
     row("host-elsewhere.example.org", { type: "CNAME", content: "pages.example.com", end: "outside", reason: "host_elsewhere", hops: [{ kind: "outside", label: "pages.example.com", ...cloudflare() }] }),
     row("machine-removed.example.org", { content: "198.51.100.8", end: "outside", reason: "address_unknown", was: { node_id: "node_098", label: "edge-05-old", until: ago(40 * DAY) }, hops: [{ kind: "outside", label: "198.51.100.8", ...cloudflare() }] }),
     arrived("no_rule", "machine"),
-    ...["rule_by_wildcard", "front_not_listening"].map((reason) => arrived(reason)),
+    ...["rule_by_wildcard", "rule_unnamed", "front_not_listening"].map((reason) => arrived(reason)),
     ...["permission", "part_failed", "part_cut", "part_old", "never", "address_shared", "address_private", "name_parent", "delegated", "zone_not_served", "loop", "too_many_ways"].map((reason) => bare(reason)),
     // The first two are also reasons of a machine below, so these names have two ways and two reasons.
     ...["withheld", "node_silent", "field_missing", "not_visible"].map((reason) => bare(reason)),
@@ -316,7 +316,7 @@ const WAYS: Readonly<Record<string, () => { paths: ServicePath[]; names?: Servic
   }),
   /** Names of nginx that do not provably lead here, and names that are not whole. */
   gaps: () => ({
-    paths: ["dns_elsewhere", "no_record", "withheld", "node_silent", "not_visible", "delegated", "confined", "dns_not_read"].map((reason) => ({ name: `${reason.replace(/_/g, "-")}.example.org`, end: "service", hops: [{ kind: "name", label: `${reason.replace(/_/g, "-")}.example.org` }, { kind: "machine", id: "node_001", label: "edge-01", reason }, nginx(), bark()] })),
+    paths: ["address_unknown", "unfollowed", "rule_unnamed", "dns_elsewhere", "no_record", "withheld", "node_silent", "not_visible", "delegated", "confined", "dns_not_read"].map((reason) => ({ name: `${reason.replace(/_/g, "-")}.example.org`, end: "service", hops: [{ kind: "name", label: `${reason.replace(/_/g, "-")}.example.org` }, { kind: "machine", id: "node_001", label: "edge-01", reason }, nginx(), bark()] })),
     names: { state: "not_known", reason: NAMES_SWITCHES.get("reason") ?? "unfollowed" },
   }),
   refused: () => ({ paths: [{ name: "push.example.org", end: "service", hops: [{ kind: "name", label: "push.example.org" }, { kind: "machine", id: "node_001", label: "edge-01", reason: "dns_not_read" }, nginx(), bark()] }], names: { state: "refused", scope: "inventory:read" } }),

@@ -48,6 +48,7 @@ import { bindQueryParam } from "@/composables/useQueryParam";
 import { formatAge, formatCount } from "@/lib/format";
 import { withoutSorts } from "@/lib/query/syntax";
 import { toast } from "@/lib/toast";
+import { joinTexts } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import { activeIncidentsQuery, marksNotice, serviceMarks, type ServiceMark } from "@/views/fleet/attentionModel";
@@ -354,6 +355,7 @@ watch([asksHosts, report.lastUpdated], ([asks]) => asks && void index.refresh(),
 const hostsNote = computed(() => {
   if (!needs.value.host) return "";
   if (!hosts.value) return index.error.value ? t("names.query.hostsNotRead", { reason: index.error.value.message }) : t("names.query.hostsReading");
+  if (index.data.value?.cut) return t("names.query.hostsCut");
   return [...hosts.value.values()].some((entry) => entry?.length) ? "" : t("names.query.hostsNone");
 });
 const system = computed(() => systemParts(report.data.value, showSystem.value, report.loading.value || report.refreshing.value));
@@ -362,9 +364,12 @@ const systemNote = computed(() => {
   if (system.value === "none" || system.value === "here" || !(needs.value.system || category.value === "system")) return "";
   return t(`fleet.services.query.system.${system.value}`, { n: formatCount(totals.value?.system ?? 0) });
 });
-/** A query over the machines, or over the names, finds nothing until those were read. */
+/** A query over the machines, or over the names, has no answer until those were read. That names are missing holds for good, so it hides nothing else. */
 const machinesNote = computed(() => {
-  if (hostsNote.value) return hostsNote.value;
+  if (hostsNote.value) return joinTexts(hostsNote.value, index.data.value?.cut ? machinesGap.value : "");
+  return machinesGap.value;
+});
+const machinesGap = computed(() => {
   if (!props.nodes || !needs.value.machine) return "";
   if (!props.nodes.data.value) {
     const failure = props.nodes.error.value;

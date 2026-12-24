@@ -144,6 +144,7 @@ export default {
       missing: "A name with several ways has the values of all of them: -end:service leaves out every name that has one way to a service.",
       hostsNotRead: "Names were not read, so host cannot be answered: {reason}",
       hostsNone: "No service has a name that is known to end at it, so host has nothing to compare.",
+      hostsCut: "There are more names than one answer holds, so names are missing and host does not know all of them.",
       hostsReading: "Names are still being read, so host cannot be answered yet.",
       examples: {
         nowhere: "What leads nowhere, with the reason in each row",

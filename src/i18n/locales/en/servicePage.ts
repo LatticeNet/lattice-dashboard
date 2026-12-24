@@ -176,8 +176,14 @@ export default {
       off: "Lattice does not read names from Cloudflare now",
       unfollowed: "some name could not be followed to its end, so it may lead here",
       rule_by_wildcard: "a wildcard rule of nginx matches the name, and another rule may name it exactly; Lattice sees only the first name of a rule",
+      rule_unnamed: "no rule of the web server names the host, but one by a regular expression or without a name can take the request",
       front_not_listening: "the web server that has the rule does not listen for this kind of address",
       too_many_ways: "the name has too many records to follow them all",
+    },
+    // The same codes at the machine of this page, which a name is not known to reach.
+    arrivalReason: {
+      address_unknown: "a record of the name has an address that Lattice finds on no machine, and it can be the address of this one, for example behind NAT",
+      unfollowed: "Lattice did not follow every name to its end, so this one may lead here",
     },
     // The same codes where a record is followed to an address: not about a machine's services.
     recordReason: {

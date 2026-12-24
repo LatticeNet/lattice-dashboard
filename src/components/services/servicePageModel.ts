@@ -115,6 +115,7 @@ export const PAGE_REASONS = [
   "off",
   "unfollowed",
   "rule_by_wildcard",
+  "rule_unnamed",
   "front_not_listening",
   "too_many_ways",
 ] as const;
@@ -126,6 +127,12 @@ export const PAGE_REASONS = [
  * read.
  */
 export const RECORD_REASONS = ["withheld", "node_silent", "field_missing", "not_visible"] as const;
+
+/**
+ * Codes that say something else on a machine of a service's page that a name of
+ * its web server is not known to reach: the record can lead to this machine.
+ */
+export const ARRIVAL_REASONS = ["address_unknown", "unfollowed"] as const;
 
 /** The kinds of step the page draws in their own way. Another one keeps its label, with the kind said beside it. */
 export const HOP_KINDS = ["name", "machine", "service", "tunnel", "outside", "hidden", "forward", "end"] as const;
@@ -203,6 +210,8 @@ export interface PathStep {
   gap?: string;
   /** The reason is about a record and the address it leads to, and not about the services of a machine (RECORD_REASONS). */
   ofRecord?: boolean;
+  /** `gap` is why a name is not known to reach this machine of a service's page (ARRIVAL_REASONS). */
+  arrival?: boolean;
   /** VPN lines from a machine. */
   lines?: number;
   record?: string;
@@ -255,6 +264,7 @@ function stepOf(hop: ServiceHop, key: string, index: number, service: Pick<Fleet
     // Of a machine this account may not read the server sends nothing else, and that is the reason.
     step.gap = hop.reason ?? (hop.kind === "hidden" ? "forbidden" : "");
     step.ofRecord = hop.kind === "machine";
+    step.arrival = !!service && hop.kind === "machine";
   }
   return step;
 }

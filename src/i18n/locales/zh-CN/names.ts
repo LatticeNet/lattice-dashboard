@@ -143,6 +143,7 @@ export default {
       missing: "有多条路径的域名同时具有每一条的值：-end:service 会去掉任何有一条路径到服务的域名。",
       hostsNotRead: "没有读取到域名，无法判断 host 条件：{reason}",
       hostsNone: "没有已知通向任何服务的域名，host 条件没有可以比较的内容。",
+      hostsCut: "域名多到一次回答装不下，所以缺少一些域名，host 条件不知道全部域名。",
       hostsReading: "正在读取域名，暂时无法判断 host 条件。",
       examples: {
         nowhere: "没有去处的域名，每行写明原因",

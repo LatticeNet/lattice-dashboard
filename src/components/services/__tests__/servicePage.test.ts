@@ -162,6 +162,20 @@ test("host: reads the names of the services when a query asks for them, and not 
   page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, url: "/services?services.q=host:push" });
   assert.ok(sent.some((line) => line.includes("/api/services/index")));
   assert.deepEqual(page.all("service-name").map((link) => link.props.href), ["/services/n1/systemd/bark-server.service"]);
+  assert.equal(page.all("service-machines-note").length, 0);
+  for (const [locale, words] of [["en", /There are more names than one answer holds, so names are missing and host does not know all of them\./], ["zh-CN", /缺少一些域名，host 条件不知道全部域名。/]] as const) {
+    index = () => new Response(JSON.stringify({ as_of: AS_OF, cut: true, services: [{ id: BARK, names: ["push.example.org"] }, { id: NGINX }] }), { status: 200 });
+    for (const text of ["host:push", "-host:push", "host:nothing"]) {
+      page.unmount();
+      clearGetCache();
+      page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, locale, url: `/services?services.q=${text}` });
+      assert.match(page.text(), words, text);
+    }
+  }
+  page.unmount();
+  clearGetCache();
+  page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, url: "/services?services.q=bark" });
+  assert.doesNotMatch(page.text(), /names are missing/, "only a query for a host");
   page.unmount();
   clearGetCache();
   index = () => new Response(JSON.stringify({ error: { code: "internal", message: "index failed" } }), { status: 500 });
