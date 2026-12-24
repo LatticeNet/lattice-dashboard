@@ -164,10 +164,17 @@ function endPaths(row: FleetService): ServicePath[] {
 /* ---------------------------------- the rest ------------------------------- */
 
 const RULES: ServiceFirewallRule[] = [
+  ...(STATE === "proxy" ? [{ id: "rule_all", action: "deny", protocol: "any", remote: "198.51.100.0/24" }] : []),
   { id: "rule_web", action: "allow", protocol: "tcp", ports: ["443"], remote: "any", group: { id: "sg_web", name: "Web servers" }, comment: "HTTPS from everywhere" },
-  { id: "rule_lan", action: "deny", protocol: "any", remote: "203.0.113.0/24" },
+  { id: "rule_lan", action: "deny", protocol: "any", ports: ["443", "8443-8450"], remote: "203.0.113.0/24" },
   { action: "allow", protocol: "udp", ports: ["443", "8443-8450"], remote: "withheld" },
 ];
+
+/** As the server does: a rule stands under a listener when its protocol and one of its ports fit. A rule without ports is for all of them. */
+function meets(rule: ServiceFirewallRule, listener: NonNullable<ReturnType<typeof parseListener>>): boolean {
+  const ports = (rule.ports ?? []).map((range) => range.split("-").map(Number));
+  return (rule.protocol === "any" || rule.protocol === listener.proto) && (!ports.length || ports.some(([from = 0, to = from]) => from <= listener.last && listener.first <= to));
+}
 
 function listenersOf(row: FleetService, managed: boolean, container: boolean): ServiceFirewallListener[] {
   return row.ports.map((listen): ServiceFirewallListener => {
@@ -175,7 +182,7 @@ function listenersOf(row: FleetService, managed: boolean, container: boolean): S
     if (container) return { listen, applies: "not_known", reason: "container", rules: [] };
     if (listener?.host === "127.0.0.1") return { listen, applies: "no", reason: "loopback", rules: [] };
     if (!managed) return { listen, applies: "not_known", reason: "not_managed", rules: [] };
-    return { listen, applies: "yes", rules: listener?.first === 443 || listener?.first === 8443 ? RULES : [] };
+    return { listen, applies: "yes", rules: listener ? RULES.filter((rule) => meets(rule, listener)) : [] };
   });
 }
 
