@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Where a name ends, in a cell: each place once, two of them and a count. The
+ * Where a name ends, in a cell: each place once, two of them and a count. Every
  * reason stands under every end that is not a service, so "nowhere" and "not
  * known" are never said alone, and so does what makes an end less sure.
  */
@@ -15,7 +15,7 @@ import { TEXT_LINK } from "../page/foldButton";
 import ServerCode from "../page/ServerCode.vue";
 import { useServicePageWords } from "../page/useServicePageWords";
 import { DOUBTS, PATH_ENDS, isKnown } from "../servicePageModel";
-import { destinations, type Destination, type NameEntry } from "./namesModel";
+import { destinations, type Cause, type NameEntry } from "./namesModel";
 
 const props = defineProps<{ entry: NameEntry; now: number }>();
 
@@ -27,7 +27,7 @@ const all = computed(() => destinations(props.entry));
 const shown = computed(() => (all.value.length > SHOWN + 1 ? all.value.slice(0, SHOWN) : all.value));
 const more = computed(() => all.value.length - shown.value.length);
 
-const reasonOf = (place: Destination): string | undefined => words.reason(place.reason, place.ofRecord);
+const reasonOf = (cause: Cause): string | undefined => words.reason(cause.reason, cause.ofRecord);
 </script>
 
 <template>
@@ -41,11 +41,11 @@ const reasonOf = (place: Destination): string | undefined => words.reason(place.
       <span v-else-if="place.end === 'outside' && place.outside" class="font-mono text-xs">{{ place.outside }}</span>
       <span v-else-if="isKnown(PATH_ENDS, place.end)" :class="place.end === 'nowhere' ? 'font-medium text-warning-text' : 'font-medium'">{{ t(`names.end.${place.end}`) }}</span>
       <ServerCode v-else kind="end" :code="place.end" />
-      <p v-if="place.end !== 'service'" class="text-xs leading-5 text-muted-foreground" data-testid="name-reason">
-        <span v-if="reasonOf(place)" class="inline-block first-letter:uppercase">{{ reasonOf(place) }}</span>
-        <ServerCode v-else-if="place.reason" kind="reason" :code="place.reason" />
+      <p v-for="cause in place.causes" :key="cause.key" class="text-xs leading-5 text-muted-foreground" data-testid="name-reason">
+        <span v-if="reasonOf(cause)" class="inline-block first-letter:uppercase">{{ reasonOf(cause) }}</span>
+        <ServerCode v-else-if="cause.reason" kind="reason" :code="cause.reason" />
         <template v-else>{{ t("servicePage.section.noReason") }}</template>
-        <span v-if="place.was" class="block" data-testid="name-was">{{ words.was(place.was, place.end) }}</span>
+        <span v-if="cause.was" class="block" data-testid="name-was">{{ words.was(cause.was, place.end) }}</span>
       </p>
       <p v-for="doubt in place.doubts" :key="doubt" class="text-xs leading-5 text-muted-foreground" data-testid="name-doubt">
         <template v-if="isKnown(DOUBTS, doubt)">{{ t(`servicePage.doubt.${doubt}`) }}</template>

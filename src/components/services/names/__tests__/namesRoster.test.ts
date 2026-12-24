@@ -245,6 +245,18 @@ test("the reasons of the review have sentences, and are not known", async () => 
   }
 });
 
+test("two reasons why a name is not known stand under one not known", async () => {
+  const silent: NameRow = { ...old, was: undefined, end: "not_known", reason: "node_silent" };
+  const path = push().path.slice(0, 2);
+  names = [200, report([silent, { ...silent, type: "AAAA", node_id: "node_a1", path }])];
+  await open();
+  const cell = textOf(rows()[0]!);
+  assert.equal(cell.match(/Not known/g)?.length, 1, cell);
+  assert.match(cell, /reports none now, so it may still have it.*the machine sent no current report/);
+  await open(undefined, "zh-CN");
+  assert.equal(textOf(rows()[0]!).match(/未知/g)?.length, 1);
+});
+
 test("a list that is cut says so beside an import that is whole", async () => {
   names = [200, { ...report(), cut: true }];
   await open("/services?view=names&names.row=gone.example.org");

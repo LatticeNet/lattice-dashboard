@@ -92,7 +92,7 @@ function realNames(): NameRow[] {
 /** One name for each end and reason. */
 function everyEnd(): NameRow[] {
   const arrived = (reason: string, end = "not_known") => row(`${reason.replace(/_/g, "-")}.example.org`, { end, reason, hops: [machine("node_012", "edge-12")] });
-  const bare = (reason: string, end = "not_known", over: Given = {}) => row(`${reason.replace(/_/g, "-")}${over.node_id ? "-record" : ""}.example.org`, { end, reason, ...over });
+  const bare = (reason: string, end = "not_known", over: Given = {}) => row(`${reason.replace(/_/g, "-")}.example.org`, { end, reason, ...over });
   const inTunnel = (reason: string, end = "not_known") => row(`${reason.replace(/_/g, "-")}.example.org`, { ...viaTunnel, end, reason, hops: [tunnel()] });
   return [
     ...["tunnel_missing", "tunnel_down", "tunnel_no_rule", "tunnel_answers"].map((reason) => inTunnel(reason, "nowhere")),
@@ -105,9 +105,8 @@ function everyEnd(): NameRow[] {
     arrived("no_rule", "machine"),
     ...["rule_by_wildcard", "front_not_listening"].map((reason) => arrived(reason)),
     ...["permission", "part_failed", "part_cut", "part_old", "never", "address_shared", "address_private", "name_parent", "delegated", "zone_not_served", "loop", "too_many_ways"].map((reason) => bare(reason)),
-    bare("withheld", "not_known", { node_id: "" }),
-    bare("node_silent", "not_known", { node_id: "" }),
-    bare("field_missing", "not_known", { node_id: "" }),
+    // The first two are also reasons of a machine below, so these names have two ways and two reasons.
+    ...["withheld", "node_silent", "field_missing"].map((reason) => bare(reason)),
     ...["tunnel_file", "tunnel_proxy", "connector_unknown", "unix_socket"].map((reason) => inTunnel(reason)),
     ...["name_private", "port_shared", "node_silent", "source_silent", "list_cut", "listen_cut", "withheld", "no_units_listed"].map((reason) => arrived(reason)),
     row("forbidden.example.org", { ...viaTunnel, end: "not_known", reason: "forbidden", hops: [{ kind: "tunnel", ...cloudflare() }, { kind: "hidden" }] }),

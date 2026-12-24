@@ -70,21 +70,31 @@ export function classCounts(entries: readonly NameEntry[]): Record<NameClass, nu
 
 const lastOf = (hops: readonly ServiceHop[], kind: string): ServiceHop | undefined => hops.filter((hop) => hop.kind === kind).pop();
 
+/** Why ways of a name do not end at a service. */
+export interface Cause {
+  key: string;
+  reason?: string;
+  /** The reason is about a record and its address (RECORD_REASONS). */
+  ofRecord: boolean;
+  was?: NameRow["was"];
+}
+
 export interface Destination {
   key: string;
   end: string;
   class: NameClass;
-  reason?: string;
-  /** The reason is about a record and its address (RECORD_REASONS). */
-  ofRecord: boolean;
+  /** Each reason once; none for a service. */
+  causes: Cause[];
   service?: { id: string; label: string };
   machine?: { id: string; label: string };
   /** A host or an address outside. */
   outside?: string;
-  was?: NameRow["was"];
   /** What makes this end less sure, besides the proxy: a front that is stopped, an address that a machine may have without telling. */
   doubts: string[];
 }
+
+/** "Nowhere" and "not known" are no places: a name has each of them once, with every reason. */
+const PLACELESS: readonly string[] = ["nowhere", "not_known"];
 
 /** Where a name ends, each place once, the first to look at in front. */
 export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
@@ -93,23 +103,23 @@ export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
     const service = way.end === "service" ? lastOf(way.path, "service") : undefined;
     const machine = lastOf(way.path, "machine");
     const outside = way.end === "outside" ? (lastOf(way.path, "outside")?.label ?? way.content) : undefined;
-    const key = JSON.stringify([way.end, way.reason ?? "", way.service_id ?? "", way.end === "service" ? "" : (machine?.id ?? ""), outside ?? "", way.was?.node_id ?? ""]);
+    const cause: Cause = { key: JSON.stringify([way.reason ?? "", stopsAtRecord(way.path), way.was?.node_id ?? ""]), reason: way.reason, ofRecord: stopsAtRecord(way.path), was: way.was };
+    const key = PLACELESS.includes(way.end) ? way.end : JSON.stringify([way.end, way.service_id ?? "", way.end === "service" ? "" : (machine?.id ?? ""), outside ?? "", cause.key]);
     const doubts = ownDoubts({ doubt: way.doubt ?? [] });
     const before = found.get(key);
     if (before) {
       before.doubts = [...new Set([...before.doubts, ...doubts])];
+      if (before.causes.length && !before.causes.some((known) => known.key === cause.key)) before.causes.push(cause);
       continue;
     }
     found.set(key, {
       key,
       end: way.end,
       class: classOf(way),
-      reason: way.reason,
-      ofRecord: stopsAtRecord(way.path),
+      causes: way.end === "service" ? [] : [cause],
       service: way.service_id ? { id: way.service_id, label: service?.label || way.service_id.slice(way.service_id.indexOf("/") + 1) } : undefined,
       machine: machine?.id ? { id: machine.id, label: machine.label || machine.id } : undefined,
       outside,
-      was: way.was,
       doubts,
     });
   }

@@ -57,9 +57,19 @@ test("each place is said once, and where the reason is about a record it is told
   assert.equal(destinations({ ways: twelve }).length, 12);
   assert.equal(destinations({ ways: [row("push.example.org"), row("push.example.org", { type: "AAAA" })] }).length, 1);
   const [place] = destinations({ ways: [stopped("old.example.org", "not_known", "withheld")] });
-  assert.equal(place!.ofRecord, true);
+  assert.equal(place!.causes[0]!.ofRecord, true);
   const [onMachine] = destinations({ ways: [row("old.example.org", { end: "not_known", reason: "withheld", service_id: undefined, path: row("old.example.org").path.slice(0, 2) })] });
-  assert.equal(onMachine!.ofRecord, false, "the machine keeps its services to itself");
+  assert.equal(onMachine!.causes[0]!.ofRecord, false, "the machine keeps its services to itself");
+});
+
+test("nowhere and not known are said once, with each reason once", () => {
+  const silent = stopped("a", "not_known", "node_silent");
+  const onMachine = row("a", { type: "AAAA", end: "not_known", reason: "node_silent", service_id: undefined, path: row("a").path.slice(0, 2) });
+  const places = destinations({ ways: [silent, silent, onMachine, stopped("a", "nowhere", "tunnel_down"), stopped("a", "nowhere", "no_record")] });
+  assert.deepEqual(places.map((place) => [place.end, place.causes.map((cause) => [cause.reason, cause.ofRecord])]), [
+    ["nowhere", [["tunnel_down", true], ["no_record", true]]],
+    ["not_known", [["node_silent", true], ["node_silent", false]]],
+  ]);
 });
 
 test("a doubt about an end is in the closed row, except the one that every proxied name has", () => {
