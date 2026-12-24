@@ -79,6 +79,7 @@ const but = (...left: string[]) => ROWS.map((row) => row.id).filter((id) => !lef
 
 test("every field finds the rows whose printed facts say so", () => {
   const cases: [string, string[]][] = [
+    ["any:app", ["postgres", "importer", "sync", "croc"]],
     ["node:app", ["postgres", "importer", "sync", "croc"]],
     ["node:=node_001", ["nginx", "pool", "loop", "cron"]],
     ["name:postgresql", ["postgres"]],

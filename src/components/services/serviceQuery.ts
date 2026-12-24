@@ -22,7 +22,7 @@ import { nodeQueryFields } from "@/lib/query/nodeFields";
 import { parseQuery, type QueryNode, type TermNode } from "@/lib/query/syntax";
 import { parseBool } from "@/lib/query/values";
 
-import { HEALTH_ORDER, hasState, healthOf, isGone, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
+import { HEALTH_ORDER, hasState, healthOf, isFoundBy, isGone, isUnmanaged, knownSupervisor, matchesServiceText, parseListener, serviceState, serviceTexts, serviceUser } from "@/components/services/serviceRosterModel";
 
 /** The categories of the server's catalogue; the list has a word for each. */
 export const SERVICE_CATEGORIES = [
@@ -110,6 +110,8 @@ export interface ServiceQueryOptions {
     nodeOf?: (row: FleetService) => Node | undefined;
     /** Left out for a session that may not read groups, and `group:` with it. */
     groupName?: (id: string) => string | undefined;
+    /** What an operator called the service (signedNames). */
+    signedName?: (row: FleetService) => string | undefined;
   };
   /** Whether an open incident says that the row listens on a port nobody signed; as `incident`. */
   unexpected?: (row: FleetService) => boolean | undefined;
@@ -183,6 +185,8 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
 
   const machine: Field[] = fleet
     ? [
+        // The command palette leads here with it, so both have to find the same services.
+        { key: "any", type: "string", hint: hint("any"), get: () => undefined, match: (row, value) => isFoundBy(row, value, fleet.signedName?.(row)), sort: false },
         {
           key: "node",
           aliases: ["machine"],

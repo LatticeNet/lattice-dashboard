@@ -4,9 +4,11 @@
  * without an end, no switches. So it is asked again when the operator comes
  * back to the tab and when a poll shows another server build. Only that one
  * read is made; a request that failed meanwhile is the operator's to repeat.
+ * That the last build had no page for a service says nothing of the next one.
  */
 import { watch } from "vue";
 
+import { forgetServicePages } from "@/components/services/serviceRoutes";
 import type { BuildInfo } from "@/lib/api";
 import { useRefreshOnReturn } from "@/composables/useRefreshOnReturn";
 import { useAuthStore } from "@/stores/auth";
@@ -26,7 +28,9 @@ export function useCapabilityRefresh(build: () => string | undefined): void {
       if (!now || now === seen) return;
       const changed = seen !== undefined;
       seen = now;
-      if (changed) void auth.reread();
+      if (!changed) return;
+      forgetServicePages();
+      void auth.reread();
     },
     { immediate: true },
   );

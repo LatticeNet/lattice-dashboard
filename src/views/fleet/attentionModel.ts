@@ -20,6 +20,7 @@
 import type { Incident, IncidentAffected, IncidentListQuery } from "@/lib/api/types";
 import type { ProofState } from "@/components/common/proofModel";
 import { unexpectedPorts } from "@/components/services/serviceBalanceModel";
+import { servicePagesHere, servicePath } from "@/components/services/serviceRoutes";
 import { FAILURE_RESULTS, serviceListParams, type FailureReason, type FailureResult } from "@/components/services/serviceRosterModel";
 import { isActive } from "@/views/fleet/incidentsModel";
 
@@ -236,19 +237,21 @@ export function affectsNames(affects: Extract<Affects, { status: "named" }>): { 
 /** The state key the node page's service list keeps its address keys under. */
 const SERVICE_ROW_PARAM = serviceListParams("services").row;
 
-export interface AttentionTarget {
-  name: string;
-  params?: Record<string, string>;
-  query: Record<string, string>;
-}
+export type AttentionTarget = { name: string; params?: Record<string, string>; query: Record<string, string> } | { path: string };
 
 /** A node's Services tab with one row marked. */
-export function serviceRowTarget(nodeId: string, id: string): AttentionTarget {
+export function serviceListTarget(nodeId: string, id: string): AttentionTarget {
   return { name: "node-detail", params: { id: nodeId }, query: { view: "services", [SERVICE_ROW_PARAM]: id } };
 }
 
+/** Where a service's name leads: to its page, or to its row in the list for an id that has no page and on a server that has none. */
+export function serviceRowTarget(nodeId: string, id: string): AttentionTarget {
+  const path = servicePagesHere.value ? servicePath(id) : undefined;
+  return path ? { path } : serviceListTarget(nodeId, id);
+}
+
 /**
- * The incident's one link. A certificate has no row of its own, so it opens
+ * The incident's one link. A certificate has no page of its own, so it opens
  * the service that was seen using it. Without one, or when the server's list
  * of names was too long to hold it, the list says that a certificate has no
  * row there. The SSH gate opens SSH Guard with only its node listed. SSH Guard does
@@ -302,7 +305,7 @@ export function unexpectedServices(incidents: readonly Incident[]): Set<string> 
 }
 
 /** Monitoring's incident list with this one incident in it. A name would match the same unit of another user. */
-function incidentTarget(incident: Incident): AttentionTarget {
+export function incidentTarget(incident: Incident): AttentionTarget {
   return { name: "monitoring", query: { view: "incidents", incident: incident.id } };
 }
 

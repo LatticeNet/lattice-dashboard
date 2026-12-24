@@ -23,6 +23,9 @@
  * leads to the incident. A link can name one row (`<state key>.row`): the
  * list then opens whatever hides it, scrolls to it and marks it for a moment.
  *
+ * The name leads to the service's own page, and Enter in the search field does
+ * too while one row is left. On a server without such pages it is only a name.
+ *
  * What differs from its signature follows what is broken, and its state cell
  * says in one line what is different; pressing that line opens the decision.
  * The dialogs hold the requests (ServiceReviewDialog, ServiceBulkSignDialog,
@@ -32,7 +35,7 @@
  */
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { Archive, CircleHelp, CircleX, Diff, EyeOff, FileText, Flag, Globe, ListChecks, LoaderCircle, Network, PenLine, RotateCw, Search, SearchX, Server, Trash2, Undo2, X } from "lucide-vue-next";
 
 import { ApiError, api, type FleetService, type GroupView, type Incident, type Node, type PendingWorkload, type ServiceHealth } from "@/lib/api";
@@ -105,6 +108,7 @@ import {
   serviceRank,
   serviceRowCodec,
   serviceSearchCodec,
+  signedNames,
   sortServices,
   summarizeCoverage,
   summarizePorts,
@@ -114,6 +118,7 @@ import {
   type OffBalance,
   type PortReach,
 } from "./serviceRosterModel";
+import { servicePagesHere, servicePath } from "./serviceRoutes";
 import { useLinkedRow } from "./useLinkedRow";
 import { useServiceRowView } from "./useServiceRowView";
 import { useSigningWords } from "./useSigningWords";
@@ -257,12 +262,14 @@ const groups = useAsyncData<GroupView[]>((signal) => api.groups.list({ signal })
 const groupNames = computed(() => new Map((groups.data.value ?? []).map((group) => [group.id, group.name] as const)));
 const nodesById = computed(() => new Map((props.nodes?.data.value ?? []).map((node) => [node.id, node] as const)));
 
+const signedName = computed(() => signedNames(report.data.value));
 // The machines, the group names and the marks are read when the query runs, so it follows lists that load later.
 const querySchema = computed(() => serviceQuerySchema({
   signing: signing.value,
   fleet: fleet.value
     ? {
         nodeOf: props.nodes && ((row) => nodesById.value.get(row.node_id)),
+        signedName: signedName.value,
         groupName: canReadGroups ? (id) => groupNames.value.get(id) : undefined,
       }
     : undefined,
@@ -292,6 +299,29 @@ watch(
   },
   { immediate: true },
 );
+
+const router = useRouter();
+/** A service's own page; undefined on a server that has none. */
+const pageOf = (row: FleetService): string | undefined => (servicePagesHere.value ? servicePath(row.id) : undefined);
+/** Enter in the search field: the one row a search left is what was looked for. */
+function openOnlyRow(): void {
+  const [only, another] = rows.value;
+  const page = only && !another && query.filtering.value && !query.error.value && !pending.value ? pageOf(only) : undefined;
+  if (page) void openPage(page);
+}
+/** The search is in the address before the page opens, so Back finds it. */
+async function openPage(page: string): Promise<void> {
+  queryText.flush();
+  await owned.idle();
+  if (owned.owns()) await router.push(page);
+}
+/** A name that is pressed right after typing. Any other press is the link's own, a new tab too. */
+function onNameClick(event: MouseEvent, page: string): void {
+  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!queryText.pending() && owned.settled()) return;
+  event.preventDefault();
+  void openPage(page);
+}
 
 const examples = computed(() =>
   SERVICE_QUERY_EXAMPLES.filter((example) => (fleet.value || !example.fleet) && (example.signing ?? signing.value) === signing.value).map((example) => ({ query: example.query, note: t(`fleet.services.query.examples.${example.key}`) })),
@@ -811,6 +841,7 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           :placeholder="fleet ? t('fleet.services.query.placeholder') : t('fleet.services.query.placeholderNode')"
           :examples="examples"
           :help="help"
+          @enter="openOnlyRow"
         />
         <Select v-model="categoryChoice">
           <SelectTrigger class="w-[calc(50%-0.25rem)] sm:w-44" :aria-label="t('fleet.services.category.label')">
@@ -1003,7 +1034,15 @@ const showHead = computed(() => hasData.value && (all.value.length > 0 || filter
           </span>
           <div class="min-w-0">
             <p class="flex min-w-0 items-center gap-2">
-              <span class="truncate font-medium text-foreground" :title="view(row).name">{{ view(row).name }}</span>
+              <RouterLink
+                v-if="pageOf(row)"
+                :to="pageOf(row)!"
+                class="touch-target min-w-0 rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                :title="view(row).name"
+                data-testid="service-name"
+                @click.capture="onNameClick($event, pageOf(row)!)"
+              ><span class="block truncate">{{ view(row).name }}</span></RouterLink>
+              <span v-else class="truncate font-medium text-foreground" :title="view(row).name">{{ view(row).name }}</span>
               <span v-if="!signing && row.ownership === 'declared'" class="shrink-0 rounded-sm border border-border px-1 text-xs leading-4 text-muted-foreground max-md:hidden">
                 {{ t("fleet.services.registered") }}
               </span>

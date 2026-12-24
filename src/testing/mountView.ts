@@ -56,6 +56,8 @@ const { createApp } = createRenderer<TestNode, TestNode>({
   },
   remove: detach,
   patchProp: (target, key, _before, value) => void (target.props[key] = value),
+  // Where a popover puts itself: out of the tree a test reads.
+  querySelector: () => node("body"),
 });
 
 const BLOCK = /^(p|li|dt|dd|h\d|button|tr|td|th|caption|div|section|ul)$/;
@@ -97,7 +99,9 @@ function standIns(): Plugin {
         else own.handler = inBrowserMode;
       }
     },
-    resolveId: (id) => {
+    resolveId: (id, importer) => {
+      // What a test mounts itself is the real one; the server names its own index.html as the importer then.
+      if (!importer || importer.endsWith("/index.html")) return undefined;
       const known = Object.keys(STAND_INS).find((name) => id.endsWith(`/components/${name}`));
       return known && `\0stand-in:${known}`;
     },
@@ -129,6 +133,10 @@ export interface Mounted {
   type: (text: string) => Promise<void>;
   /** Gives the component other props, as its parent would. */
   set: (props: Record<string, unknown>) => Promise<void>;
+  /** Where the view has gone since. */
+  address: () => string;
+  /** The browser's Back. */
+  back: () => Promise<void>;
   unmount: () => void;
 }
 
@@ -159,13 +167,13 @@ export async function viewMounter() {
     const page = globalThis as unknown as Record<string, unknown>;
     page.HTMLElement ??= class {};
     page.Element ??= class {};
-    page.document ??= { body: {}, activeElement: null, addEventListener() {}, removeEventListener() {} };
+    page.document ??= { body: {}, activeElement: null, getElementById: () => null, addEventListener() {}, removeEventListener() {} };
     i18n.global.locale.value = options.locale ?? "en";
     const props = shallowReactive({ ...given });
     const app = createApp({ render: () => h(component, props) });
     app.config.warnHandler = () => {};
     const blank = { render: () => null };
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/monitoring", name: "monitoring", component: blank }, { path: "/:rest(.*)*", name: "any", component: blank }] });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/monitoring", name: "monitoring", component: blank }, { path: "/nodes/:id", name: "node-detail", component: blank }, { path: "/services/:node/:supervisor/:name+", name: "service-detail", component: blank }, { path: "/:rest(.*)*", name: "any", component: blank }] });
     app.use(options.pinia ?? createPinia());
     app.use(i18n);
     app.use(router);
@@ -201,6 +209,11 @@ export async function viewMounter() {
       },
       async set(next) {
         Object.assign(props, next);
+        await settle();
+      },
+      address: () => router.currentRoute.value.fullPath,
+      async back() {
+        router.back();
         await settle();
       },
       unmount: () => app.unmount(),

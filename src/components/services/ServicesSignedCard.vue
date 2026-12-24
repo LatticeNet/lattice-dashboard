@@ -22,6 +22,7 @@ import { unexpectedServices } from "@/views/fleet/attentionModel";
 
 import { homeCounts, signingOf } from "./serviceBalanceModel";
 import { serviceListParams, summarizeCoverage } from "./serviceRosterModel";
+import { SERVICES_PATH } from "./serviceRoutes";
 
 const props = defineProps<{
   report: AsyncData<ServiceReport>;
@@ -34,7 +35,7 @@ const props = defineProps<{
 
 const { t, locale } = useI18n();
 
-const LIST = "/platform/cloud";
+const LIST = SERVICES_PATH;
 const proof = useProof(props.report);
 const incidentsProof = props.incidents && useProof(props.incidents);
 const totals = computed(() => signingOf(props.report.data.value)?.totals);

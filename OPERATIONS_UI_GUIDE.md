@@ -402,7 +402,7 @@ tap on a machine shows its card, and Open on the card opens the machine.
 
 The card names a machine's main services: broken ones first, then proxies
 (sing-box), databases and web servers, then the rest, with the agent, SSH and
-exporters last. Each is a link to its row on the node's Services tab. The numbers
+exporters last. Each is a link to the service's page. The numbers
 come from `GET /api/services`. A machine that never reported is said to have
 never reported, and a server without the route is said to be one; neither reads
 as zero.
@@ -464,7 +464,7 @@ a place links to.
 ## Services, incidents and leftovers
 
 An incident about a service, a certificate or a protection says what it affects
-and has one link. A service opens its row in the node's Services tab. A
+and has one link. A service opens its page. A
 certificate opens a service that was seen using it; without one, the list says
 that a certificate has no row there. The SSH gate opens SSH Guard with only that node listed, and
 the inbound firewall opens the node's network tab. "What depends on it is not
@@ -495,10 +495,58 @@ leaving out the edge machines. Notes on what a query finds:
 The chips, the category and the grouping apply to what the query keeps, and the
 counts on the chips count that.
 
+A service's name leads to its page, and Enter in the search field does too when
+the search left exactly one row. The list is at `/services`; `/platform/cloud`
+leads there with its query.
+
 `services.row=<id>` in the address names the row to show. The list turns on
 system parts, clears the query and the filters, opens the group and turns the
 page when one of them hides the row, then drops the key. A query that does not
 read hides every row.
+
+### The page of one service
+
+`/services/<node>/<supervisor>/<name>` answers what a service is, how it is
+reached, what protects it, what it costs and whether it is as it was signed. One
+request fills the page, and it reads itself again every half minute. The header
+says when the machine reported; how old the page itself is shows only when a read
+failed or is late.
+
+- **The path leads.** Each way from outside to the service is a line with a
+  station for each step, and each step says where it was learned from: seen, from
+  a configuration, from Cloudflare, or stated by you. Its age is shown when it is
+  old, and on focus or press. Where nobody saw a step the line breaks and says
+  why. A path that does not arrive says where it stops. Nothing on it is green or
+  ticked: a source is where something was learned, not a proof.
+- **Four answers.** A section is there, known to be empty, not known with the
+  reason, or not for this account with the scope that is missing. An empty list
+  that the server did not call empty reads as not known. "Not visible" says what
+  Lattice cannot see at all, and is always printed.
+- **Ports.** Ports with one address and one answer share a row. Rules are listed
+  in the order they are tried. Until the machine reported the table that these
+  rules make, every sentence says what the rules in Lattice would do, and not
+  what the machine does: it may still run the rules from before. Firewall tables
+  that Lattice did not make are named, because they can block what is allowed.
+- **Signing** uses the dialogs of the list. What differs stands above the path.
+  A change that arrives while the page is open shows in the header, and the
+  section moves only when the page is opened again or a decision was made, so
+  nothing moves under a reader.
+- **Gone or not yours.** The server answers both with one 404, so the page says
+  both. What was read stays, dimmed, and nothing can be signed on it until it is
+  read again.
+- **Codes.** A code the console has no words for is printed as it is, after a
+  sentence that says it came from the server.
+
+A server from before this page answers its address with a plain 404. The console
+asks once for each server build, and names then lead to the row in the list.
+
+The command palette finds services as well: `:7001` is a port and nothing else,
+`7001` a port or a text, and a name counts by title, unit, then machine. The name
+an operator signed counts as a title, and stands first when it is what matched. Broken
+services come first and parts of the system last. Past eight, the last entry opens
+the list with exactly the services it counted: `any:nginx` there finds by the rule
+of the palette, a name of the service or its machine, or a port. The last entry in the menu of every list's search
+field opens the palette with the text that was typed.
 
 ### Signing what should run
 

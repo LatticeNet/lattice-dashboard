@@ -48,6 +48,7 @@ export default {
           opened: "Signed services whose ports changed, on a public address",
         },
         fields: {
+          any: "What the command palette finds: a part of a name of the service or its machine, or a port",
           node: "Name or id of the machine",
           name: "What the list calls it, or its own name",
           unit: "systemd unit",

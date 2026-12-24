@@ -67,6 +67,21 @@ const manualChildRoutes: RouteRecordRaw[] = [
     meta: { title: "Monitoring", section: "Fleet", scopes: ["monitor:read"] },
   },
   {
+    // One service (design 35 S4). The three parts are its id: the node, how it
+    // runs, and the name, which has slashes for a Compose service or a user's
+    // unit (components/services/serviceRoutes).
+    path: "services/:node/:supervisor/:name+",
+    name: "service-detail",
+    component: () => import("@/views/platform/ServiceView.vue"),
+    meta: { title: "Service", section: "Cloud Services", scopes: ["node:read"] },
+  },
+  {
+    // The list of services moved up when a service got a page of its own. Its
+    // filters and a link to one row (`services.row=`) are in the query.
+    path: "platform/cloud",
+    redirect: (to) => ({ path: "/services", query: to.query, hash: to.hash }),
+  },
+  {
     // Logs and Trace became one Evidence area with three layers. Old links and
     // bookmarks land on the layer and lens they meant, with their query intact
     // (evidenceModel.legacyEvidenceQuery).

@@ -48,6 +48,8 @@ export interface OwnedRoute {
    * wait for it, or it puts the old query back. Reactive.
    */
   settled(): boolean;
+  /** Resolves when the router has taken or dropped the last write. A push before that would cancel it. */
+  idle(): Promise<void>;
   /** Replace this page's query. Does nothing once the router has moved on. */
   replace(query: LocationQueryRaw): void;
   /** Push a new entry with this query. Does nothing once the router has moved on. */
@@ -60,6 +62,7 @@ export function ownRoute(read: () => RouteView, router: QueryNavigator): OwnedRo
   /** The query last asked for and not yet confirmed or dropped by the router. */
   const requested = shallowRef<QueryRecord | null>(null);
   let writes = 0;
+  let lastWrite: Promise<void> = Promise.resolve();
 
   const owns = () => read().path === path;
 
@@ -72,7 +75,7 @@ export function ownRoute(read: () => RouteView, router: QueryNavigator): OwnedRo
     const settle = () => {
       if (writes === mine) requested.value = null;
     };
-    navigate({ path, query }).then(settle, settle);
+    lastWrite = navigate({ path, query }).then(settle, settle);
   }
 
   return {
@@ -85,6 +88,7 @@ export function ownRoute(read: () => RouteView, router: QueryNavigator): OwnedRo
       return requested.value ?? last;
     },
     settled: () => requested.value === null,
+    idle: () => lastWrite,
     replace(query) {
       write((to) => router.replace(to), query);
     },

@@ -35,6 +35,7 @@ export interface CrumbSection {
 export const DETAIL_PARENT: Readonly<Record<string, string>> = {
   "node-detail": "nodes",
   "monitor-detail": "monitoring",
+  "service-detail": "platform-cloud-services",
 };
 
 export type Crumb =

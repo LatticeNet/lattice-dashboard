@@ -22,6 +22,7 @@ import type {
   SpendSummaryResponse,
   WorkloadUnit,
 } from "./sovereignTypes";
+import type { ServiceIndex, ServiceItem } from "./servicePageTypes";
 import type {
   AccountTokens,
   Incident,
@@ -209,6 +210,7 @@ import type {
 export * from "./types";
 export * from "./systemTypes";
 export * from "./sovereignTypes";
+export * from "./servicePageTypes";
 export * from "./approvalsEnvelope";
 export * from "./orders";
 export { ApiError, setCsrfToken, getCsrfToken, setUnauthorizedListener } from "./client";
@@ -1236,6 +1238,10 @@ export const api = {
     /** Without `system`, operating-system parts are left out and only counted. */
     list: (params?: { node_id?: string; system?: 1 }, opts?: RequestOptions) =>
       http.get<ServiceReport>("/api/services", params, opts),
+    /** One service with everything its page prints. 404 for one that is neither listed nor signed, and on a server from before design 35 S4 (serviceRoutes tells the two apart). */
+    item: (id: string, opts?: RequestOptions) => http.get<ServiceItem>("/api/services/item", { id }, opts),
+    /** Every service this account can see, in the few fields the palette searches. 404 on a server from before design 35 S4. */
+    index: (opts?: RequestOptions) => http.get<ServiceIndex>("/api/services/index", undefined, opts),
     /** The report without its rows, for a page that prints counts: the totals are over every service whatever `supervisor` asks for. */
     totals: (opts?: RequestOptions) => http.get<ServiceReport>("/api/services", { supervisor: "none" }, opts),
     /** One result per item. When every item is refused the call fails with their common status, and the error's body has the results. */
