@@ -11,6 +11,7 @@ import { formatAge, formatCount } from "@/lib/format";
 import type { ServiceMark } from "@/views/fleet/attentionModel";
 
 import { changesOf, unexpectedPorts } from "./serviceBalanceModel";
+import { formatServiceUsage } from "./servicePageModel";
 import {
   hasPortDetail,
   healthOf,
@@ -60,6 +61,7 @@ export interface RowView {
   realName?: string;
   runs: string;
   runsDetail: string;
+  usageLine?: string;
   ports: PortSummary;
   portDetail: boolean;
   state: StateLines;
@@ -176,6 +178,14 @@ export function useServiceRowView(options: {
     });
   }
 
+  function usageLine(row: FleetService): string | undefined {
+    const formatted = formatServiceUsage(row.usage);
+    if (!formatted) return undefined;
+    const parts = [formatted.memText, t("fleet.services.state.usageCpu", { cpu: formatted.cpuPercentText })];
+    if (formatted.ioRateText) parts.push(formatted.ioRateText);
+    return parts.join(" · ");
+  }
+
   function viewOf(row: FleetService): RowView {
     const ports = summarizePorts(row.ports);
     return {
@@ -184,6 +194,7 @@ export function useServiceRowView(options: {
       realName: realName(row),
       runs: supervisorLabel(row),
       runsDetail: runsDetail(row),
+      usageLine: usageLine(row),
       ports,
       portDetail: hasPortDetail(row, ports),
       state: stateLines(row),

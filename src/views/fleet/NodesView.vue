@@ -88,8 +88,11 @@ import {
   type NodeGroupSummary,
   type NodesLayout,
 } from "./nodesTableModel";
+import { PLACEMENT_PARAM, placementModeCodec } from "./placementModel";
+import NodesPlacementView from "./NodesPlacementView.vue";
 
 import PageHeader from "@/components/common/PageHeader.vue";
+import LayerTabs, { type LayerTab } from "@/components/common/LayerTabs.vue";
 import ProofLine, { type ProofSegment } from "@/components/common/ProofLine.vue";
 import AttentionList, { type AttentionItem } from "@/components/common/AttentionList.vue";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable.vue";
@@ -138,6 +141,26 @@ const owned = useOwnedRoute();
   // An old ?view=card|list link moves to ?layout= once.
   const legacy = canonicalLayoutQuery(owned.query());
   if (legacy) owned.replace(legacy.query);
+}
+const placementMode = bindQueryParam(owned, PLACEMENT_PARAM, placementModeCodec);
+type NodesLens = "fleet" | "placement";
+const lens = computed<NodesLens>({
+  get: () => (placementMode.value ? "placement" : "fleet"),
+  set: (value) => {
+    placementMode.value = value === "placement";
+  },
+});
+const lensTabs = computed<LayerTab<NodesLens>[]>(() => [
+  { value: "fleet", label: t("fleet.nodes.mode.fleet"), count: counts.value.total },
+  { value: "placement", label: t("fleet.nodes.mode.placement") },
+]);
+const placementRef = ref<{ refresh: () => Promise<void>; query: { refreshing: { value: boolean } } } | null>(null);
+const refreshingAny = computed(
+  () => nodesQuery.refreshing.value || Boolean(placementMode.value && placementRef.value?.query.refreshing.value),
+);
+function refreshActive(): void {
+  void nodesQuery.refresh();
+  if (placementMode.value) void placementRef.value?.refresh();
 }
 const search = bindQueryParam(owned, "q", nodeSearchCodec);
 const statusFilter = bindQueryParam(owned, NODE_STATUS_PARAM, nodeStatusFilterCodec);
@@ -816,8 +839,8 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
           <Plus aria-hidden="true" />
           {{ $t('fleet.nodes.list.enrollCta') }}
         </Button>
-        <Button variant="outline" size="sm" type="button" :disabled="nodesQuery.refreshing.value" @click="nodesQuery.refresh">
-          <RotateCw :class="cn('size-4', nodesQuery.refreshing.value && 'animate-spin')" aria-hidden="true" />
+        <Button variant="outline" size="sm" type="button" :disabled="refreshingAny" @click="refreshActive">
+          <RotateCw :class="cn('size-4', refreshingAny && 'animate-spin')" aria-hidden="true" />
           {{ $t('common.actions.refresh') }}
         </Button>
       </template>
@@ -825,9 +848,13 @@ const emptyFleet = computed(() => nodesQuery.data.value !== undefined && nodes.v
 
     <AttentionList :items="attention" />
 
-    <SubstrateCapacityStrip :nodes="filtered ? shown : nodes" :filtered="filtered" />
+    <SubstrateCapacityStrip :nodes="filtered && !placementMode ? shown : nodes" :filtered="filtered && !placementMode" />
 
-    <section :aria-label="$t('fleet.nodes.list.title')" class="space-y-3">
+    <LayerTabs v-model="lens" :tabs="lensTabs" :label="$t('fleet.nodes.mode.label')" />
+
+    <NodesPlacementView v-if="placementMode" ref="placementRef" @exit="placementMode = false" />
+
+    <section v-else :aria-label="$t('fleet.nodes.list.title')" class="space-y-3">
       <!-- The toolbar: what the list shows. Every control is in the address. -->
       <div v-if="nodes.length > 0 || filtered" class="space-y-2">
         <div class="flex flex-wrap items-start gap-2">

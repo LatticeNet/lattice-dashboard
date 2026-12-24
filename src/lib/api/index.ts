@@ -142,6 +142,8 @@ import type {
   OIDCProviderTestResult,
   OIDCProviderUpsertRequest,
   OIDCProviderView,
+  PlacementQuery,
+  PlacementReport,
   PluginInstallationView,
   PluginLifecycleStatus,
   PluginTrustView,
@@ -1242,6 +1244,9 @@ export const api = {
       http.get<ServiceReport>("/api/services", params, opts),
     /** One service with everything its page prints. 404 for one that is neither listed nor signed, and on a server from before design 35 S4 (serviceRoutes tells the two apart). */
     item: (id: string, opts?: RequestOptions) => http.get<ServiceItem>("/api/services/item", { id }, opts),
+    /** 5-minute resource series for one service (design 35 S5). */
+    usage: (id: string, range?: MetricsRange, opts?: RequestOptions) =>
+      http.get<MetricsQuery>("/api/services/usage", { id, range }, opts),
     /** Every service this account can see, in the few fields the palette searches. 404 on a server from before design 35 S4. */
     index: (opts?: RequestOptions) => http.get<ServiceIndex>("/api/services/index", undefined, opts),
     /** The report without its rows, for a page that prints counts: the totals are over every service whatever `supervisor` asks for. */
@@ -1265,6 +1270,37 @@ export const api = {
     list: (opts?: RequestOptions) => http.get<NamesReport>("/api/names", undefined, opts),
     /** Asks for a read of Cloudflare and does not wait for it. 409 without a token that can be used, 429 with Retry-After while it is too early. */
     readNow: () => http.post<{ import: NamesImport }>("/api/names/read"),
+  },
+
+  placement: {
+    /** Ranked machines for a workload (design 35 S5). 404 on a server from before S5, 403 without node:read. */
+    list: (query?: PlacementQuery, opts?: RequestOptions) => {
+      const params: Record<string, unknown> = {};
+      if (query) {
+        if (query.min_mem_mb !== undefined && Number.isFinite(query.min_mem_mb) && query.min_mem_mb > 0) {
+          params.min_mem_mb = Math.floor(query.min_mem_mb);
+        }
+        if (query.min_cpu_cores !== undefined && Number.isFinite(query.min_cpu_cores) && query.min_cpu_cores > 0) {
+          params.min_cpu_cores = query.min_cpu_cores;
+        }
+        if (query.min_disk_gb !== undefined && Number.isFinite(query.min_disk_gb) && query.min_disk_gb > 0) {
+          params.min_disk_gb = query.min_disk_gb;
+        }
+        if (query.min_traffic_gb !== undefined && Number.isFinite(query.min_traffic_gb) && query.min_traffic_gb > 0) {
+          params.min_traffic_gb = query.min_traffic_gb;
+        }
+        if (query.arch && query.arch !== "all") params.arch = query.arch;
+        if (query.region?.trim()) params.region = query.region.trim();
+        if (Array.isArray(query.reachability)) {
+          const joined = query.reachability.filter(Boolean).join(",");
+          if (joined) params.reachability = joined;
+        } else if (typeof query.reachability === "string" && query.reachability.trim()) {
+          params.reachability = query.reachability.trim();
+        }
+        if (query.window) params.window = query.window;
+      }
+      return http.get<PlacementReport>("/api/placement", params, opts);
+    },
   },
 
   cloud: {

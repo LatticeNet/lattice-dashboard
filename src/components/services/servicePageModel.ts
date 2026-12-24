@@ -25,7 +25,9 @@ import type {
   ServicePath,
   ServiceReachedBy,
   ServiceSection,
+  ServiceUsage,
 } from "@/lib/api";
+import { formatBytes, formatBytesPerSec } from "@/lib/format";
 
 import { REASONS } from "./serviceBalanceModel";
 import { REACH_ORDER, isGone, parseListener, reachOfHost, type PortReach } from "./serviceRosterModel";
@@ -468,4 +470,33 @@ export function certificateLeft(certificate: Pick<ServiceCertificate, "not_after
 export function coverageRows(item: ServiceItem): ServiceCoverage[] {
   const { node_id, node_name } = item.service;
   return (item.coverage ?? []).map((entry) => ({ ...entry, node_id, node_name, services: 0 }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Observed cgroup v2 usage (Design 35 S5)                             */
+/* ------------------------------------------------------------------ */
+
+export interface FormattedServiceUsage {
+  memText: string;
+  cpuPercentText: string;
+  ioRateText?: string;
+  at: string;
+}
+
+/**
+ * Formats an S5 service's 5-minute resource sample (`anon + swap` memory, CPU %,
+ * and optional non-zero I/O rate). Returns undefined when `usage` is absent so
+ * pre-S5 servers and loose processes render nothing extra.
+ */
+export function formatServiceUsage(usage: ServiceUsage | undefined): FormattedServiceUsage | undefined {
+  if (!usage || typeof usage.mem_bytes !== "number" || typeof usage.cpu_percent !== "number") return undefined;
+  const cpu = Math.max(0, usage.cpu_percent);
+  const cpuPercentText = cpu >= 10 || cpu === 0 ? cpu.toFixed(0) : cpu.toFixed(1);
+  const ioRateText = usage.io_bps && usage.io_bps > 0 ? formatBytesPerSec(usage.io_bps) : undefined;
+  return {
+    memText: formatBytes(Math.max(0, usage.mem_bytes)),
+    cpuPercentText,
+    ioRateText,
+    at: usage.at,
+  };
 }

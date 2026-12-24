@@ -318,6 +318,10 @@ export default {
       free: "填写为免费。",
       oneTime: "一次性付清，没有持续费用。",
       label: "费用",
+      usageLabel: "实测资源占用",
+      usageMemory: "内存 {mem}（匿名页 + 交换区）",
+      usageCpu: "CPU {cpu}%",
+      usageIo: "I/O {io}",
     },
     actions: {
       inList: "在列表里查看",

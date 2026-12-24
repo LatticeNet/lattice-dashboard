@@ -77,7 +77,7 @@ const LONG_V6 = "tcp/[2001:db8:85a3:8d3:1319:8a2e:370:7348]:8443";
 const LONG_UNIT = `${"notification-gateway-for-the-example-organization-europe-west-production-tenant-with-a-very-long-identifier-0001".slice(0, 112)}.service`;
 const LONG_PROJECT = "example-organization-internal-platform-notification-gateway-production-europe-west";
 
-export const BARK = become("service:node_001/systemd/dnsproxy.service", { name: "bark-server.service", local_name: "bark-server.service", title: "Bark", kind: "bark", category: "app", exe: "bark-server", ports: ["tcp/127.0.0.1:7001"], exposure: "local", since: ago(41 * DAY) });
+export const BARK = become("service:node_001/systemd/dnsproxy.service", { name: "bark-server.service", local_name: "bark-server.service", title: "Bark", kind: "bark", category: "app", exe: "bark-server", ports: ["tcp/127.0.0.1:7001"], exposure: "local", since: ago(41 * DAY), usage: { cpu_percent: 0.42, mem_bytes: 28_311_552, io_bps: 1536, at: ago(2 * MINUTE) } });
 export const NGINX = become("service:node_001/systemd/nezha-agent.service", { name: "nginx.service", local_name: "nginx.service", title: "nginx", kind: "nginx", category: "web", exe: "nginx", origin: "package", ports: ["tcp/0.0.0.0:80", "tcp/0.0.0.0:443", "tcp/[::]:443"], exposure: "public", since: ago(30 * DAY) });
 const SSHD = "service:node_001/systemd/ssh.service";
 const SING_BOX = "service:node_001/systemd/sing-box.service";

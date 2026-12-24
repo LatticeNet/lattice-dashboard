@@ -11,6 +11,7 @@ import { watch } from "vue";
 
 import { forgetNoNames } from "@/components/services/names/namesRoutes";
 import { forgetServicePages } from "@/components/services/serviceRoutes";
+import { forgetNoPlacement } from "@/views/fleet/placementModel";
 import type { BuildInfo } from "@/lib/api";
 import { useRefreshOnReturn } from "@/composables/useRefreshOnReturn";
 import { useAuthStore } from "@/stores/auth";
@@ -33,6 +34,7 @@ export function useCapabilityRefresh(build: () => string | undefined): void {
       if (!changed) return;
       forgetServicePages();
       forgetNoNames();
+      forgetNoPlacement();
       void auth.reread();
     },
     { immediate: true },
