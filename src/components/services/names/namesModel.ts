@@ -11,7 +11,7 @@
  */
 import type { NameAccess, NameRow, NamesImport, NamesImportPart, ServiceHop } from "@/lib/api";
 
-import { PATH_ENDS, drawPath, hopIdentity, isKnown, keyed, stopsAtRecord, type DrawnPath } from "../servicePageModel";
+import { PATH_ENDS, drawPath, hopIdentity, isKnown, keyed, ownDoubts, stopsAtRecord, type DrawnPath } from "../servicePageModel";
 
 /* ------------------------------------------------------------------ */
 /* Where names end                                                     */
@@ -81,6 +81,8 @@ export interface Destination {
   /** A host or an address outside. */
   outside?: string;
   was?: NameRow["was"];
+  /** What makes this end less sure, besides the proxy: a front that is stopped, an address that a machine may have without telling. */
+  doubts: string[];
 }
 
 /** Where a name ends, each place once, the first to look at in front. */
@@ -91,7 +93,12 @@ export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
     const machine = lastOf(way.path, "machine");
     const outside = way.end === "outside" ? (lastOf(way.path, "outside")?.label ?? way.content) : undefined;
     const key = JSON.stringify([way.end, way.reason ?? "", way.service_id ?? "", way.end === "service" ? "" : (machine?.id ?? ""), outside ?? "", way.was?.node_id ?? ""]);
-    if (found.has(key)) continue;
+    const doubts = ownDoubts({ doubt: way.doubt ?? [] });
+    const before = found.get(key);
+    if (before) {
+      before.doubts = [...new Set([...before.doubts, ...doubts])];
+      continue;
+    }
     found.set(key, {
       key,
       end: way.end,
@@ -102,6 +109,7 @@ export function destinations(entry: Pick<NameEntry, "ways">): Destination[] {
       machine: machine?.id ? { id: machine.id, label: machine.label || machine.id } : undefined,
       outside,
       was: way.was,
+      doubts,
     });
   }
   return [...found.values()].sort((a, b) => classRank(a.class) - classRank(b.class));
@@ -168,6 +176,13 @@ export interface ImportNote {
   old: boolean;
   code?: number;
   message?: string;
+}
+
+/** Nothing is wrong with any part but its age: one sentence says it of all of them. The oldest content, or undefined. */
+export function allOld(state: Pick<NamesImport, "parts">): string | undefined {
+  const parts = state.parts ?? [];
+  if (parts.length < 2 || !parts.every((part) => problemOf(part) === "old" && part.read_at)) return undefined;
+  return parts.map((part) => part.read_at!).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 }
 
 /** The parts that are not whole. Those that say the same, such as the rules of forty tunnels one token may not read, are one note. */

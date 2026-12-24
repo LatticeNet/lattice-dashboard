@@ -2,7 +2,7 @@
 /**
  * Where a name ends, in a cell: each place once, two of them and a count. The
  * reason stands under every end that is not a service, so "nowhere" and "not
- * known" are never said alone.
+ * known" are never said alone, and so does what makes an end less sure.
  */
 import { computed, toRef } from "vue";
 import { useI18n } from "vue-i18n";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { TEXT_LINK } from "../page/foldButton";
 import ServerCode from "../page/ServerCode.vue";
 import { useServicePageWords } from "../page/useServicePageWords";
-import { PATH_ENDS, isKnown } from "../servicePageModel";
+import { DOUBTS, PATH_ENDS, isKnown } from "../servicePageModel";
 import { destinations, type Destination, type NameEntry } from "./namesModel";
 
 const props = defineProps<{ entry: NameEntry; now: number }>();
@@ -51,6 +51,10 @@ function wasOf(place: Destination): string {
         <ServerCode v-else-if="place.reason" kind="reason" :code="place.reason" />
         <template v-else>{{ t("servicePage.section.noReason") }}</template>
         <span v-if="wasOf(place)" class="block">{{ wasOf(place) }}</span>
+      </p>
+      <p v-for="doubt in place.doubts" :key="doubt" class="text-xs leading-5 text-muted-foreground" data-testid="name-doubt">
+        <template v-if="isKnown(DOUBTS, doubt)">{{ t(`servicePage.doubt.${doubt}`) }}</template>
+        <ServerCode v-else kind="doubt" :code="doubt" />
       </p>
     </li>
     <li v-if="more" class="text-xs text-muted-foreground">{{ t("names.morePlaces", { n: formatCount(more) }, more) }}</li>

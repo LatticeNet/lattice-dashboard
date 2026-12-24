@@ -130,7 +130,7 @@ export default {
       address_released: "这个地址以前属于你的一台机器",
       permission: "Cloudflare 令牌无权读取",
       part_failed: "最近一次读取 Cloudflare 失败",
-      part_cut: "Cloudflare 的列表超出上限，被截断",
+      part_cut: "Cloudflare 的列表不完整",
       part_old: "Cloudflare 的上次回答已经太旧",
       tunnel_file: "隧道规则写在机器上的文件里，Lattice 不读取它",
       connector_unknown: "不知道隧道的连接器在哪台机器上",

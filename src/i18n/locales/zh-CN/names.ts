@@ -34,7 +34,8 @@ export default {
       never: "第一次从 Cloudflare 的读取还没有结束。结束后域名会出现在这里，不需要做什么。",
       failed: "最近一次从 Cloudflare 的读取失败，这里的内容最新也在 {age}前。",
       failedEmpty: "从 Cloudflare 的读取失败，之前也没有读到过内容。",
-      kept: "列出的内容是 {age}前读取的，在此之前不会再读取。",
+      kept: "列出的内容是 {age}前读取的，文件可以使用之前不会再读取。",
+      allOld: "每一部分都已经太旧，不能证明缺少什么。最旧的在 {age}前读取。",
       off: {
         not_configured: "Lattice 没有从 Cloudflare 读取域名。要启用它，请在服务器上把一个只读令牌放进文件，并用 LATTICE_CLOUDFLARE_TOKEN_FILE 指明这个文件。",
         token_file_missing: "Lattice 没有从 Cloudflare 读取域名，因为令牌文件不在。请把它放回 LATTICE_CLOUDFLARE_TOKEN_FILE 指明的位置，Lattice 会在一分钟内发现它。",

@@ -6,7 +6,7 @@ import { applyQuery, compileQuery } from "@/lib/query/engine";
 import en from "@/i18n/locales/en/names";
 import zh from "@/i18n/locales/zh-CN/names";
 
-import { IMPORT_PARTS, NAME_CLASSES, OFF_CODES, PART_PROBLEMS, REFUSED_CODES, accessesOf, classCounts, classOf, destinations, drawnWays, importNotes, isImportBusy, nameEntries, onlyService, zoneCount } from "../namesModel";
+import { IMPORT_PARTS, NAME_CLASSES, OFF_CODES, PART_PROBLEMS, REFUSED_CODES, accessesOf, allOld, classCounts, classOf, destinations, drawnWays, importNotes, isImportBusy, nameEntries, onlyService, zoneCount } from "../namesModel";
 import { NAMES_SCHEMA, NAME_QUERY_EXAMPLES, NAME_QUERY_SAMPLES } from "../namesQuery";
 
 const AT = "2026-12-24T09:20:02Z";
@@ -62,6 +62,11 @@ test("each place is said once, and where the reason is about a record it is told
   assert.equal(onMachine!.ofRecord, false, "the machine keeps its services to itself");
 });
 
+test("a doubt about an end is in the closed row, except the one that every proxied name has", () => {
+  const [place] = destinations({ ways: [stopped("a", "outside", "address_unknown", { doubt: ["address_withheld"] }), stopped("a", "outside", "address_unknown", { doubt: ["proxied"] })] });
+  assert.deepEqual(place!.doubts, ["address_withheld"]);
+});
+
 test("a name opens a service only when every way of it ends there", () => {
   assert.equal(onlyService({ ways: [row("a"), row("a", { type: "AAAA" })] }), BARK);
   assert.equal(onlyService({ ways: [row("a"), stopped("a", "outside", "address_unknown")] }), undefined);
@@ -88,6 +93,9 @@ test("parts that are whole say nothing, and those that say the same are one note
   const notes = importNotes({ parts: [part({}), part({ old: true, zones: ["example.net"] }), part({ status: "failed", code: 502, message: "bad" }), ...rules] });
   assert.deepEqual(notes.map((note) => [note.part, note.problem, note.tunnels.length]), [["records", "old", 0], ["records", "failed", 0], ["tunnel_rules", "denied", 40]]);
   assert.deepEqual(importNotes({}), []);
+  const early = "2026-12-24T06:00:00Z";
+  assert.equal(allOld({ parts: [part({ old: true }), part({ part: "access", old: true, read_at: early })] }), early);
+  assert.equal(allOld({ parts: [part({ old: true }), part({ status: "failed", old: true })] }), undefined, "one of them has more to say");
 });
 
 test("a read is due or running until the server names the next one, and never without a token", () => {

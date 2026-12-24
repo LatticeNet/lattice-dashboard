@@ -133,7 +133,7 @@ export default {
       address_released: "the address belonged to a machine of yours earlier",
       permission: "the Cloudflare token may not read it",
       part_failed: "the last read from Cloudflare failed",
-      part_cut: "the list from Cloudflare was cut at its limit",
+      part_cut: "the list from Cloudflare is not whole",
       part_old: "the last answer from Cloudflare is too old",
       tunnel_file: "a file on the machine sets the tunnel's rules, and Lattice does not read it",
       connector_unknown: "it is not known which machine runs the tunnel's connector",

@@ -486,8 +486,10 @@ leaving out the edge machines. Notes on what a query finds:
   it. A restart count of zero is not reported.
 - `tag`, `group`, `region` and `provider` come from the node record and `node` is
   the machine; a node's own tab has none of them.
-- There is no field for a hostname or a certificate. The server does not send
-  them with a service.
+- `host:` finds the services that a name from Cloudflare ends at. The list reads
+  those names only when a query asks for them, and says so when it could not.
+  An account that may not read names has no such field. There is none for a
+  certificate.
 - The server leaves system parts out until they are asked for, except the signed
   ones. A query such as
   `is:system` says that they are hidden and offers to show them.
@@ -537,6 +539,13 @@ failed or is late.
 - **Codes.** A code the console has no words for is printed as it is, after a
   sentence that says it came from the server.
 
+- **Names from Cloudflare.** A name that is an alias, a tunnel and a host outside
+  are steps like the others, and a name without a record says which wildcard
+  answers for it. Access is told as it was found: "No Access application covers
+  it" is a fact and has no colour, and a policy that lets requests through is
+  never said to let everybody through. While the names are not whole, the
+  section says that a missing one proves nothing.
+
 A server from before this page answers its address with a plain 404. The console
 asks once for each server build, and names then lead to the row in the list.
 
@@ -547,6 +556,44 @@ services come first and parts of the system last. Past eight, the last entry ope
 the list with exactly the services it counted: `any:nginx` there finds by the rule
 of the palette, a name of the service or its machine, or a port. The last entry in the menu of every list's search
 field opens the palette with the text that was typed.
+
+### Names
+
+The layer Names of `/services` (`?view=names`) lists every A, AAAA and CNAME name
+of the zones that the Cloudflare token can read, and where each leads. It is
+there for an account with `inventory:read` on every machine, and on a server
+that has the route. The console asks once and remembers a 404 until the server
+shows another build, and a 403 for as long as that account is signed in.
+
+- One row is one name, with all of its records, tunnel rules and targets inside,
+  and every count is of names. A row opens its ways in place, each drawn as on
+  the page of a service.
+- What leads nowhere comes first, then addresses that no machine has, then what
+  is not known. A name with several ways stands where the first of them puts it,
+  and counts under the chip of each.
+- An end that is not a service always has its reason. "Not known" is never told
+  as nowhere, and an end that the console does not know counts as not known.
+- A proxied name says so in its row, and what that leaves open stands under the
+  list and in every opened row.
+- Over the list stands how whole it is: one quiet line when all is well,
+  otherwise one sentence for each part that was refused, failed, was cut or is
+  old, and that a missing name proves nothing. Parts that say the same share a
+  sentence. What Cloudflare wrote is printed as text.
+- Without a token that can be used there is no list and no `Read now`, but what to
+  do. `Read now` needs `inventory:admin`. It does not wait: the list is read
+  every few seconds until the new answer is there.
+- The list is read again every minute while it is on screen. What is open, the
+  focus and the place on the page stay.
+- The search is the query language: `end:nowhere`, `zone:example.org`,
+  `machine:edge`, `reason:address_unknown`, `access:none`, `is:proxied`. A name with several
+  ways has the values of all of them, so `-end:service` leaves out every name
+  that has one way to a service. `names.row=<name>` in the address opens a row
+  and clears what hides it.
+
+The command palette has a group for names. A name whose every way ends at the
+same service opens that service, any other opens its row here. The palette looks
+for names by themselves only; this list also searches what the records say and
+the machines and services on the way.
 
 ### Signing what should run
 

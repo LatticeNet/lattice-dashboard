@@ -248,7 +248,8 @@ function stepOf(hop: ServiceHop, key: string, index: number, service: Pick<Fleet
   if (index > 0 && hop.how) step.source = { how: hop.how, at: hop.at, within_s: hop.within_s };
   // A first step has nothing before it. Any later one without a source is a gap, also when the server gave no reason.
   else if (index > 0) {
-    step.gap = hop.reason ?? "";
+    // Of a machine this account may not read the server sends nothing else, and that is the reason.
+    step.gap = hop.reason ?? (hop.kind === "hidden" ? "forbidden" : "");
     step.ofRecord = hop.kind === "machine";
   }
   return step;
@@ -322,7 +323,7 @@ export function placeSteps(steps: readonly PathStep[], columns: number): { at: n
 export const DOUBTS = ["proxied", "front_not_running", "tunnel_not_proxied", "address_withheld"] as const;
 const DOUBT_OF_ALL = "proxied";
 export const isAnyProxied = (paths: readonly DrawnPath[]): boolean => paths.some((path) => path.doubt.includes(DOUBT_OF_ALL));
-export const ownDoubts = (path: DrawnPath): string[] => path.doubt.filter((doubt) => doubt !== DOUBT_OF_ALL);
+export const ownDoubts = (path: Pick<DrawnPath, "doubt">): string[] => path.doubt.filter((doubt) => doubt !== DOUBT_OF_ALL);
 
 /** Whether a front that Lattice reads leads here. */
 export function hasFront(reached: ServiceReachedBy | undefined, service: Pick<FleetService, "id">): boolean {

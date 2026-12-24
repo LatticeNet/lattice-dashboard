@@ -56,6 +56,7 @@ test("a chain of names, a wildcard record and a tunnel are steps with their own 
 test("a tunnel through a machine that may not be read is neither named nor called by its kind alone", async () => {
   await show(ok(way({ hops: [{ kind: "name", label: "push.example.org", record: "CNAME", proxied: true }, { kind: "tunnel", how: "cloudflare", at: AT }, { kind: "hidden" }, self] })));
   assert.match(steps()[1]!, /^A tunnel this account may not see/);
+  assert.equal(steps()[2], "A machine this account may not read Not known: this account may not read the machine");
 });
 
 test("more stations than there is room for stand below each other", async () => {
