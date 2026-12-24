@@ -481,9 +481,9 @@ test("approvalTokenLabel prefers token_name, falls back to shortId(token_id), an
   assert.equal(approvalTokenLabel({ token_id: sampleId }), "id_couri…");
   assert.equal(approvalTokenLabel({ token_id: sampleId, token_name: "courier-mcp" }), "courier-mcp");
 
-  const human = makeItem({ actor_id: "cdcd", plugin: "service", action: "service.trial" });
+  const human = makeItem({ actor_id: "operator", plugin: "service", action: "service.trial" });
   const tokenProposed = makeItem({
-    actor_id: "cdcd",
+    actor_id: "operator",
     token_id: sampleId,
     token_name: "courier-mcp",
     plugin: "service",

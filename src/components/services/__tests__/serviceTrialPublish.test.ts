@@ -81,7 +81,7 @@ let approvalsResponse: ApprovalView[];
 beforeEach(() => {
   pinia = createPinia();
   setActivePinia(pinia);
-  useAuthStore().principal = { actor_id: "cdcd", scopes: ["*"], server_allowlist: [], csrf_token: "csrf_test" };
+  useAuthStore().principal = { actor_id: "operator", scopes: ["*"], server_allowlist: [], csrf_token: "csrf_test" };
   clearGetCache();
   forgetServicePages();
   forgetNoPlacement();
@@ -365,7 +365,7 @@ test("ApprovalsView and ApprovalReview display token attribution badges alongsid
     plan: "# trial plan\nunit: bark-server.service\n",
     plan_sha256: "f".repeat(64),
     status: "pending",
-    actor_id: "cdcd",
+    actor_id: "operator",
     token_id: ["id", "courier", "01020304"].join("_"),
     token_name: "courier-mcp",
     created_at: AS_OF,
@@ -405,7 +405,7 @@ test("ApprovalsView and ApprovalReview display token attribution badges alongsid
   const reviewTokens = page.all("approval-token-badge");
   assert.equal(reviewTokens.length, 1);
   assert.equal(textOf(reviewTokens[0]!), "token courier-mcp");
-  assert.match(textOf(page.all("approval-writer")[0]!), /cdcd/);
+  assert.match(textOf(page.all("approval-writer")[0]!), /operator/);
 
   // Fallback to shortId(token_id) when token_name is absent
   await page.set({

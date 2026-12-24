@@ -58,6 +58,7 @@ const baseId = useId();
 
 const hostname = ref("");
 const front = ref<ServicePublishFront>("nginx");
+const origin = ref("");
 const accessMode = ref<ServicePublishAccessMode>("public");
 const bearerSecretRef = ref("");
 const dnsMode = ref<ServicePublishDnsMode>("auto");
@@ -68,11 +69,12 @@ const pending = ref(false);
 const failure = ref("");
 
 watch(
-  () => [props.open, props.service?.id] as const,
+  [() => props.open, () => props.service?.id],
   ([open]) => {
     if (!open) return;
     hostname.value = "";
     front.value = "nginx";
+    origin.value = "";
     accessMode.value = "public";
     bearerSecretRef.value = "";
     dnsMode.value = "auto";
@@ -82,6 +84,12 @@ watch(
   },
   { immediate: true },
 );
+
+watch(front, (next) => {
+  if (next === "cloudflared" && accessMode.value === "bearer_header") {
+    accessMode.value = "cloudflare_access";
+  }
+});
 
 const serviceLabel = computed(() => props.service?.title || props.service?.name || "");
 const machineLabel = computed(() => props.service?.node_name || props.service?.node_id || "");
@@ -107,6 +115,7 @@ async function submit(): Promise<void> {
     serviceId: current.id,
     hostname: hostname.value,
     front: front.value,
+    origin: origin.value,
     accessMode: accessMode.value,
     bearerSecretRef: bearerSecretRef.value,
     dnsMode: dnsMode.value,
@@ -154,19 +163,35 @@ async function submit(): Promise<void> {
         </DialogDescription>
       </DialogHeader>
 
-      <form class="min-w-0 space-y-4" @submit.prevent="submit">
-        <div class="space-y-1.5">
-          <label :for="`${baseId}-host`" class="block text-xs font-medium text-foreground">
-            {{ t("servicePage.publish.dialog.hostnameLabel") }}
-          </label>
-          <Input
-            :id="`${baseId}-host`"
-            v-model="hostname"
-            type="text"
-            class="font-mono text-xs"
-            :placeholder="t('servicePage.publish.dialog.hostnamePlaceholder')"
-            data-testid="publish-hostname-input"
-          />
+      <form class="min-w-0 space-y-4" novalidate @submit.prevent="submit">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="space-y-1.5">
+            <label :for="`${baseId}-host`" class="block text-xs font-medium text-foreground">
+              {{ t("servicePage.publish.dialog.hostnameLabel") }}
+            </label>
+            <Input
+              :id="`${baseId}-host`"
+              v-model="hostname"
+              type="text"
+              class="font-mono text-xs"
+              :placeholder="t('servicePage.publish.dialog.hostnamePlaceholder')"
+              data-testid="publish-hostname-input"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <label :for="`${baseId}-origin`" class="block text-xs font-medium text-foreground">
+              {{ t("servicePage.publish.dialog.originLabel") }}
+            </label>
+            <Input
+              :id="`${baseId}-origin`"
+              v-model="origin"
+              type="text"
+              class="font-mono text-xs"
+              :placeholder="t('servicePage.publish.dialog.originPlaceholder')"
+              data-testid="publish-origin-input"
+            />
+          </div>
         </div>
 
         <div class="space-y-1.5">
@@ -200,11 +225,12 @@ async function submit(): Promise<void> {
               v-for="option in PUBLISH_ACCESS_MODES"
               :key="option"
               type="button"
+              :disabled="front === 'cloudflared' && option === 'bearer_header'"
               :aria-pressed="accessMode === option"
               :data-publish-access="option"
               :class="
                 cn(
-                  'rounded-md border px-2.5 py-2 text-center text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+                  'rounded-md border px-2.5 py-2 text-center text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 pointer-coarse:min-h-11',
                   accessMode === option
                     ? 'border-primary bg-primary/10 text-foreground'
                     : 'border-border bg-background text-muted-foreground hover:bg-muted/40 hover:text-foreground',

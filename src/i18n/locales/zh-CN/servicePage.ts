@@ -335,7 +335,7 @@ export default {
         status: {
           pending_approval: "试运行待审批",
           active: "/run 试运行进行中",
-          reverted: "试运行已自动回滚",
+          reverted: "试运行已回滚",
           failed: "试运行失败",
         },
         modeUnit: "/run 单元",
@@ -402,6 +402,8 @@ export default {
         description: "先在 {machine} 上验证本地反向代理与访问控制，通过后再为 {service} 写入 Cloudflare DNS。",
         hostnameLabel: "完整域名",
         hostnamePlaceholder: "app.example.org",
+        originLabel: "源站地址（可选）",
+        originPlaceholder: "127.0.0.1:8080（单 TCP 端口自动推断）",
         frontLabel: "入口前端",
         fronts: {
           nginx: "nginx",
@@ -414,8 +416,8 @@ export default {
           cloudflare_access: "Cloudflare Access",
           bearer_header: "Bearer 请求头鉴权",
         },
-        bearerSecretLabel: "Bearer 密钥引用",
-        bearerSecretPlaceholder: "secret_id（若服务端已绑定可留空）",
+        bearerSecretLabel: "Bearer 密钥文件名",
+        bearerSecretPlaceholder: "节点 /etc/lattice/secrets 下的密钥文件名",
         dnsModeLabel: "DNS 模式",
         dnsModes: {
           auto: "自动（匹配写权限配置或自动降级）",
@@ -432,6 +434,8 @@ export default {
           hostname_empty: "请填写完整域名。",
           hostname_invalid: "请填写有效域名，如 app.example.org（不要带 http:// 或路径）。",
           invalid_health_path: "健康检查路径必须以 / 开头且不含空格。",
+          missing_bearer_secret: "请填写节点 /etc/lattice/secrets 下的 Bearer 密钥文件名。",
+          unsupported_cloudflared_bearer: "Bearer 请求头鉴权仅支持 nginx 或 Caddy；cloudflared 请选择 Cloudflare Access。",
         },
       },
     },

@@ -80,7 +80,7 @@ const pending = ref(false);
 const failure = ref("");
 
 watch(
-  () => [props.open, props.nodeId, props.initialUnit] as const,
+  [() => props.open, () => props.nodeId, () => props.initialUnit],
   ([open]) => {
     if (!open) return;
     unit.value = props.initialUnit ?? "";
@@ -180,7 +180,7 @@ async function submit(): Promise<void> {
         </DialogDescription>
       </DialogHeader>
 
-      <form class="min-w-0 space-y-4" @submit.prevent="submit">
+      <form class="min-w-0 space-y-4" novalidate @submit.prevent="submit">
         <div class="space-y-1.5">
           <label :for="`${baseId}-unit`" class="block text-xs font-medium text-foreground">
             {{ t("servicePage.trial.dialog.unitLabel") }}
@@ -234,7 +234,7 @@ async function submit(): Promise<void> {
               v-model="memoryMaxMb"
               type="number"
               min="1"
-              step="64"
+              step="1"
               inputmode="numeric"
               class="font-mono text-xs tabular"
               :placeholder="t('servicePage.trial.dialog.memoryMaxPlaceholder')"
@@ -251,7 +251,7 @@ async function submit(): Promise<void> {
               v-model="cpuQuotaPct"
               type="number"
               min="1"
-              step="25"
+              step="1"
               inputmode="numeric"
               class="font-mono text-xs tabular"
               :placeholder="t('servicePage.trial.dialog.cpuQuotaPlaceholder')"
@@ -269,7 +269,7 @@ async function submit(): Promise<void> {
               type="number"
               :min="TRIAL_SEC_MIN"
               :max="TRIAL_SEC_MAX"
-              step="30"
+              step="1"
               inputmode="numeric"
               class="font-mono text-xs tabular"
               data-testid="trial-sec-input"

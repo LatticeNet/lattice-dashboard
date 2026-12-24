@@ -22,12 +22,15 @@ export type PublishValidationError =
   | "missing_service"
   | "hostname_empty"
   | "hostname_invalid"
-  | "invalid_health_path";
+  | "invalid_health_path"
+  | "missing_bearer_secret"
+  | "unsupported_cloudflared_bearer";
 
 export interface PublishDraftInput {
   serviceId: unknown;
   hostname: unknown;
   front: ServicePublishFront;
+  origin?: unknown;
   accessMode: ServicePublishAccessMode;
   bearerSecretRef?: unknown;
   dnsMode: ServicePublishDnsMode;
@@ -70,6 +73,11 @@ export function buildPublishProposalPayload(
     : "public";
   const dnsMode: ServicePublishDnsMode = PUBLISH_DNS_MODES.includes(draft.dnsMode) ? draft.dnsMode : "auto";
   const bearerSecretRef = accessMode === "bearer_header" ? fieldText(draft.bearerSecretRef) : "";
+  if (accessMode === "bearer_header") {
+    if (front === "cloudflared") return { ok: false, error: "unsupported_cloudflared_bearer" };
+    if (!bearerSecretRef) return { ok: false, error: "missing_bearer_secret" };
+  }
+  const origin = fieldText(draft.origin);
   const reason = fieldText(draft.reason);
 
   const payload: ServicePublishProposalRequest = {
@@ -79,6 +87,7 @@ export function buildPublishProposalPayload(
     access_mode: accessMode,
     dns_mode: dnsMode,
     health_path: healthPath,
+    ...(origin ? { origin } : {}),
     ...(bearerSecretRef ? { bearer_secret_ref: bearerSecretRef } : {}),
     ...(reason ? { reason } : {}),
   };

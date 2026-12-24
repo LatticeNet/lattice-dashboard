@@ -338,7 +338,7 @@ export default {
         status: {
           pending_approval: "Trial awaiting approval",
           active: "Active /run trial",
-          reverted: "Trial auto-reverted",
+          reverted: "Trial reverted",
           failed: "Trial failed",
         },
         modeUnit: "/run unit",
@@ -405,6 +405,8 @@ export default {
         description: "Proposes local ingress verification on {machine} followed by Cloudflare DNS for {service}.",
         hostnameLabel: "Hostname",
         hostnamePlaceholder: "app.example.org",
+        originLabel: "Origin address (optional)",
+        originPlaceholder: "127.0.0.1:8080 (inferred if one TCP port)",
         frontLabel: "Ingress front",
         fronts: {
           nginx: "nginx",
@@ -417,8 +419,8 @@ export default {
           cloudflare_access: "Cloudflare Access",
           bearer_header: "Bearer header",
         },
-        bearerSecretLabel: "Bearer secret reference",
-        bearerSecretPlaceholder: "secret_id (optional if bound on server)",
+        bearerSecretLabel: "Bearer secret name",
+        bearerSecretPlaceholder: "File name under /etc/lattice/secrets on the node",
         dnsModeLabel: "DNS mode",
         dnsModes: {
           auto: "Auto (zone write profile or fallback)",
@@ -435,6 +437,8 @@ export default {
           hostname_empty: "Enter a fully qualified domain name.",
           hostname_invalid: "Enter a valid domain name such as app.example.org (without http:// or a path).",
           invalid_health_path: "Health check path must start with / and contain no spaces.",
+          missing_bearer_secret: "Enter the bearer secret file name under /etc/lattice/secrets.",
+          unsupported_cloudflared_bearer: "Bearer header check requires nginx or Caddy; use Cloudflare Access for cloudflared.",
         },
       },
     },
