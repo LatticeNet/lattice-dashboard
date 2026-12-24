@@ -28,8 +28,7 @@ const now = toRef(props, "now");
 const all = computed(() => drawnPaths(props.reached, props.service));
 const view = computed(() => sectionView(props.reached, all.value.length > 0));
 const open = ref(false);
-/** One more than the limit is shown: a button for a single path costs as much room as the path. */
-const folds = computed(() => all.value.length > PATHS_SHOWN + 1);
+const folds = computed(() => all.value.length > PATHS_SHOWN);
 const shown = computed(() => (folds.value && !open.value ? all.value.slice(0, PATHS_SHOWN) : all.value));
 const columns = computed(() => columnsOf(shown.value));
 

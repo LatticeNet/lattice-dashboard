@@ -383,6 +383,11 @@ test("twelve names fold to three with a button that shows them all", async () =>
   assert.equal(page!.all("service-path").length, 12);
   await page!.press("service-paths-all");
   assert.equal(page!.all("service-path").length, 3);
+  page!.unmount();
+  clearGetCache();
+  await open(item({ reached_by: { state: "ok", paths: paths.slice(0, 4) } }));
+  assert.equal(page!.all("service-path").length, 3, "the fourth folds too");
+  assert.equal(textOf(page!.all("service-paths-all")[0]!), "Show all 4 ways");
 });
 
 test("an incident is one line in the console's words that leads to it on Monitoring", async () => {
