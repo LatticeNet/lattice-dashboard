@@ -149,7 +149,12 @@ const ownName = computed(() => {
 
 /** The header has one age, the machine's report. The page's own is said only when a read failed or is late. */
 const readProof = useProof(read);
-const proof = computed(() => (readProof.value.state === "observed" || readProof.value.state === "refreshing" ? { ...readProof.value, state: "idle" as const } : readProof.value));
+const proof = computed(() => {
+  const { state } = readProof.value;
+  if (state === "observed" || state === "refreshing") return { ...readProof.value, state: "idle" as const };
+  // "service not found" is told in words under the line; any other failure only there.
+  return { ...readProof.value, reasonSaid: !!gone.value && read.error.value === gone.value };
+});
 /** That age runs on between two reads: nothing beside it says how old the answer is. */
 const clock = useNow({ interval: 1000 });
 const { age: ageByNow } = useServicePageWords(computed(() => now.value + Math.max(0, clock.value.getTime() - (read.lastUpdated.value ?? Infinity))));

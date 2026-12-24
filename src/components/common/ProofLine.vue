@@ -50,6 +50,8 @@ const props = withDefaults(
     pollMs?: number;
     /** Why the last read failed, for `stale` and `failed`. */
     error?: string | null;
+    /** The page itself says why the last read brought nothing, so `stale` gives only the age. */
+    reasonSaid?: boolean;
     class?: string;
   }>(),
   { observedAt: null, segments: () => [], pollMs: 0, error: null, class: undefined },
@@ -127,7 +129,7 @@ const lead = computed(() => {
         {{ lead }}
         <RefreshCw v-if="state === 'refreshing'" class="size-3 animate-spin text-muted-foreground/70" aria-hidden="true" />
       </span>
-      <span v-if="state === 'stale'" :class="cn('min-w-0 text-warning-text', lead && DOT)">
+      <span v-if="state === 'stale' && !reasonSaid" :class="cn('min-w-0 text-warning-text', lead && DOT)">
         <span class="break-words">{{ error ? $t('common.proof.refreshFailed', { reason: error }) : $t('common.proof.noAnswer') }}</span>
       </span>
       <template v-for="(segment, index) in showSegments ? segments : []" :key="segment.key">

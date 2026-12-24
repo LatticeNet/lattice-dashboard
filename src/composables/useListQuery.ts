@@ -55,7 +55,11 @@ export interface ListQuery<T> extends ListQueryState {
   error: Readonly<Ref<QueryError | null>>;
   /** The error once the typing has paused on it (or `reveal` was called); what the bar shows. */
   shownError: Readonly<Ref<QueryError | null>>;
-  /** Show the current error now: Enter, or the field losing focus. */
+  /**
+   * The typing is over: Enter, or the field losing focus. Shows the error now
+   * and puts the text into the address, because what follows may be a press on
+   * a link, and Back is to find the search.
+   */
   reveal: () => void;
   /**
    * The rows on screen answer an earlier query and the operator has been told
@@ -95,7 +99,7 @@ function finishedPart<T>(text: string, schema: QuerySchema<T>): CompiledQuery<T>
 }
 
 /** `fields` is a getter where what the page can answer is only known from its data. */
-export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, fields: MaybeRefOrGetter<QuerySchema<T>>, text: Readonly<Ref<string>>): ListQuery<T> {
+export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, fields: MaybeRefOrGetter<QuerySchema<T>>, text: Readonly<Ref<string>> & Partial<Pick<QueryText, "flush">>): ListQuery<T> {
   const compiled = computed(() => compileQuery(text.value, toValue(fields)));
   const empty = compileQuery<T>("", toValue(fields)) as { ok: true; query: CompiledQuery<T> };
   const settled = shallowRef<CompiledQuery<T>>(compiled.value.ok ? compiled.value.query : empty.query);
@@ -131,6 +135,7 @@ export function useListQuery<T>(source: Readonly<Ref<readonly T[]>>, fields: May
   const reveal = () => {
     clearTimeout(errorTimer);
     shownError.value = error.value;
+    text.flush?.();
   };
 
   return {
@@ -193,8 +198,12 @@ export function useQueryText(stored: WritableComputedRef<string>, delay = URL_WR
   );
   // A pause cut short by leaving the page is dropped: the router has moved on,
   // and writing now would put this page's query on the next one.
-  onScopeDispose(drop);
+  let left = false;
+  onScopeDispose(() => {
+    drop();
+    left = true;
+  });
   // Typing and leaving can fall into one tick, before the watcher ran.
-  const pending = () => timer !== undefined || text.value.trim() !== written;
+  const pending = () => !left && (timer !== undefined || text.value.trim() !== written);
   return Object.assign(text, { pending, flush: () => void (pending() && write()) });
 }

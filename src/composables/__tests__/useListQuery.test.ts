@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { effectScope, nextTick, ref } from "vue";
+import { computed, effectScope, nextTick, ref } from "vue";
 
 import type { QuerySchema } from "../../lib/query/engine.ts";
-import { SETTLE_MS, useListQuery } from "../useListQuery.ts";
+import { SETTLE_MS, URL_WRITE_MS, useListQuery, useQueryText } from "../useListQuery.ts";
 
 /**
  * What a list page dims and makes inert while its query does not read.
@@ -106,4 +106,28 @@ test("deleting the value of a settled query keeps its rows", () => {
   text.value = "host:";
   assert.deepEqual(query.rows.value, [{ host: "beta" }]);
   stop();
+});
+
+test("leaving the field puts the search into the address at once, and a page that was left writes nothing", async () => {
+  const address = ref("");
+  const writes: string[] = [];
+  const stored = computed({ get: () => address.value, set: (value: string) => void (writes.push(value), (address.value = value)) });
+  const scope = effectScope();
+  const { text, query } = scope.run(() => {
+    const text = useQueryText(stored);
+    return { text, query: useListQuery(ref(ROWS), schema, text) };
+  })!;
+  query.reveal();
+  assert.deepEqual(writes, [], "nothing was typed");
+  text.value = "alpha";
+  await nextTick();
+  assert.equal(address.value, "", "it waits while the typing goes on");
+  query.reveal();
+  assert.equal(address.value, "alpha");
+  await wait(URL_WRITE_MS + 50);
+  assert.deepEqual(writes, ["alpha"], "and is not written again");
+  text.value = "beta";
+  scope.stop();
+  query.reveal();
+  assert.deepEqual(writes, ["alpha"]);
 });
