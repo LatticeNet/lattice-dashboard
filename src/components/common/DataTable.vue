@@ -349,8 +349,8 @@ defineSlots<
     empty?: () => unknown;
     /** Shown when search/filter removes every row. */
     "no-match"?: () => unknown;
-    /** Full-width panel under a row, rendered while `rowExpanded` holds for it. */
-    "row-detail"?: (props: { row: T }) => unknown;
+    /** Full-width panel under a row, rendered while `rowExpanded` holds for it. On a phone the hidden table and the cards both have it, so an id in it needs `layout`. */
+    "row-detail"?: (props: { row: T; layout: "table" | "card" }) => unknown;
     /** The whole body of a row's card in the narrow "cards" layout, in place of its label and value pairs. */
     card?: (props: { row: T }) => unknown;
     /** The group row's content: what spans the group. Text only (it sits in a button). */
@@ -1156,7 +1156,7 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
                      table; the sentence stays on the visible part while the
                      columns scroll, and wraps to it. -->
                 <div class="sticky left-3 max-w-[calc(100cqw-1.5rem)]">
-                  <slot name="row-detail" :row="entry.row" />
+                  <slot name="row-detail" :row="entry.row" layout="table" />
                 </div>
               </td>
             </tr>
@@ -1213,7 +1213,7 @@ function alignClass(align: DataTableColumn<T>["align"]): string {
             </dl>
           </slot>
           <div v-if="isRowExpanded(row)" class="mt-3 border-t border-border pt-3">
-            <slot name="row-detail" :row="row" />
+            <slot name="row-detail" :row="row" layout="card" />
           </div>
         </li>
       </ul>

@@ -10,6 +10,7 @@ import platform from "./platform";
 import settings from "./settings";
 import orders from "./orders";
 import servicePage from "./servicePage";
+import names from "./names";
 
 export default {
   ...frame,
@@ -20,4 +21,5 @@ export default {
   ...settings,
   ...orders,
   ...servicePage,
+  ...names,
 };

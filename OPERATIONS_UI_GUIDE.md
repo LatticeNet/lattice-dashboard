@@ -486,8 +486,10 @@ leaving out the edge machines. Notes on what a query finds:
   it. A restart count of zero is not reported.
 - `tag`, `group`, `region` and `provider` come from the node record and `node` is
   the machine; a node's own tab has none of them.
-- There is no field for a hostname or a certificate. The server does not send
-  them with a service.
+- `host:` finds the services that a name from Cloudflare ends at. The list reads
+  those names only when a query asks for them, and says so when it could not.
+  An account that may not read names has no such field. There is none for a
+  certificate.
 - The server leaves system parts out until they are asked for, except the signed
   ones. A query such as
   `is:system` says that they are hidden and offers to show them.
@@ -537,6 +539,13 @@ failed or is late.
 - **Codes.** A code the console has no words for is printed as it is, after a
   sentence that says it came from the server.
 
+- **Names from Cloudflare.** A name that is an alias, a tunnel and a host outside
+  are steps like the others, and a name without a record says which wildcard
+  answers for it. Access is told as it was found: "No Access application covers
+  it" is a fact and has no colour, and a policy that lets requests through is
+  never said to let everybody through. While the names are not whole, the
+  section says that a missing one proves nothing.
+
 A server from before this page answers its address with a plain 404. The console
 asks once for each server build, and names then lead to the row in the list.
 
@@ -547,6 +556,67 @@ services come first and parts of the system last. Past eight, the last entry ope
 the list with exactly the services it counted: `any:nginx` there finds by the rule
 of the palette, a name of the service or its machine, or a port. The last entry in the menu of every list's search
 field opens the palette with the text that was typed.
+
+### Names
+
+The layer Names of `/services` (`?view=names`) lists every A, AAAA and CNAME name
+of the zones that the Cloudflare token can read, and where each leads. It is
+there for an account with `inventory:read` on every machine, and on a server
+that has the route. The console asks once and remembers a 404 until the server
+shows another build, and a 403 for as long as that account is signed in.
+
+- One row is one name, with all of its records, tunnel rules and targets inside,
+  and every count is of names. A row opens its ways in place, each drawn as on
+  the page of a service.
+- What leads nowhere comes first, then addresses that were not found, then what
+  is not known. A name with several ways stands where the first of them puts it,
+  and counts under the chip of each.
+- An end that is not a service always has its reason. "Not known" is never told
+  as nowhere, and an end that the console does not know counts as not known.
+  Bare, "Leads nowhere" is only for a name without another end. When a name also
+  works, the line says which requests or which record it is about ("Requests to
+  ^/api lead nowhere", "Its AAAA record leads nowhere"), and "Some requests" when
+  nothing tells them apart. A path is named only when every rule by path ends the
+  same way and the rest otherwise: the rules of a tunnel are tried in an order
+  that the server does not send, and one can take requests of another. The palette
+  and the opened row do the same.
+- An address counts as not found when no machine that tells its addresses has it. A
+  machine can keep them to itself, so nothing says that no machine has it.
+- An address that belonged to a machine which was removed from Lattice says so,
+  and that the machine may still run and answer. Nothing suggests that a record
+  can go.
+- On the page of a service, a name whose record has an address that no machine is
+  known to have says that it can be the address of this machine. It is not told
+  as leading elsewhere.
+- When names are missing from the index of the services, a `host:` query says so
+  beside its result.
+- A proxied name says so in its row, and what that leaves open stands under the
+  list and in every opened row.
+- Over the list stands how whole it is: one quiet line when all is well,
+  otherwise one sentence for each part that was refused, failed, was cut or is
+  old, and that a missing name proves nothing. An answer that does not hold every
+  name says that too, and the count then ends in a plus. Parts that say the same share a
+  sentence. What Cloudflare wrote is printed as text.
+- Without a token that can be used there is no list and no `Read now`, but what to
+  do. `Read now` needs `inventory:admin`. It does not wait: the list is read
+  every few seconds until the new answer is there. When the server refuses it,
+  the line says that Cloudflare was not asked; when the answer is lost or the
+  server is at fault, that it is not known whether the reading began.
+- The list is read again every minute while it is on screen, and never twice at a
+  time. What is open, the focus and the place on the page stay.
+- Without the route (404) or the right (403) there is no tab. After any other
+  failure of the first read, or an answer that is no list of names, the tab is
+  there with the failure in words and `Retry`.
+- The search is the query language: `end:nowhere`, `zone:example.org`,
+  `machine:edge`, `reason:address_unknown`, `access:none`, `is:proxied`. A name with several
+  ways has the values of all of them, so `-end:service` leaves out every name
+  that has one way to a service. `names.row=<name>` in the address opens a row
+  and clears what hides it.
+
+The command palette has a group for names. A name whose every way ends at the
+same service opens that service, any other opens its row here. The palette looks
+for names by themselves only; this list also searches what the records say and
+the machines and services on the way.
 
 ### Signing what should run
 

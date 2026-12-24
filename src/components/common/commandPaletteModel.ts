@@ -172,7 +172,7 @@ export function paletteListAccess(pages: { has: (name: string) => boolean }, can
  * ("approve", "renew") is a request to do something; then the objects, then
  * the pages.
  */
-export const PALETTE_GROUPS = ["jump", "action", "approval", "node", "service", "identity", "share", "page"] as const;
+export const PALETTE_GROUPS = ["jump", "action", "approval", "node", "service", "name", "identity", "share", "page"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 
 export interface PaletteEntry<P = unknown> {

@@ -148,6 +148,41 @@ test("the name in the list leads to the page, and Enter opens the one row a sear
   assert.equal(page!.address(), "/services/n1/systemd/bark-server.service");
 });
 
+test("host: reads the names of the services when a query asks for them, and not before", async () => {
+  await openList();
+  assert.equal(sent.filter((line) => line.includes("/api/services/index")).length, 0);
+  page!.unmount();
+  sent = [];
+  clearGetCache();
+  const services = list(bark(), bark({ id: NGINX, name: "nginx.service", title: "nginx" }));
+  const inner = globalThis.fetch;
+  let index: () => Response = () => new Response(JSON.stringify({ as_of: AS_OF, services: [{ id: BARK, names: ["push.example.org"] }, { id: NGINX }] }), { status: 200 });
+  globalThis.fetch = (async (path: string, init?: RequestInit) => (String(path).startsWith("/api/services/index") ? (sent.push(`GET ${path}`), index()) : inner(path, init))) as typeof fetch;
+  answer = services;
+  page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, url: "/services?services.q=host:push" });
+  assert.ok(sent.some((line) => line.includes("/api/services/index")));
+  assert.deepEqual(page.all("service-name").map((link) => link.props.href), ["/services/n1/systemd/bark-server.service"]);
+  assert.equal(page.all("service-machines-note").length, 0);
+  for (const [locale, words] of [["en", /There are more names than one answer holds, so names are missing and host does not know all of them\./], ["zh-CN", /缺少一些域名，host 条件不知道全部域名。/]] as const) {
+    index = () => new Response(JSON.stringify({ as_of: AS_OF, cut: true, services: [{ id: BARK, names: ["push.example.org"] }, { id: NGINX }] }), { status: 200 });
+    for (const text of ["host:push", "-host:push", "host:nothing"]) {
+      page.unmount();
+      clearGetCache();
+      page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, locale, url: `/services?services.q=${text}` });
+      assert.match(page.text(), words, text);
+    }
+  }
+  page.unmount();
+  clearGetCache();
+  page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, url: "/services?services.q=bark" });
+  assert.doesNotMatch(page.text(), /names are missing/, "only a query for a host");
+  page.unmount();
+  clearGetCache();
+  index = () => new Response(JSON.stringify({ error: { code: "internal", message: "index failed" } }), { status: 500 });
+  page = await view.mount("/src/components/services/ServiceRoster.vue", {}, { pinia, url: "/services?services.q=host:push" });
+  assert.match(page.text(), /Names were not read, so host cannot be answered: index failed/);
+});
+
 /** Types in the search field, as the bar hands it on. */
 const search = (text: string) => (find(page!.root, (node) => !!node.props.onEnter)[0]!.props["onUpdate:modelValue"] as (value: string) => void)(text);
 
@@ -310,6 +345,11 @@ test("a code the console does not know is printed also when another one stands b
   assert.match(text, /Not known\. State given by the server: a_later_state/);
   assert.match(text, /No check in Monitoring is aimed at it\. Reason given by the server: a_later_reason/);
   assert.match(text, /State given by the server: a_later_answer Reason given by the server: a_later_cause/);
+});
+
+test("in Chinese a code follows its sentence without a space", async () => {
+  await open(item({ service: bark({ ports: ["tcp/0.0.0.0:443"] }), firewall: { state: "ok", managed: true, default: "drop", listeners: [{ listen: "tcp/0.0.0.0:443", applies: "not_known", reason: "a_later_cause" }] } }), "zh-CN");
+  assert.match(page!.text(), /不知道防火墙对它是否适用。服务器给出的原因：a_later_cause/);
 });
 
 test("nothing found is not nothing there", async () => {

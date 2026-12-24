@@ -38,7 +38,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter } from "vue-router";
 import { Archive, CircleHelp, CircleX, Diff, EyeOff, FileText, Flag, Globe, ListChecks, LoaderCircle, Network, PenLine, RotateCw, Search, SearchX, Server, Trash2, Undo2, X } from "lucide-vue-next";
 
-import { ApiError, api, type FleetService, type GroupView, type Incident, type Node, type PendingWorkload, type ServiceHealth } from "@/lib/api";
+import { ApiError, api, type FleetService, type GroupView, type Incident, type Node, type PendingWorkload, type ServiceHealth, type ServiceIndex } from "@/lib/api";
 import { useAsyncData, type AsyncData } from "@/composables/useAsyncData";
 import { useListQuery, useQueryText } from "@/composables/useListQuery";
 import { rowSelector } from "@/composables/routeOpenModel";
@@ -48,6 +48,7 @@ import { bindQueryParam } from "@/composables/useQueryParam";
 import { formatAge, formatCount } from "@/lib/format";
 import { withoutSorts } from "@/lib/query/syntax";
 import { toast } from "@/lib/toast";
+import { joinTexts } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import { activeIncidentsQuery, marksNotice, serviceMarks, type ServiceMark } from "@/views/fleet/attentionModel";
@@ -118,7 +119,7 @@ import {
   type OffBalance,
   type PortReach,
 } from "./serviceRosterModel";
-import { servicePagesHere, servicePath } from "./serviceRoutes";
+import { isRouteMissing, noteNoServicePages, servicePagesHere, servicePath } from "./serviceRoutes";
 import { useLinkedRow } from "./useLinkedRow";
 import { useServiceRowView } from "./useServiceRowView";
 import { useSigningWords } from "./useSigningWords";
@@ -262,6 +263,12 @@ const groups = useAsyncData<GroupView[]>((signal) => api.groups.list({ signal })
 const groupNames = computed(() => new Map((groups.data.value ?? []).map((group) => [group.id, group.name] as const)));
 const nodesById = computed(() => new Map((props.nodes?.data.value ?? []).map((node) => [node.id, node] as const)));
 
+/** The names that lead to each service, from the index of the palette: a row has none. Read only for a query that asks for them. */
+const canReadNames = auth.can("inventory:read");
+const index = useAsyncData<ServiceIndex>((signal) => api.services.index({ signal }), { immediate: false });
+const hosts = computed(() => index.data.value && new Map(index.data.value.services.map((entry) => [entry.id, entry.names] as const)));
+watch(index.error, (error) => isRouteMissing(error) && noteNoServicePages());
+
 const signedName = computed(() => signedNames(report.data.value));
 // The machines, the group names and the marks are read when the query runs, so it follows lists that load later.
 const querySchema = computed(() => serviceQuerySchema({
@@ -273,6 +280,7 @@ const querySchema = computed(() => serviceQuerySchema({
         groupName: canReadGroups ? (id) => groupNames.value.get(id) : undefined,
       }
     : undefined,
+  names: canReadNames && servicePagesHere.value ? (row) => hosts.value?.get(row.id) : undefined,
   incident: canReadIncidents ? (row) => (incidents.data.value ? marks.value.has(row.id) : undefined) : undefined,
   unexpected: canReadIncidents ? (row) => (incidents.data.value ? unexpectedOn(row) !== undefined : undefined) : undefined,
 }));
@@ -324,7 +332,7 @@ function onNameClick(event: MouseEvent, page: string): void {
 }
 
 const examples = computed(() =>
-  SERVICE_QUERY_EXAMPLES.filter((example) => (fleet.value || !example.fleet) && (example.signing ?? signing.value) === signing.value).map((example) => ({ query: example.query, note: t(`fleet.services.query.examples.${example.key}`) })),
+  SERVICE_QUERY_EXAMPLES.filter((example) => (fleet.value || !example.fleet) && (example.signing ?? signing.value) === signing.value && (!example.names || (canReadNames && servicePagesHere.value))).map((example) => ({ query: example.query, note: t(`fleet.services.query.examples.${example.key}`) })),
 );
 const help = computed(() => ({
   samples: SERVICE_QUERY_SAMPLES,
@@ -341,14 +349,27 @@ const sortMark = computed(() => {
 });
 
 const needs = computed(() => queryNeeds(query.active.value.source));
+/** Also while its value is still being typed, so there is something to offer. Read again with the list. */
+const asksHosts = computed(() => canReadNames && servicePagesHere.value && (needs.value.host || /(^|[\s(-])host(name)?:/i.test(queryText.value)));
+watch([asksHosts, report.lastUpdated], ([asks]) => asks && void index.refresh(), { immediate: true });
+const hostsNote = computed(() => {
+  if (!needs.value.host) return "";
+  if (!hosts.value) return index.error.value ? t("names.query.hostsNotRead", { reason: index.error.value.message }) : t("names.query.hostsReading");
+  if (index.data.value?.cut) return t("names.query.hostsCut");
+  return [...hosts.value.values()].some((entry) => entry?.length) ? "" : t("names.query.hostsNone");
+});
 const system = computed(() => systemParts(report.data.value, showSystem.value, report.loading.value || report.refreshing.value));
 /** The query or the category asks for system parts and they are not in the list: said in words, never as an empty list. */
 const systemNote = computed(() => {
   if (system.value === "none" || system.value === "here" || !(needs.value.system || category.value === "system")) return "";
   return t(`fleet.services.query.system.${system.value}`, { n: formatCount(totals.value?.system ?? 0) });
 });
-/** A query over the machines finds nothing until the list of machines was read. */
+/** A query over the machines, or over the names, has no answer until those were read. That names are missing holds for good, so it hides nothing else. */
 const machinesNote = computed(() => {
+  if (hostsNote.value) return joinTexts(hostsNote.value, index.data.value?.cut ? machinesGap.value : "");
+  return machinesGap.value;
+});
+const machinesGap = computed(() => {
   if (!props.nodes || !needs.value.machine) return "";
   if (!props.nodes.data.value) {
     const failure = props.nodes.error.value;
@@ -407,7 +428,7 @@ async function showLinkedRow(id: string): Promise<void> {
 }
 
 const pending = computed(() =>
-  queryPending(needs.value, { nodes: props.nodes, groups: canReadGroups ? groups : undefined, incidents: canReadIncidents ? incidents : undefined }),
+  queryPending(needs.value, { nodes: props.nodes, groups: canReadGroups ? groups : undefined, incidents: canReadIncidents ? incidents : undefined, names: canReadNames ? index : undefined }),
 );
 const { note: linkNote } = useLinkedRow({ owned, id: linkedRow, report, showSystem, rows, unread: query.stale, pending, clearFilters, show: (id) => void showLinkedRow(id) });
 

@@ -13,6 +13,7 @@ import { ChevronDown } from "lucide-vue-next";
 
 import type { ServiceFirewallRule, ServiceItem } from "@/lib/api";
 import { formatCount } from "@/lib/format";
+import { gapAfter } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 
 import { PLANNED_VERDICTS, isKnown, notVisible, portRows, portVerdict, sectionView, showsGate, type PortRow } from "../servicePageModel";
@@ -100,9 +101,7 @@ const gateView = computed(() => sectionView(gate.value, !!gate.value?.ports?.len
             </li>
           </ol>
           <p v-else-if="verdictOf(row).verdict !== 'notManaged'" class="text-muted-foreground">
-            {{ verdictText(row) }}
-            <ServerCode v-if="verdictOf(row).applies" kind="state" :code="verdictOf(row).applies!" />
-            {{ " " }}<ServerCode v-if="verdictOf(row).reason" kind="reason" :code="verdictOf(row).reason!" />
+            {{ verdictText(row) }}<template v-if="verdictOf(row).applies">{{ gapAfter(verdictText(row)) }}<ServerCode kind="state" :code="verdictOf(row).applies!" /></template><template v-if="verdictOf(row).reason">{{ verdictOf(row).applies ? " " : gapAfter(verdictText(row)) }}<ServerCode kind="reason" :code="verdictOf(row).reason!" /></template>
           </p>
         </div>
       </li>

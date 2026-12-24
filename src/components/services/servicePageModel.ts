@@ -97,12 +97,47 @@ export const PAGE_REASONS = [
   "gate_ports_unknown",
   "rules_do_not_compile",
   "container",
+  "tunnel_answers",
+  "tunnel_proxy",
+  "address_private",
+  "unix_socket",
+  "port_shared",
+  "name_parent",
+  "delegated",
+  "zone_not_served",
+  "no_record",
+  "never",
+  "worker_app",
+  "chain_proxied",
+  "app_unclear",
+  "wildcard_name",
+  "dns_elsewhere",
+  "off",
+  "unfollowed",
+  "rule_by_wildcard",
+  "rule_unnamed",
+  "front_not_listening",
+  "too_many_ways",
 ] as const;
 
+/**
+ * Codes that say something else where a record is followed to an address than
+ * about a machine's list of services: there it is an address that a machine
+ * does not tell or that its interfaces do not show, or a record that does not
+ * read.
+ */
+export const RECORD_REASONS = ["withheld", "node_silent", "field_missing", "not_visible"] as const;
+
+/**
+ * Codes that say something else on a machine of a service's page that a name of
+ * its web server is not known to reach: the record can lead to this machine.
+ */
+export const ARRIVAL_REASONS = ["address_unknown", "unfollowed"] as const;
+
 /** The kinds of step the page draws in their own way. Another one keeps its label, with the kind said beside it. */
-export const HOP_KINDS = ["name", "machine", "service", "tunnel", "hidden", "forward", "end"] as const;
+export const HOP_KINDS = ["name", "machine", "service", "tunnel", "outside", "hidden", "forward", "end"] as const;
 export const PATH_ENDS = ["machine", "outside", "nowhere", "not_known"] as const;
-export const ACCESS_STATES = ["ok", "none", "bypass", "no_effect", "not_known"] as const;
+export const ACCESS_STATES = ["app", "bypass", "paths", "none", "no_effect", "not_known"] as const;
 
 export function isKnown<T extends string>(codes: readonly T[], code: string | undefined): code is T {
   return (codes as readonly string[]).includes(code ?? "");
@@ -173,11 +208,18 @@ export interface PathStep {
   source?: Source;
   /** Nobody saw the step into this one; the code of the reason, "" without one. */
   gap?: string;
+  /** The reason is about a record and the address it leads to, and not about the services of a machine (RECORD_REASONS). */
+  ofRecord?: boolean;
+  /** `gap` is why a name is not known to reach this machine of a service's page (ARRIVAL_REASONS). */
+  arrival?: boolean;
   /** VPN lines from a machine. */
   lines?: number;
   record?: string;
   proxied?: boolean;
+  wildcard?: string;
   access?: ServiceHop["access"];
+  /** Of an end: the machine that had the address last. Of one outside, that machine was removed from Lattice and may still run. */
+  was?: { label: string; until?: string };
   /** Not a place but where the path stops: the code of the end, with the reason in `gap`. */
   end?: string;
 }
@@ -200,33 +242,43 @@ function nameInId(id: string | undefined): string {
   return id ? id.slice(id.indexOf("/") + 1) : "";
 }
 
-const hopIdentity = (hop: ServiceHop) => [hop.kind, hop.id ?? hop.label, hop.listen ?? hop.port];
+export const hopIdentity = (hop: ServiceHop) => [hop.kind, hop.id ?? hop.label, hop.listen ?? hop.port];
 
-function stepOf(hop: ServiceHop, key: string, index: number, service: Pick<FleetService, "id" | "title" | "name">): PathStep {
-  const self = hop.kind === "service" && hop.id === service.id;
+function stepOf(hop: ServiceHop, key: string, index: number, service: Pick<FleetService, "id" | "title" | "name"> | undefined): PathStep {
+  const self = !!service && hop.kind === "service" && hop.id === service.id;
   const step: PathStep = {
     key,
     kind: hop.kind,
     id: hop.id,
-    label: hop.kind === "hidden" ? "" : self ? service.title || service.name : hop.label || nameInId(hop.id) || hop.kind,
+    label: hop.kind === "hidden" ? "" : self ? service!.title || service!.name : hop.label || nameInId(hop.id) || (hop.kind === "tunnel" ? "" : hop.kind),
     at: portText(hop),
     self,
     record: hop.record,
     proxied: hop.proxied,
+    wildcard: hop.wildcard,
     access: hop.access,
   };
   if (index > 0 && hop.how) step.source = { how: hop.how, at: hop.at, within_s: hop.within_s };
   // A first step has nothing before it. Any later one without a source is a gap, also when the server gave no reason.
-  else if (index > 0) step.gap = hop.reason ?? "";
+  else if (index > 0) {
+    // Of a machine this account may not read the server sends nothing else, and that is the reason.
+    step.gap = hop.reason ?? (hop.kind === "hidden" ? "forbidden" : "");
+    step.ofRecord = hop.kind === "machine";
+    step.arrival = !!service && hop.kind === "machine";
+  }
   return step;
 }
 
-function drawPath(path: ServicePath, key: string, service: FleetService): DrawnPath {
+/** `service` is the one whose page it is; a name in the list of all names has none. */
+export function drawPath(path: ServicePath, key: string, service?: FleetService): DrawnPath {
   const steps = keyed(path.hops, hopIdentity).map(({ entry, key: own }, at) => stepOf(entry, own, at, service));
-  if (path.end !== "service") steps.push({ key: "end", kind: "end", label: "", self: false, end: path.end, gap: path.reason ?? "" });
+  if (path.end !== "service") steps.push({ key: "end", kind: "end", label: "", self: false, end: path.end, gap: path.reason ?? "", ofRecord: stopsAtRecord(path.hops) });
   const title = path.name || steps.find((step) => step.label)?.label || "";
   return { key: `path:${key}`, title, steps, doubt: path.doubt ?? [] };
 }
+
+/** The path stops before any machine, so its reason is about the records. */
+export const stopsAtRecord = (hops: readonly ServiceHop[]): boolean => !hops.some((hop) => hop.kind === "machine" || hop.kind === "hidden");
 
 /** An outside port the way the list prints one: tcp goes without saying. */
 function outsidePort(forward: ServiceForward): string {
@@ -260,6 +312,9 @@ export function drawnPaths(reached: ServiceReachedBy | undefined, service: Fleet
   return [...paths.filter((path) => path.here), ...paths.filter((path) => !path.here)].map((path) => path.drawn).concat(forwards, machines);
 }
 
+/** Next to each other more stations than this leave none of them room for a name. A path with more stands below each other at any width. */
+export const STATIONS_ACROSS = 6;
+
 /** More paths than this fold to a count. */
 export const PATHS_SHOWN = 3;
 
@@ -279,10 +334,10 @@ export function placeSteps(steps: readonly PathStep[], columns: number): { at: n
 }
 
 /** Doubts with a sentence. What a proxy may do is the same for every name, so it is said once under all paths; any other doubt stands under its own. */
-export const DOUBTS = ["proxied", "front_not_running"] as const;
+export const DOUBTS = ["proxied", "front_not_running", "tunnel_not_proxied", "address_withheld"] as const;
 const DOUBT_OF_ALL = "proxied";
 export const isAnyProxied = (paths: readonly DrawnPath[]): boolean => paths.some((path) => path.doubt.includes(DOUBT_OF_ALL));
-export const ownDoubts = (path: DrawnPath): string[] => path.doubt.filter((doubt) => doubt !== DOUBT_OF_ALL);
+export const ownDoubts = (path: Pick<DrawnPath, "doubt">): string[] => path.doubt.filter((doubt) => doubt !== DOUBT_OF_ALL);
 
 /** Whether a front that Lattice reads leads here. */
 export function hasFront(reached: ServiceReachedBy | undefined, service: Pick<FleetService, "id">): boolean {

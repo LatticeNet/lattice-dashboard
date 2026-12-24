@@ -12,6 +12,7 @@ import {
   PAGE_REASONS,
   DOUBTS,
   PLANNED_VERDICTS,
+  RECORD_REASONS,
   PORT_VERDICTS,
   SOURCES,
   asksDecision,
@@ -241,6 +242,7 @@ test("every code the console says it knows has a sentence in both languages", ()
     const has = (group: object, codes: readonly string[]) => codes.forEach((code) => assert.equal(typeof (group as Record<string, unknown>)[code], "string", `${locale}: ${code}`));
     has(page.source, SOURCES);
     has(page.reason, PAGE_REASONS);
+    has(page.recordReason, RECORD_REASONS);
     has(page.doubt, DOUBTS);
     has(page.end, PATH_ENDS);
     has(page.access, ACCESS_STATES);

@@ -41,6 +41,7 @@ import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { useProof } from "@/composables/useProof";
 import { useObjectTitle } from "@/layout/useObjectTitle";
 import { toast } from "@/lib/toast";
+import { joinTexts } from "@/lib/textGap";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import { serviceListTarget, serviceMarks } from "@/views/fleet/attentionModel";
@@ -312,7 +313,7 @@ async function confirmUndeclare(): Promise<void> {
             <p v-if="gone" class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-warning-text" role="status" data-testid="service-gone">
               <span class="min-w-0 max-w-prose">
                 <span class="block font-medium">{{ t("servicePage.missing.title") }}</span>
-                <span class="block">{{ t("servicePage.missing.text") }} {{ t("servicePage.missing.now") }}</span>
+                <span class="block">{{ joinTexts(t("servicePage.missing.text"), t("servicePage.missing.now")) }}</span>
               </span>
               <Button variant="outline" size="sm" type="button" @click="readAgain">{{ t("servicePage.actions.readAgain") }}</Button>
             </p>
