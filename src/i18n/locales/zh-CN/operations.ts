@@ -97,8 +97,13 @@ export default {
         witnessRemove: "移除控制面见证者",
         nodeBeacon: "开启、修改或关闭节点信标",
         agentMirrors: "修改 agent 下载镜像",
+        serviceTrial: "在 /run 中试运行服务变更",
+        servicePromote: "将服务试运行转正写入 /etc",
+        serviceRevert: "回滚正在试运行的服务变更",
+        servicePublish: "将服务发布到域名",
         generic: "{action}（{plugin}）",
       },
+      tokenBadge: "token {token}",
       /** 基于旧版本登记表生成的镜像计划(agent.mirrors)。 */
       mirrorStale: {
         title: "这份计划生成之后，镜像登记表已经变了",

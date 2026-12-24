@@ -267,6 +267,11 @@ export const SCOPE_GROUPS: readonly ScopeGroup[] = [
       },
       { scope: "workload:read", grants: "Read declarative Cloud Services workloads, managed databases and published routes." },
       { scope: "workload:admin", grants: "Create, place, update and remove Cloud Services workloads, databases and routes.", sensitive: true },
+      {
+        scope: "service:write",
+        grants: "Propose service trial, promote, revert and hostname publish plans for human review.",
+        note: "Files pending approvals only; network:apply in an operator session is still required to execute.",
+      },
       { scope: "changeset:plan", grants: "Propose hash-bound multi-node ChangeSets for operator review without holding apply authority." },
       { scope: "backup:admin", grants: "Export an online crash-consistent hot-backup bundle of all control-plane stores.", sensitive: true },
     ],
@@ -341,6 +346,7 @@ export function allowsRuntimeScope(grantedScopes: readonly string[], required: s
 
   switch (required) {
     case "workload:read":
+    case "service:write":
       return directlyAllowsScope(grantedScopes, "workload:admin");
     case "proxy:read":
       return directlyAllowsScope(grantedScopes, "vpncore:read");

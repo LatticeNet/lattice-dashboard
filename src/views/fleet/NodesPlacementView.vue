@@ -17,7 +17,7 @@ import { computed, onScopeDispose, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { useDocumentVisibility } from "@vueuse/core";
-import { ChevronRight, RefreshCw, Search, Server, ShieldAlert, X } from "lucide-vue-next";
+import { ChevronRight, FlaskConical, RefreshCw, Search, Server, ShieldAlert, X } from "lucide-vue-next";
 
 import { api, type PlacementNode, type PlacementReachabilityToken, type PlacementReport, type PlacementWindow } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
@@ -29,6 +29,8 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
 import EmptyState from "@/components/common/EmptyState.vue";
+import ServiceTrialDialog from "@/components/services/page/ServiceTrialDialog.vue";
+import { placementCpuQuotaPct, placementMemoryMaxMb } from "@/components/services/serviceTrialModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -300,6 +302,30 @@ function rowShowsInstantBadge(node: PlacementNode): boolean {
 
 function setWindow(next: PlacementWindow): void {
   windowParam.value = next;
+}
+
+/* ------------------------ Propose trial from row -------------------------- */
+
+const mayProposeTrial = computed(() => auth.can("service:write"));
+const trialTarget = ref<PlacementNode | null>(null);
+const trialDialogOpen = ref(false);
+let trialOpener: HTMLElement | null = null;
+
+const prefillMemoryMb = computed(() => placementMemoryMaxMb(memDraft.value || minMemMb.value));
+const prefillCpuQuotaPct = computed(() => placementCpuQuotaPct(cpuDraft.value || minCpuCores.value));
+
+function openProposeTrial(node: PlacementNode, event?: Event): void {
+  if (node.excluded || !mayProposeTrial.value) return;
+  flushDrafts();
+  trialOpener =
+    (event?.currentTarget instanceof HTMLElement ? event.currentTarget : null) ??
+    (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  trialTarget.value = node;
+  trialDialogOpen.value = true;
+}
+
+function returnTrialFocus(): HTMLElement | null {
+  return trialOpener?.isConnected ? trialOpener : null;
 }
 </script>
 
@@ -589,6 +615,9 @@ function setWindow(next: PlacementWindow): void {
                   <th class="whitespace-nowrap px-3 py-2.5 text-right font-medium">{{ t("fleet.nodes.placement.columns.traffic") }}</th>
                   <th class="whitespace-nowrap px-3 py-2.5 font-medium">{{ t("fleet.nodes.placement.columns.reachability") }}</th>
                   <th class="whitespace-nowrap px-3 py-2.5 text-right font-medium">{{ t("fleet.nodes.placement.columns.cost") }}</th>
+                  <th v-if="mayProposeTrial" class="whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                    <span class="sr-only">{{ t("fleet.nodes.placement.columns.action") }}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-border">
@@ -717,6 +746,20 @@ function setWindow(next: PlacementWindow): void {
                       <span v-else class="font-mono text-muted-foreground">{{ co.reason || NO_VALUE }}</span>
                     </template>
                   </td>
+
+                  <td v-if="mayProposeTrial" class="whitespace-nowrap px-3 py-2.5 text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      class="h-7 px-2.5 text-xs"
+                      data-testid="placement-propose-trial"
+                      @click="(event: MouseEvent) => openProposeTrial(node, event)"
+                    >
+                      <FlaskConical class="size-3.5" aria-hidden="true" />
+                      {{ t("fleet.nodes.placement.actions.proposeTrial") }}
+                    </Button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -795,6 +838,20 @@ function setWindow(next: PlacementWindow): void {
                   <span v-else class="font-mono">{{ tr.reason || NO_VALUE }}</span>
                 </template>
               </div>
+
+              <div v-if="mayProposeTrial" class="flex justify-end pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  class="h-7 px-2.5 text-xs"
+                  data-testid="placement-card-propose-trial"
+                  @click="(event: MouseEvent) => openProposeTrial(node, event)"
+                >
+                  <FlaskConical class="size-3.5" aria-hidden="true" />
+                  {{ t("fleet.nodes.placement.actions.proposeTrial") }}
+                </Button>
+              </div>
             </li>
           </ol>
         </section>
@@ -860,5 +917,15 @@ function setWindow(next: PlacementWindow): void {
         </section>
       </template>
     </template>
+
+    <ServiceTrialDialog
+      v-model:open="trialDialogOpen"
+      :node-id="trialTarget?.node_id ?? ''"
+      :node-name="trialTarget?.name"
+      initial-mode="unit"
+      :initial-memory-max-mb="prefillMemoryMb"
+      :initial-cpu-quota-pct="prefillCpuQuotaPct"
+      :return-focus="returnTrialFocus"
+    />
   </div>
 </template>

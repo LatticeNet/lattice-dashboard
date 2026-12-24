@@ -193,6 +193,10 @@ export const api = {
       sign: (body: { node_id: string; hash: string }) => change("POST /api/services/baseline", body, () => signBaseline(body.node_id, body.hash), 400),
       remove: (nodeId: string) => change(`DELETE /api/services/baseline?node_id=${nodeId}`, undefined, () => removeBaseline(nodeId)),
     },
+    proposeTrial: fleetApi.services.proposeTrial,
+    proposePromote: fleetApi.services.proposePromote,
+    proposeRevert: fleetApi.services.proposeRevert,
+    proposePublish: fleetApi.services.proposePublish,
   },
   cloud: {
     overview: () =>

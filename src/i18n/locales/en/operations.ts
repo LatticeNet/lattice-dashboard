@@ -98,8 +98,13 @@ export default {
         witnessRemove: "Remove the control-plane witness",
         nodeBeacon: "Open, change or close a node's beacon",
         agentMirrors: "Change the agent download mirrors",
+        serviceTrial: "Trial a service change in /run",
+        servicePromote: "Promote a service trial to /etc",
+        serviceRevert: "Revert an active service trial",
+        servicePublish: "Publish a service on a domain",
         generic: "{action} ({plugin})",
       },
+      tokenBadge: "token {token}",
       /** A registry plan (agent.mirrors) made against an older registry revision. */
       mirrorStale: {
         title: "The mirror registry changed since this plan was made",

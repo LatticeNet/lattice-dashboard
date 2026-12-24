@@ -75,6 +75,7 @@ function within(target: TestNode, is: (candidate: TestNode) => boolean): TestNod
 
 const STAND_INS: Record<string, readonly string[]> = {
   "ui/dialog": ["Dialog", "DialogTrigger", "DialogClose", "DialogContent", "DialogScrollContent", "DialogHeader", "DialogFooter", "DialogTitle", "DialogDescription"],
+  "ui/input": ["Input"],
   "ui/select": ["Select", "SelectItem", "SelectTrigger", "SelectContent", "SelectValue"],
   "ui/switch": ["Switch"],
   "ui/textarea": ["Textarea"],
@@ -113,7 +114,7 @@ function standIns(): Plugin {
       });
       return `import { defineComponent, h } from "vue";
 const make = (name) => defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () =>
-  name === "Dialog" && !attrs.open ? null : h(name === "Textarea" ? "textarea" : "div", attrs, slots.default?.()) });
+  name === "Dialog" && !attrs.open ? null : h(name === "Textarea" ? "textarea" : name === "Input" ? "input" : "div", attrs, slots.default?.()) });
 ${parts.join("\n")}`;
     },
   };

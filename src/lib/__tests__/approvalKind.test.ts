@@ -47,6 +47,11 @@ const SERVER_KINDS: Array<[plugin: string, action: string, method: string | unde
   ["beacon", "node.beacon", undefined, "nodeBeacon"],
   // Design 31 S5: plugin and action are both "agent.mirrors", node_id is "".
   ["agent.mirrors", "agent.mirrors", undefined, "agentMirrors"],
+  ["service", "service.trial", undefined, "serviceTrial"],
+  ["service", `service.trial:${"f".repeat(64)}`, undefined, "serviceTrial"],
+  ["service", "service.promote", undefined, "servicePromote"],
+  ["service", "service.revert", undefined, "serviceRevert"],
+  ["service", "service.publish", undefined, "servicePublish"],
 ];
 
 function lookup(messages: Record<string, unknown>, key: string): unknown {

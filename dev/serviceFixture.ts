@@ -8,7 +8,7 @@
  * is), `?shape=long` its longest texts, `?service=<id>` any other row. The
  * services that a path or a list leads to answer as well, in their plain state.
  */
-import type { FleetService, Incident, ServiceCheck, ServiceFirewallListener, ServiceFirewallRule, ServiceHop, ServiceIndex, ServiceItem, ServicePath } from "@/lib/api/index";
+import type { FleetService, Incident, ServiceCheck, ServiceFirewallListener, ServiceFirewallRule, ServiceHop, ServiceIndex, ServiceItem, ServicePath, ServiceTrial } from "@/lib/api/index";
 import { parseListener, signedNames } from "@/components/services/serviceRosterModel";
 
 import { ME } from "./guardServer";
@@ -52,6 +52,10 @@ export const STATES: Readonly<Record<string, string>> = {
   missing: "the server has no such service",
   lost: "the first read lands, and half a minute later the service is gone or this account lost it: dimmed, and nothing can be signed",
   vanished: "the same as lost, by its first name",
+  trial_pending: "a /run drop-in trial waiting on human approval",
+  trial_active: "an active /run drop-in trial with a live countdown and loopback check",
+  trial_reverted: "a /run trial that auto-reverted after a loopback check failure",
+  trial_failed: "a /run trial whose preflight or start failed",
 };
 
 const MINUTE = 60_000;
@@ -288,6 +292,68 @@ function inState(item: ServiceItem, reads: number): ServiceItem {
       return { ...item, incidents: { state: "ok", items: incidents(row) } };
     case "moving":
       return { ...item, incidents: reads % 2 === 0 ? { state: "ok", items: incidents(row) } : { state: "none" }, reached_by: { ...item.reached_by!, paths: item.reached_by!.paths!.slice(0, reads % 2 === 0 ? 2 : 1) } };
+    case "trial_pending":
+      return {
+        ...item,
+        service: {
+          ...row,
+          trial: {
+            trial_id: "trial_s6_pending",
+            approval_id: "approval_s6_trial_01",
+            status: "pending_approval",
+            mode: "dropin",
+            trial_sec: 180,
+            local_check: { kind: "http", port: 7001, path: "/ping" },
+          } satisfies ServiceTrial,
+        },
+      };
+    case "trial_active":
+      return {
+        ...item,
+        service: {
+          ...row,
+          trial: {
+            trial_id: "trial_s6_active",
+            approval_id: "approval_s6_trial_02",
+            status: "active",
+            mode: "dropin",
+            trial_sec: 180,
+            started_at: ago(38_000),
+            expires_at: ahead(142_000),
+            local_check: { kind: "http", port: 7001, path: "/ping" },
+          } satisfies ServiceTrial,
+        },
+      };
+    case "trial_reverted":
+      return {
+        ...item,
+        service: {
+          ...row,
+          trial: {
+            trial_id: "trial_s6_reverted",
+            approval_id: "approval_s6_trial_03",
+            status: "reverted",
+            mode: "unit",
+            trial_sec: 180,
+            revert_reason: "check_failed",
+          } satisfies ServiceTrial,
+        },
+      };
+    case "trial_failed":
+      return {
+        ...item,
+        service: {
+          ...row,
+          trial: {
+            trial_id: "trial_s6_failed",
+            approval_id: "approval_s6_trial_04",
+            status: "failed",
+            mode: "unit",
+            trial_sec: 180,
+            revert_reason: "preflight_refused_etc_shadow",
+          } satisfies ServiceTrial,
+        },
+      };
     default:
       return item;
   }

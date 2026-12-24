@@ -32,7 +32,7 @@ import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Compon
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useNow } from "@vueuse/core";
-import { Archive, Diff, FileText, List, PenLine, RefreshCw, SearchX, Trash2, TriangleAlert, Undo2 } from "lucide-vue-next";
+import { Archive, Diff, FileText, FlaskConical, Globe, List, PenLine, RefreshCw, SearchX, Trash2, TriangleAlert, Undo2 } from "lucide-vue-next";
 
 import { ApiError, api, type FleetService, type ServiceItem } from "@/lib/api";
 import { useAsyncData } from "@/composables/useAsyncData";
@@ -58,15 +58,19 @@ import ServiceChecks from "@/components/services/page/ServiceChecks.vue";
 import ServiceIncidents from "@/components/services/page/ServiceIncidents.vue";
 import ServiceMachineCost from "@/components/services/page/ServiceMachineCost.vue";
 import ServicePorts from "@/components/services/page/ServicePorts.vue";
+import ServicePublishDialog from "@/components/services/page/ServicePublishDialog.vue";
 import ServiceReached from "@/components/services/page/ServiceReached.vue";
 import ServiceReaches from "@/components/services/page/ServiceReaches.vue";
 import ServiceSignature from "@/components/services/page/ServiceSignature.vue";
+import ServiceTrialDialog from "@/components/services/page/ServiceTrialDialog.vue";
+import ServiceTrialStrip from "@/components/services/page/ServiceTrialStrip.vue";
 import { TEXT_LINK } from "@/components/services/page/foldButton";
 import { useServicePageWords } from "@/components/services/page/useServicePageWords";
 import ServiceReviewDialog from "@/components/services/ServiceReviewDialog.vue";
 import { mainAction, rowActions, type LedgerAction } from "@/components/services/serviceBalanceModel";
 import { asksDecision, coverageRows, showsCertificates } from "@/components/services/servicePageModel";
 import { isGone, offBalance, summarizeCoverage } from "@/components/services/serviceRosterModel";
+import { canTrialService, defaultLoopbackPort, resolveServiceUnit } from "@/components/services/serviceTrialModel";
 import { SERVICES_PATH, isRouteMissing, noteNoServicePages, serviceIdOf, servicePagesHere } from "@/components/services/serviceRoutes";
 import { useServiceRowView } from "@/components/services/useServiceRowView";
 import { useSigningWords } from "@/components/services/useSigningWords";
@@ -158,7 +162,8 @@ const proof = computed(() => {
 });
 /** That age runs on between two reads: nothing beside it says how old the answer is. */
 const clock = useNow({ interval: 1000 });
-const { age: ageByNow } = useServicePageWords(computed(() => now.value + Math.max(0, clock.value.getTime() - (read.lastUpdated.value ?? Infinity))));
+const liveNowMs = computed(() => now.value + Math.max(0, clock.value.getTime() - (read.lastUpdated.value ?? Infinity)));
+const { age: ageByNow } = useServicePageWords(liveNowMs);
 /** The worst that is true of the machine's report: every section below rests on it. */
 const reportNote = computed((): string => {
   const { silent, cut, withheld } = summarizeCoverage(item.value ? coverageRows(item.value) : []);
@@ -196,6 +201,14 @@ const segments = computed((): ProofSegment[] => {
 /* --------------------------------- signing --------------------------------- */
 
 const maySign = computed(() => !!service.value?.balance && !gone.value && auth.can("workload:admin"));
+const mayProposeService = computed(() => !gone.value && auth.can("service:write"));
+const mayProposePublish = computed(
+  () => mayProposeService.value && (auth.can("dns:admin") || auth.can("ddns:admin")),
+);
+const eligibleForTrial = computed(() => mayProposeService.value && canTrialService(service.value));
+const eligibleForPublish = computed(
+  () => !!service.value && !isGone(service.value) && mayProposePublish.value,
+);
 const main = computed((): LedgerAction => (service.value && maySign.value ? mainAction(service.value, true) : "view"));
 /** Whether the signature stands under the incidents, settled as the comment at the top says. */
 const signedFirst = ref(false);
@@ -211,6 +224,23 @@ const menu = computed((): RowMenuItem[] => {
   const current = service.value;
   if (!current) return [];
   const actions = maySign.value ? rowActions(current) : current.declaration ? [{ action: "view" as const, blocked: undefined }] : [];
+  const proposals: RowMenuItem[] = [];
+  if (eligibleForTrial.value) {
+    proposals.push({
+      key: "trial",
+      label: t("servicePage.actions.trialUpdate"),
+      icon: FlaskConical,
+      run: () => openTrialDialog(),
+    });
+  }
+  if (eligibleForPublish.value) {
+    proposals.push({
+      key: "publish",
+      label: t("servicePage.actions.publishDomain"),
+      icon: Globe,
+      run: () => openPublishDialog(),
+    });
+  }
   return [
     ...actions.map(({ action, blocked }): RowMenuItem => ({
       key: action,
@@ -220,6 +250,7 @@ const menu = computed((): RowMenuItem[] => {
       reason: blocked && signing.blocked(blocked),
       run: () => (action === "undeclare" ? askUndeclare() : review(action)),
     })),
+    ...proposals,
     { key: "list", label: t("servicePage.actions.inList"), icon: List, to: words.listTarget(current.id) },
   ];
 });
@@ -259,10 +290,27 @@ async function afterDecision(): Promise<void> {
 
 const undeclareOpen = ref(false);
 const undeclaring = ref(false);
+const trialDialogOpen = ref(false);
+const publishDialogOpen = ref(false);
+
+function openTrialDialog(): void {
+  if (!eligibleForTrial.value) return;
+  rememberOpener();
+  trialDialogOpen.value = true;
+}
+
+function openPublishDialog(): void {
+  if (!eligibleForPublish.value) return;
+  rememberOpener();
+  publishDialogOpen.value = true;
+}
+
 // A decision that is still open was about a service that this account no longer has.
 watch(gone, (now) => {
   if (!now) return;
   undeclareOpen.value = false;
+  trialDialogOpen.value = false;
+  publishDialogOpen.value = false;
   if (reviewed.value?.action !== "view") reviewOpen.value = false;
 });
 function askUndeclare(): void {
@@ -320,6 +368,16 @@ async function confirmUndeclare(): Promise<void> {
           </template>
         </PageHeader>
 
+        <ServiceTrialStrip
+          v-if="service.trial"
+          :service-id="service.id"
+          :service-name="name"
+          :trial="service.trial"
+          :now-ms="liveNowMs"
+          :can-write="mayProposeService"
+          @proposed="() => void readAgain()"
+        />
+
         <div :class="cn('space-y-6', gone && 'opacity-70')" :data-outdated="!!gone || undefined" data-testid="service-sections">
           <ServiceIncidents :incidents="item.incidents" :checks="item.checks" :now="now" />
           <ServiceSignature v-if="signedFirst" :service="service" @review="review" />
@@ -367,6 +425,24 @@ async function confirmUndeclare(): Promise<void> {
       :pending="undeclaring"
       :return-focus="returnFocus"
       @confirm="confirmUndeclare"
+    />
+    <ServiceTrialDialog
+      v-if="service"
+      v-model:open="trialDialogOpen"
+      :node-id="service.node_id"
+      :node-name="service.node_name"
+      :initial-unit="resolveServiceUnit(service)"
+      lock-unit
+      initial-mode="dropin"
+      :initial-check-port="defaultLoopbackPort(service)"
+      :return-focus="returnFocus"
+      @proposed="() => void readAgain()"
+    />
+    <ServicePublishDialog
+      v-model:open="publishDialogOpen"
+      :service="service ?? null"
+      :return-focus="returnFocus"
+      @proposed="() => void readAgain()"
     />
   </div>
 </template>

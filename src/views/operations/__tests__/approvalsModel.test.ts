@@ -7,6 +7,7 @@ import {
   UNKNOWN_WRITER,
   approvalActionPrefix,
   approvalEventTitle,
+  approvalTokenLabel,
   approvalWriter,
   groupApprovalsIntoEvents,
   groupNodePreview,
@@ -471,4 +472,25 @@ test("a batch stops at a closed second factor dialog: the rest is not sent and n
   assert.equal(partitionBatchResults([0, 1, 2, 3, 4, 5], results).failed.length, 5);
   assert.equal(notSentReason(results), "Nothing was sent.");
   assert.equal(notSentReason([{ status: "rejected", reason: new Error("x") }]), "");
+});
+
+test("approvalTokenLabel prefers token_name, falls back to shortId(token_id), and separates token-proposed events", () => {
+  const sampleId = ["id", "courier", "01020304"].join("_");
+  assert.equal(approvalTokenLabel({}), "");
+  assert.equal(approvalTokenLabel({ token_id: "   ", token_name: " " }), "");
+  assert.equal(approvalTokenLabel({ token_id: sampleId }), "id_couri…");
+  assert.equal(approvalTokenLabel({ token_id: sampleId, token_name: "courier-mcp" }), "courier-mcp");
+
+  const human = makeItem({ actor_id: "operator", plugin: "service", action: "service.trial" });
+  const tokenProposed = makeItem({
+    actor_id: "operator",
+    token_id: sampleId,
+    token_name: "courier-mcp",
+    plugin: "service",
+    action: "service.trial",
+  });
+  const groups = groupApprovalsIntoEvents([human, tokenProposed]);
+  assert.equal(groups.length, 2, "human and token-proposed plans do not merge into one batch card");
+  const withToken = groups.find((g) => g.tokenLabel);
+  assert.equal(withToken?.tokenLabel, "courier-mcp");
 });

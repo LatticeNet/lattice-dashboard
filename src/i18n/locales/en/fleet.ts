@@ -969,7 +969,11 @@ export default {
           traffic: "Monthly traffic left",
           reachability: "Reachability",
           cost: "Cost & renewal",
+          action: "Action",
           reason: "Exclusion reason",
+        },
+        actions: {
+          proposeTrial: "Propose trial",
         },
         cell: {
           ofTotal: "of {total}",

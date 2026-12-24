@@ -26,7 +26,17 @@
  */
 import { restoreAddress, SWITCHES } from "./serviceSwitches";
 import { ApiError, type RequestOptions } from "@/lib/api/client";
-import type { Principal, ServiceIndex, ServiceItem } from "@/lib/api/index";
+import type {
+  Principal,
+  ServiceIndex,
+  ServiceItem,
+  ServicePromoteProposalRequest,
+  ServiceProposalResult,
+  ServicePublishProposalRequest,
+  ServiceRevertProposalRequest,
+  ServiceTrial,
+  ServiceTrialProposalRequest,
+} from "@/lib/api/index";
 
 import { api as console_ } from "./guardFakeApi";
 import { api as services } from "./servicesFakeApi";
@@ -43,6 +53,7 @@ const noRoute = () => new ApiError(404, "404", "404 page not found");
 
 const reads = { item: 0, index: 0 };
 Object.assign(window, { __serviceReads: reads });
+const runtimeTrials = new Map<string, ServiceTrial>();
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -63,7 +74,10 @@ async function item(id: string, options: RequestOptions = {}): Promise<ServiceIt
   if (mine && (STATE === "failed" || (STATE === "stale" && read > 1))) throw new ApiError(502, "bad_gateway", "service read failed: upstream timed out after 10s", "req-harness-s4");
   const found = mine && (STATE === "missing" || ((STATE === "lost" || STATE === "vanished") && read > 1)) ? undefined : serviceItem(id, read);
   if (!found) throw new ApiError(404, "not_found", "service not found", "req-harness-s4");
-  return structuredClone(found);
+  const cloned = structuredClone(found);
+  const overrideTrial = runtimeTrials.get(id);
+  if (overrideTrial) cloned.service.trial = structuredClone(overrideTrial);
+  return cloned;
 }
 
 async function index(): Promise<ServiceIndex> {
@@ -74,7 +88,63 @@ async function index(): Promise<ServiceIndex> {
 }
 
 const overlay: Record<string, Record<string, unknown>> = {
-  services: { ...services.services, item, index },
+  services: {
+    ...services.services,
+    item,
+    index,
+    proposeTrial: async (payload: ServiceTrialProposalRequest): Promise<ServiceProposalResult> => {
+      await wait(140);
+      if (OLD) throw noRoute();
+      const suffix = Date.now().toString(36);
+      const approvalId = `approval_trial_${suffix}`;
+      const trialId = `trial_${suffix}`;
+      const serviceId = `service:${payload.node_id}/systemd/${payload.unit}`;
+      runtimeTrials.set(serviceId, {
+        trial_id: trialId,
+        approval_id: approvalId,
+        status: "pending_approval",
+        mode: payload.mode,
+        trial_sec: payload.trial_sec ?? 180,
+        ...(payload.local_check ? { local_check: payload.local_check } : {}),
+      });
+      return {
+        approval_id: approvalId,
+        trial_id: trialId,
+        status: "pending",
+        plan_sha256: "a".repeat(64),
+      };
+    },
+    proposePromote: async (payload: ServicePromoteProposalRequest): Promise<ServiceProposalResult> => {
+      await wait(140);
+      if (OLD) throw noRoute();
+      return {
+        approval_id: `approval_promote_${Date.now().toString(36)}`,
+        trial_id: payload.trial_id,
+        status: "pending",
+        plan_sha256: "b".repeat(64),
+      };
+    },
+    proposeRevert: async (payload: ServiceRevertProposalRequest): Promise<ServiceProposalResult> => {
+      await wait(140);
+      if (OLD) throw noRoute();
+      return {
+        approval_id: `approval_revert_${Date.now().toString(36)}`,
+        trial_id: payload.trial_id,
+        status: "pending",
+        plan_sha256: "c".repeat(64),
+      };
+    },
+    proposePublish: async (payload: ServicePublishProposalRequest): Promise<ServiceProposalResult> => {
+      await wait(140);
+      if (OLD) throw noRoute();
+      return {
+        approval_id: `approval_publish_${Date.now().toString(36)}`,
+        status: "pending",
+        plan_sha256: "d".repeat(64),
+        summary: `Publish ${payload.service_id} on ${payload.hostname}`,
+      };
+    },
+  },
   auth: {
     me: async (): Promise<Principal> => {
       const me = await console_.auth.me();

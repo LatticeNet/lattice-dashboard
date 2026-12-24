@@ -42,7 +42,7 @@ import { Button } from "@/components/ui/button";
 import AgentMirrorPlanReadout from "@/views/platform/AgentMirrorPlanReadout.vue";
 import { AGENT_MIRRORS_PLUGIN, parseAgentMirrorPlan } from "@/views/platform/agentMirrorsModel";
 
-import { approvalWaitLabelKey, approvalWaitTone, approvalWaitWayKey, isApprovalStuck } from "./approvalsModel";
+import { approvalTokenLabel, approvalWaitLabelKey, approvalWaitTone, approvalWaitWayKey, isApprovalStuck } from "./approvalsModel";
 import { baselineKey, baselineParams, previousAppliedPlan } from "./approvalsListModel";
 import { normalizeTaskPage } from "./tasksModel";
 
@@ -83,6 +83,7 @@ const { t } = useI18n();
 const stops = useOrderStopsStore();
 /** The server shows an SSH Guard plan without the ports of its knock sequence. */
 const knockMasked = computed(() => props.approval.plugin === "sshguard" && !!props.approval.plan?.includes("*****"));
+const proposingToken = computed(() => approvalTokenLabel(props.approval));
 
 /* ------------------------------------------------------------------ */
 /* Why an approved plan has not applied                                */
@@ -220,7 +221,12 @@ function statusLabel(status: string): string {
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">{{ $t('operations.approvals.sheet.writer') }}</dt>
-        <dd>{{ approval.actor_id || $t('operations.approvals.events.unknownWriter') }}</dd>
+        <dd class="flex flex-wrap items-center gap-1.5" data-testid="approval-writer">
+          <span>{{ approval.actor_id || $t('operations.approvals.events.unknownWriter') }}</span>
+          <Badge v-if="proposingToken" variant="outline" class="px-1.5 py-0 font-mono text-[11px] font-normal" data-testid="approval-token-badge">
+            {{ $t('operations.approvals.tokenBadge', { token: proposingToken }) }}
+          </Badge>
+        </dd>
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">{{ $t('operations.approvals.sheet.decided') }}</dt>
