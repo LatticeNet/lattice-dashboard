@@ -4,7 +4,8 @@
  *
  *   :7001   ports only, also inside a range
  *   7001    ports and text
- *   nginx   the title first, then the unit, then the machine and hostnames
+ *   nginx   the title or the name an operator gave it first, then the unit,
+ *           then the machine and hostnames
  *
  * The first entry is the one Enter opens, so what is broken comes before what
  * runs, and a part of the operating system comes after everything else.
@@ -30,29 +31,34 @@ export interface ServiceHit {
   score: number;
   /** The list finds it too. It has no hostnames, so a service that only those found is not there. */
   listed: boolean;
+  /** Its first line: the title, or the name an operator gave it where that is what the text found. */
+  label: string;
 }
 
 /** A port that was typed is as good a match as a whole name. */
 const PORT_SCORE = 100;
 
 /**
- * Whether a service answers every word, how well, and by what: 3 its title or
- * a port, 2 its own name, 1 anything else. What finds it is isFoundBy, which
+ * Whether a service answers every word, how well, and by what: 3 its first line
+ * or a port, 2 its other names, 1 anything else. What finds it is isFoundBy, which
  * the list shares; only the order is the palette's own.
  */
-function match(service: ServiceIndexEntry, words: readonly string[]): { tier: number; score: number; listed: boolean } | undefined {
-  const missed = words.filter((word) => !isFoundBy(service, word));
+function match(service: ServiceIndexEntry, words: readonly string[]): (Omit<ServiceHit, "service"> & { tier: number }) | undefined {
+  const missed = words.filter((word) => !isFoundBy(service, word, service.signed_name));
   if (missed.some((word) => !service.names?.some((name) => normalizeSearch(name).includes(word)))) return undefined;
   const listed = !missed.length;
-  const text = words.filter((word) => !isPortOf(service, word)).join(" ");
-  if (!text) return { tier: 3, score: PORT_SCORE, listed };
-  const label = service.title || service.name;
-  const byTitle = paletteMatchScore({ label }, text);
-  if (byTitle) return { tier: 3, score: byTitle, listed };
-  const own = [service.name, localNameOf(service.id)];
+  const texts = words.filter((word) => !isPortOf(service, word));
+  const title = service.title || service.name;
+  const signed = service.signed_name ?? "";
+  const label = texts.some((word) => normalizeSearch(signed).includes(word) && !normalizeSearch(title).includes(word)) ? signed : title;
+  if (!texts.length) return { tier: 3, score: PORT_SCORE, listed, label };
+  const text = texts.join(" ");
+  const byLabel = paletteMatchScore({ label }, text);
+  if (byLabel) return { tier: 3, score: byLabel, listed, label };
+  const own = [title, service.name, localNameOf(service.id), signed];
   const byName = paletteMatchScore({ label, terms: own }, text);
-  if (byName) return { tier: 2, score: byName, listed };
-  return { tier: 1, score: paletteMatchScore({ label, terms: [...own, service.node_name, service.node_id, ...(service.names ?? [])] }, text) || LEAST_SCORE, listed };
+  if (byName) return { tier: 2, score: byName, listed, label };
+  return { tier: 1, score: paletteMatchScore({ label, terms: [...own, service.node_name, service.node_id, ...(service.names ?? [])] }, text) || LEAST_SCORE, listed, label };
 }
 /** Of a hit that the palette's own scale gives nothing, such as one letter inside a machine's name. */
 const LEAST_SCORE = 1;
@@ -81,7 +87,7 @@ export function serviceHits(services: readonly ServiceIndexEntry[], text: string
         byText.compare(a.service.node_name || a.service.node_id, b.service.node_name || b.service.node_id) ||
         (a.service.id < b.service.id ? -1 : 1),
     )
-    .map(({ service, score, listed }) => ({ service, score, listed }));
+    .map(({ tier: _tier, ...hit }) => hit);
 }
 
 /** A word as `any:` takes it. A bare word there reads more, such as a program and an image, and no machine. */

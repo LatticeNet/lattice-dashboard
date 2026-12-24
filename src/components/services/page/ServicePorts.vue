@@ -124,6 +124,9 @@ const gateView = computed(() => sectionView(gate.value, !!gate.value?.ports?.len
           <p v-if="otherDefault" class="text-xs leading-5 text-muted-foreground"><ServerCode kind="rest" :code="otherDefault" /></p>
           <p v-if="managed" class="text-xs leading-5 text-muted-foreground"><SourceLabel :source="{ how: 'stated' }" :now="now" />{{ t("fleet.services.listJoin") }}{{ confirmation(firewall?.confirmed_at) }}</p>
         </template>
+        <p v-if="firewallView.state === 'ok' && firewall?.other_tables?.length" class="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]" data-testid="service-other-tables">
+          {{ t("servicePage.ports.otherTables", { tables: firewall.other_tables.join(", ") }) }}<template v-if="managed">{{ t("servicePage.ports.otherTablesBlock") }}</template>
+        </p>
         <NotVisible v-if="firewallView.state !== 'refused'" :codes="notVisible('firewall', firewall)" />
       </dd>
       <template v-if="showsGate(item)">

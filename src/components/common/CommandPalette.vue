@@ -304,17 +304,18 @@ function askServices(): void {
 const serviceEntries = computed<Entry[]>(() => {
   const hits = servicePagesHere.value ? serviceHits(services.value, query.value) : [];
   const score = Math.max(0, ...hits.map((hit) => hit.score));
-  const entries = hits.slice(0, PALETTE_SERVICES).map(({ service }): Entry => {
+  const entries = hits.slice(0, PALETTE_SERVICES).map(({ service, label }): Entry => {
     const broken = service.health === "failed" || service.health === "flapping";
     const own = localNameOf(service.id) || service.name;
     return {
       key: `service:${service.id}`,
       group: "service",
-      label: service.title || service.name,
+      label,
       detail: [
+        label === service.title ? "" : service.title,
         service.node_name || service.node_id,
         broken ? t(`fleet.services.health.${service.health}`) : "",
-        own.toLowerCase() === service.title.toLowerCase() ? "" : own,
+        [label, service.title].some((line) => line.toLowerCase() === own.toLowerCase()) ? "" : own,
         service.ports.slice(0, 3).map((port) => port.slice(port.indexOf("/") + 1)).join(", "),
       ].filter(Boolean).join(" · "),
       score,

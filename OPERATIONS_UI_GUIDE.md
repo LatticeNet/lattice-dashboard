@@ -525,7 +525,8 @@ failed or is late.
 - **Ports.** Ports with one address and one answer share a row. Rules are listed
   in the order they are tried. Until the machine reported the table that these
   rules make, every sentence says what the rules in Lattice would do, and not
-  what the machine does: it may still run the rules from before.
+  what the machine does: it may still run the rules from before. Firewall tables
+  that Lattice did not make are named, because they can block what is allowed.
 - **Signing** uses the dialogs of the list. What differs stands above the path.
   A change that arrives while the page is open shows in the header, and the
   section moves only when the page is opened again or a decision was made, so
@@ -540,7 +541,8 @@ A server from before this page answers its address with a plain 404. The console
 asks once for each server build, and names then lead to the row in the list.
 
 The command palette finds services as well: `:7001` is a port and nothing else,
-`7001` a port or a text, and a name counts by title, unit, then machine. Broken
+`7001` a port or a text, and a name counts by title, unit, then machine. The name
+an operator signed counts as a title, and stands first when it is what matched. Broken
 services come first and parts of the system last. Past eight, the last entry opens
 the list with exactly the services it counted: `any:nginx` there finds by the rule
 of the palette, a name of the service or its machine, or a port. The last entry in the menu of every list's search

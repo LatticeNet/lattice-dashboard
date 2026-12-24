@@ -110,6 +110,8 @@ export interface ServiceQueryOptions {
     nodeOf?: (row: FleetService) => Node | undefined;
     /** Left out for a session that may not read groups, and `group:` with it. */
     groupName?: (id: string) => string | undefined;
+    /** What an operator called the service (signedNames). */
+    signedName?: (row: FleetService) => string | undefined;
   };
   /** Whether an open incident says that the row listens on a port nobody signed; as `incident`. */
   unexpected?: (row: FleetService) => boolean | undefined;
@@ -184,7 +186,7 @@ export function serviceQuerySchema(options: ServiceQueryOptions = {}): QuerySche
   const machine: Field[] = fleet
     ? [
         // The command palette leads here with it, so both have to find the same services.
-        { key: "any", type: "string", hint: hint("any"), get: () => undefined, match: isFoundBy, sort: false },
+        { key: "any", type: "string", hint: hint("any"), get: () => undefined, match: (row, value) => isFoundBy(row, value, fleet.signedName?.(row)), sort: false },
         {
           key: "node",
           aliases: ["machine"],

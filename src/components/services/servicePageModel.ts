@@ -54,7 +54,7 @@ export function sectionView(section: ServiceSection | undefined, filled = true):
 
 /** What Lattice cannot see, for the two sections that always say so. */
 const ALWAYS_HIDDEN = { reached: ["clients", "other_fronts"], reaches: ["outgoing"], firewall: ["provider_firewall"] } as const;
-export const NOT_VISIBLE = ["clients", "other_fronts", "outgoing", "provider_firewall", "list_cut", "more_paths", "vpn_lines", "more_listeners"] as const;
+export const NOT_VISIBLE = ["clients", "other_fronts", "outgoing", "provider_firewall", "list_cut", "more_paths", "vpn_lines", "more_listeners", "other_tables"] as const;
 
 /** The codes behind a "Not visible" line. A section that names none still has the ones that are always true of it. */
 export function notVisible(kind: keyof typeof ALWAYS_HIDDEN, section: ServiceSection | undefined): string[] {

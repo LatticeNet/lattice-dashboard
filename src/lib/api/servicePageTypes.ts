@@ -128,6 +128,8 @@ export interface ServiceFirewall extends ServiceSection {
   /** When the machine last reported the table that these very rules make. Left out when it did not. */
   confirmed_at?: string;
   listeners?: ServiceFirewallListener[];
+  /** The nftables tables that the machine reports and Lattice did not make. */
+  other_tables?: string[];
 }
 
 export interface ServiceCheck {
@@ -175,6 +177,8 @@ export interface ServiceIndexEntry {
   ports: string[];
   health: ServiceHealth;
   system: boolean;
+  /** What an operator called it, signed or in a record that waits. Left out when the title or the name says the same. */
+  signed_name?: string;
   /** Hostnames that lead to it, for an account that may read them. */
   names?: string[];
 }

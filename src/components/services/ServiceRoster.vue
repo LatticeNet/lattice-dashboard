@@ -108,6 +108,7 @@ import {
   serviceRank,
   serviceRowCodec,
   serviceSearchCodec,
+  signedNames,
   sortServices,
   summarizeCoverage,
   summarizePorts,
@@ -261,12 +262,14 @@ const groups = useAsyncData<GroupView[]>((signal) => api.groups.list({ signal })
 const groupNames = computed(() => new Map((groups.data.value ?? []).map((group) => [group.id, group.name] as const)));
 const nodesById = computed(() => new Map((props.nodes?.data.value ?? []).map((node) => [node.id, node] as const)));
 
+const signedName = computed(() => signedNames(report.data.value));
 // The machines, the group names and the marks are read when the query runs, so it follows lists that load later.
 const querySchema = computed(() => serviceQuerySchema({
   signing: signing.value,
   fleet: fleet.value
     ? {
         nodeOf: props.nodes && ((row) => nodesById.value.get(row.node_id)),
+        signedName: signedName.value,
         groupName: canReadGroups ? (id) => groupNames.value.get(id) : undefined,
       }
     : undefined,

@@ -9,7 +9,7 @@
  * services that a path or a list leads to answer as well, in their plain state.
  */
 import type { FleetService, Incident, ServiceCheck, ServiceFirewallListener, ServiceFirewallRule, ServiceHop, ServiceIndex, ServiceItem, ServicePath } from "@/lib/api/index";
-import { parseListener } from "@/components/services/serviceRosterModel";
+import { parseListener, signedNames } from "@/components/services/serviceRosterModel";
 
 import { ME } from "./guardServer";
 import { declare, retire, signAs } from "./servicesLedger";
@@ -31,7 +31,7 @@ export const STATES: Readonly<Record<string, string>> = {
   confined: "an account that reads some machines only: checks and incidents may hide something",
   codes: "codes this console has no words for, everywhere",
   old: "sources that are hours old, and rules the machine did not confirm",
-  open: "ports beyond the machine: rules, none, the default, the SSH gate",
+  open: "ports beyond the machine: rules, none, the default, the SSH gate, and tables of others",
   unconfirmed: "the same rules, and the machine has not confirmed them: what they would do, not what it does",
   unmanaged: "a machine whose firewall Lattice does not manage",
   container: "a container, where the firewall may not hold",
@@ -269,9 +269,9 @@ function inState(item: ServiceItem, reads: number): ServiceItem {
       return { ...item, reached_by: { ...item.reached_by!, paths: [{ ...path!, hops: path!.hops.map((hop) => (hop.at ? { ...hop, at } : hop)) }] }, certificates: { state: "ok", items: [{ ...CERTIFICATE, at, not_after: ahead(9 * DAY), renewal: { manager: "certbot", scheduled: false }, current: false }, { id: "cert:node_001/lineage/certbot/old.example.org", used_by: NGINX, how: "seen", at, within_s: 21600 }] }, firewall: { ...item.firewall!, confirmed_at: undefined } };
     }
     case "open":
-      return { ...item, ssh_gate: { state: "ok", ports: [443], how: "stated" } };
+      return { ...item, ssh_gate: { state: "ok", ports: [443], how: "stated" }, firewall: { ...item.firewall!, other_tables: ["inet filter", "ip nat"] } };
     case "unconfirmed":
-      return { ...item, firewall: { ...item.firewall!, confirmed_at: undefined } };
+      return { ...item, firewall: { ...item.firewall!, confirmed_at: undefined, not_visible: [...VISIBLE.firewall, "other_tables"] } };
     case "unmanaged":
       return { ...item, firewall: { state: "ok", managed: false, not_visible: VISIBLE.firewall, listeners: listenersOf(row, false, false) } };
     case "container":
@@ -317,5 +317,7 @@ export function serviceItem(id: string, reads: number): ServiceItem | undefined 
 }
 
 export function serviceIndex(): ServiceIndex {
-  return { as_of: ago(0), services: rowsNow().map(({ id, node_id, node_name, title, name, ports, health, system }) => ({ id, node_id, node_name, title, name, ports, health, system, ...(id === BARK && { names: ["push.example.org", "bark.example.org"] }) })) };
+  const signedName = signedNames(serviceReport({ system: 1 }, () => true));
+  const nameOf = (row: FleetService) => [signedName(row)].filter((name) => name && name !== row.title && name !== row.name)[0];
+  return { as_of: ago(0), services: rowsNow().map((row) => ({ row, signed_name: nameOf(row) })).map(({ row: { id, node_id, node_name, title, name, ports, health, system }, signed_name }) => ({ id, node_id, node_name, title, name, ports, health, system, ...(signed_name && { signed_name }), ...(id === BARK && { names: ["push.example.org", "bark.example.org"] }) })) };
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { serviceQuerySchema } from "@/components/services/serviceQuery";
+import { signedNames } from "@/components/services/serviceRosterModel";
 import type { FleetService, ServiceIndexEntry } from "@/lib/api";
 import { compileQuery } from "@/lib/query/engine";
 
@@ -28,6 +29,16 @@ test("of several, what is broken comes first, then by machine, and system parts 
   const nginx = (node: string, over: Partial<ServiceIndexEntry> = {}) => entry("nginx.service", node, { title: "nginx", ...over });
   const list = [nginx("edge-10"), nginx("edge-02"), nginx("relay-02", { health: "failed" }), nginx("app-1", { system: true, health: "failed" }), nginx("edge-03", { health: "stopped" })];
   assert.deepEqual(ids(list, "nginx"), ["relay-02 nginx.service", "edge-02 nginx.service", "edge-03 nginx.service", "edge-10 nginx.service", "app-1 nginx.service"]);
+});
+
+test("the name an operator gave a service finds it, and stands first when it is what matched", () => {
+  const nginx = entry("nginx.service", "edge-02", { title: "nginx", signed_name: "Front page" });
+  const labels = (query: string) => serviceHits([nginx, entry("front.service", "app-1"), entry("web.service", "front-1")], query).map((hit) => hit.label);
+  assert.deepEqual(labels("front"), ["front.service", "Front page", "web.service"], "as good as a title, and before a machine's name");
+  assert.deepEqual(labels("front page"), ["Front page"]);
+  assert.deepEqual(labels("page edge-02"), ["Front page"]);
+  assert.deepEqual(labels("nginx"), ["nginx"], "the title when that is what matched");
+  assert.deepEqual(labels("edge-02"), ["nginx"]);
 });
 
 test("a title answers before a unit, and a unit before a machine or a hostname", () => {
@@ -62,15 +73,18 @@ const FLEET: FleetService[] = Array.from({ length: 60 }, (_, at): FleetService =
     node_id: `node_${node}`, node_name: node, title: name.replace(".service", ""), name,
     supervisor: compose ? "compose" : "systemd", category: "app", health: "running", exposure: "public", ownership: "observed", provides: [], links: [], signable: false,
     system: at % 5 === 0, exe: at % 2 ? "relay" : "nginx-01", image: compose ? "registry.example.org/relay:7001" : undefined,
+    declaration: at % 6 === 1 ? { name: `Front page ${at}`, state: "declared", version: 1, signed_by: "me", signed_at: "2026-12-24T09:00:00Z" } : undefined,
     ports: [at % 7 ? `tcp/0.0.0.0:${7000 + at}` : "tcp/0.0.0.0:7000-7100"], udp_high: ["udp/0.0.0.0:7001"],
   } as FleetService;
 });
-const INDEX = FLEET.map(({ id, node_id, node_name, title, name, ports, health, system }): ServiceIndexEntry => ({ id, node_id, node_name, title, name, ports, health, system }));
+/** Records that wait for a signature name a service too, unless it is signed. The first one counts, as on the server. */
+const PENDING = FLEET.filter((_, at) => at % 3 === 1).flatMap(({ id, node_id }) => ["Front door", "Other"].map((name) => ({ record_id: `${id}${name}`, node_id, name, service_id: id, reason: "needs_signature" as const })));
+const INDEX = FLEET.map(({ id, node_id, node_name, title, name, ports, health, system, declaration }, at): ServiceIndexEntry => ({ id, node_id, node_name, title, name, ports, health, system, signed_name: declaration?.name ?? (at % 3 === 1 ? "Front door" : undefined) }));
 
 test("the list shows exactly the services that the palette counted", () => {
-  const schema = serviceQuerySchema({ fleet: {} });
+  const schema = serviceQuerySchema({ fleet: { signedName: signedNames({ pending: PENDING }) } });
   let led = 0;
-  for (const query of ["relay", "01", "7001", ":7001", "70", "relay 01", "nginx edge", "web", "shop-1", "shop-1/web", "e", "node_edge-02", "service", "ＲＥＬＡＹ", "nginx :7001", 'a"b', "-01", "re*", "or"]) {
+  for (const query of ["relay", "01", "7001", ":7001", "70", "relay 01", "nginx edge", "web", "shop-1", "shop-1/web", "e", "node_edge-02", "service", "ＲＥＬＡＹ", "nginx :7001", 'a"b', "-01", "re*", "or", "front", "front page", "front door", "other", "front edge"]) {
     const hits = serviceHits(INDEX, query);
     const list = serviceListOf(hits, query);
     assert.equal(!!list, hits.length > 8, query);

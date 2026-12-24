@@ -49,6 +49,7 @@ export default {
       more_paths: "前 200 条以外的路径",
       vpn_lines: "VPN 线路，此账号无权读取",
       more_listeners: "机器上报的列表以外的端口",
+      other_tables: "机器上其他的防火墙表",
     },
     incidents: {
       title: "未处理事件",
@@ -157,6 +158,9 @@ export default {
       restAccept: "没有规则匹配的连接会被放行。",
       restUnknown: "没有规则匹配时如何处理未知。",
       managedNotSaid: "服务器没有说明这台机器的防火墙是否由 Lattice 管理。",
+      otherTables: "这台机器上还有别的防火墙表：{tables}。",
+      // Joined to the one before where Lattice has rules that allow something.
+      otherTablesBlock: "它们可能拦住这里放行的连接。",
       // 机器确认规则之前说的是规则，不是机器。
       plan: {
         noRuleDrop: "按 Lattice 里的规则，没有规则提到这个端口，到它的连接会被丢弃。机器还没有确认这些规则。 | 按 Lattice 里的规则，没有规则提到这些端口，到它们的连接会被丢弃。机器还没有确认这些规则。",

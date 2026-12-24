@@ -52,6 +52,7 @@ export default {
       more_paths: "paths beyond the first 200",
       vpn_lines: "VPN lines, which this account may not read",
       more_listeners: "ports beyond the list the machine sent",
+      other_tables: "other firewall tables on the machine",
     },
     incidents: {
       title: "Open incidents",
@@ -160,6 +161,9 @@ export default {
       restAccept: "What no rule matches is let in.",
       restUnknown: "What happens when no rule matches is not known.",
       managedNotSaid: "The server does not say whether Lattice manages the firewall of this machine.",
+      otherTables: "Other firewall tables on this machine: {tables}.",
+      // Joined to the one before where Lattice has rules that allow something.
+      otherTablesBlock: " They can block what is allowed here.",
       // The same while the machine has not confirmed the rules: about the rules, not about the machine.
       plan: {
         noRuleDrop: "By the rules in Lattice, no rule names this port, so it would be dropped. The machine has not confirmed them. | By the rules in Lattice, no rule names these ports, so they would be dropped. The machine has not confirmed the rules.",

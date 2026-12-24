@@ -367,6 +367,23 @@ test("rules that the machine did not confirm are told as rules, and never as wha
   assert.match(textOf(page!.all("service-firewall")[0]!), /^Not known\. The server gave no reason/);
 });
 
+test("firewall tables that Lattice did not make are named, and not visible when the machine does not report them", async () => {
+  const ports = ["tcp/0.0.0.0:443"];
+  const firewall = { state: "ok", managed: true, default: "drop", confirmed_at: AT, listeners: [{ listen: ports[0]!, applies: "yes", rules: [] }] };
+  const show = async (over: object, locale: "en" | "zh-CN" = "en") => {
+    page?.unmount();
+    clearGetCache();
+    await open(item({ service: bark({ ports }), firewall: { ...firewall, ...over } }), locale);
+    return textOf(page!.all("service-firewall")[0]!);
+  };
+  assert.match(await show({ other_tables: ["inet filter", "ip nat"] }), /Other firewall tables on this machine: inet filter, ip nat\. They can block what is allowed here\./);
+  assert.match(await show({ other_tables: ["inet filter"] }, "zh-CN"), /这台机器上还有别的防火墙表：inet filter。它们可能拦住这里放行的连接。/);
+  assert.doesNotMatch(await show({ other_tables: ["inet filter"], managed: false }), /allowed here/, "without rules nothing is allowed here");
+  const unread = await show({ not_visible: ["provider_firewall", "other_tables"] });
+  assert.match(unread, /Not visible: .*other firewall tables on the machine/);
+  assert.doesNotMatch(unread, /They can block/);
+});
+
 test("a service with nothing but high UDP ports is not said to listen on none", async () => {
   await open(item({ service: bark({ ports: [], udp_high: ["udp/0.0.0.0:55001"] }), firewall: { state: "refused", scope: "netguard:read" } }));
   assert.match(page!.text(), /High UDP ports: 55001/);
@@ -594,6 +611,8 @@ test("a service that is gone or lost to the account stays readable, dimmed, and 
   const missing: typeof answer = [404, JSON.stringify({ error: { code: "not_found", message: "service not found" } })];
   await read(missing);
   assert.match(textOf(page!.all("service-gone")[0]!), /^No such service here It is neither listed nor signed, or this account may not read its machine\./);
+  assert.match(textOf(page!.all("proof-line")[0]!), /last good/);
+  assert.doesNotMatch(textOf(page!.all("proof-line")[0]!), /refresh failed|service not found|no newer answer/, "the block below says it in words");
   assert.equal(page!.all("service-sections")[0]!.props["data-outdated"], true);
   assert.equal(steps().length, 4);
   assert.equal(page!.all("service-review").length, 0, "the open decision is closed");
