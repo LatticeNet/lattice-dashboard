@@ -108,6 +108,7 @@ export default {
       notKnownReason: "Access: not known, {reason}",
       host: "The application is for",
       decisions: "Its policies decide:",
+      pathsApart: "Some paths have a rule of their own, or are public",
       ownPaths: "Paths with a rule of their own, or public:",
       onlyPaths: "These paths:",
       morePaths: "and {n} more",

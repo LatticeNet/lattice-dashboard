@@ -105,6 +105,7 @@ export default {
       notKnownReason: "Access：未知，{reason}",
       host: "这个应用针对",
       decisions: "它的策略决定：",
+      pathsApart: "有些路径有单独的规则，或者是公开的",
       ownPaths: "有单独规则或公开的路径：",
       onlyPaths: "这些路径：",
       morePaths: "另有 {n} 条",

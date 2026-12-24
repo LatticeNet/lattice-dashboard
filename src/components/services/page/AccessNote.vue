@@ -2,8 +2,8 @@
 /**
  * What Cloudflare Access does with a name, in words. That no application
  * covers it is a fact and no verdict, so nothing here has a colour. `brief` is
- * the one sentence for a cell of a list; the whole note adds what the policies
- * decide and the paths with a rule of their own. The names, hosts and
+ * for a cell of a list: one sentence, and that some paths are apart from it. The
+ * whole note adds what the policies decide and which paths those are. The names, hosts and
  * decisions are Cloudflare's text and stand as text.
  */
 import { computed, toRef } from "vue";
@@ -34,6 +34,8 @@ const sentence = computed(() => {
   if (app && state.value === "bypass") return t("servicePage.access.bypassNamed", { app });
   return t(`servicePage.access.${state.value}`);
 });
+/** An application that covers the name says nothing of the paths that have their own rule. */
+const pathsApart = computed(() => props.brief && (state.value === "app" || state.value === "bypass") && !!props.access.paths?.length);
 const details = computed(() => {
   if (props.brief || !state.value) return [];
   const { host, decisions = [], paths = [] } = props.access;
@@ -53,6 +55,7 @@ const details = computed(() => {
       {{ sentence }}<template v-if="access.reason && !reason">{{ t("servicePage.stop") }}{{ gapAfter(t("servicePage.stop")) }}<ServerCode kind="reason" :code="access.reason" /></template>
     </p>
     <p v-else><ServerCode kind="access" :code="access.state" /></p>
+    <p v-if="pathsApart">{{ t("servicePage.access.pathsApart") }}</p>
     <p v-for="detail in details" :key="detail.key">{{ detail.label }}{{ gapAfter(detail.label) }}<span class="font-mono text-foreground">{{ detail.text }}</span><template v-if="detail.more">{{ " " }}{{ detail.more }}</template></p>
   </div>
 </template>

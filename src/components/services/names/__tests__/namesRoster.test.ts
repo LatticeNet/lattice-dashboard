@@ -317,6 +317,20 @@ test("the open row says above each path which requests it is for, spoken as well
   assert.deepEqual(alone.labels, ["Path from push.example.org"]);
 });
 
+test("the closed row says that some paths are apart from the application that covers the name", async () => {
+  const access = (state: string, paths?: string[]) => ({ state, app: "Files", host: "push.example.org", ...(paths && { paths }) });
+  const cell = async (state: string, paths?: string[], locale: "en" | "zh-CN" = "en") => {
+    names = [200, report([push({ access: access(state, paths) })])];
+    await open(undefined, locale);
+    return textOf(rows()[0]!);
+  };
+  assert.match(await cell("app", ["push.example.org/health"]), /The Access application Files covers it Some paths have a rule of their own, or are public$/);
+  assert.match(await cell("bypass", ["push.example.org/health"]), /Some paths have a rule of their own, or are public$/);
+  assert.match(await cell("app", ["push.example.org/health"], "zh-CN"), /有些路径有单独的规则，或者是公开的$/);
+  assert.doesNotMatch(await cell("app"), /Some paths/);
+  assert.doesNotMatch(await cell("paths", ["push.example.org/health"]), /Some paths have/, "its own sentence says it");
+});
+
 test("two reasons why a name is not known stand under one not known", async () => {
   const silent: NameRow = { ...old, was: undefined, end: "not_known", reason: "node_silent" };
   const path = push().path.slice(0, 2);
