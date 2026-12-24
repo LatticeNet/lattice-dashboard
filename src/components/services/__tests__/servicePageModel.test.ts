@@ -11,6 +11,7 @@ import {
   PATH_ENDS,
   PAGE_REASONS,
   DOUBTS,
+  PLANNED_VERDICTS,
   PORT_VERDICTS,
   SOURCES,
   asksDecision,
@@ -191,6 +192,8 @@ test("each answer of the firewall has its own sentence, and none is made up", ()
   assert.deepEqual(verdict({ applies: "not_known", reason: "container" }), { verdict: "container" });
   assert.deepEqual(verdict({ applies: "no", reason: "not_managed" }, { managed: false }), { verdict: "notManaged" });
   assert.deepEqual(verdict({ applies: "not_known", reason: "a_later_reason" }), { verdict: "notKnown", reason: "a_later_reason" });
+  assert.deepEqual(verdict({ rules: [rule] }, { managed: undefined }), { verdict: "notKnown" }, "whose firewall it is was not said");
+  assert.deepEqual(verdict({ rules: [rule] }, { managed: false }), { verdict: "notManaged" });
   assert.deepEqual(verdict(undefined), { verdict: "notSaid" }, "a port the server did not answer for");
 });
 
@@ -232,5 +235,6 @@ test("every code the console says it knows has a sentence in both languages", ()
     has(page.access, ACCESS_STATES);
     has(page.notVisible, NOT_VISIBLE);
     has(page.ports, PORT_VERDICTS);
+    has(page.ports.plan, PLANNED_VERDICTS);
   }
 });

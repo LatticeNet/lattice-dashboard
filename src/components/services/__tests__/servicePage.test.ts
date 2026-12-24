@@ -267,17 +267,52 @@ test("ports without a rule say what happens to the rest, and what the server did
     { listen: ports[1]!, applies: "yes" as const, rules: [{ id: "r1", action: "allow" as const, protocol: "tcp", ports: ["443"], remote: "any", group: { id: "g1", name: "Web" } }, { action: "deny" as const, protocol: "any", remote: "withheld" }] },
     { listen: ports[2]!, applies: "no" as const, reason: "loopback" as const, rules: [] },
   ];
-  await open(item({ service: bark({ ports }), firewall: { state: "ok", managed: true, default: "drop", listeners } }));
+  await open(item({ service: bark({ ports }), firewall: { state: "ok", managed: true, default: "drop", confirmed_at: AT, listeners } }));
   assert.match(page!.text(), /No rule names this port; everything else is dropped\./);
   assert.deepEqual(page!.all("service-rule").map(textOf), ["Allow tcp 443 from anywhere security group Web", "Deny everything from a source this account may not see"]);
   assert.match(page!.text(), /Rules are tried from the top\. What no rule matches is dropped\./);
   assert.match(page!.text(), /Only this machine can connect/);
-  assert.match(page!.text(), /not confirmed by the machine/);
+  assert.match(page!.text(), /confirmed by the machine 40s ago/);
   page!.unmount();
   clearGetCache();
-  await open(item({ service: bark({ ports: [ports[0]!] }), firewall: { state: "ok", managed: true, listeners: [listeners[0]!] } }));
+  await open(item({ service: bark({ ports: [ports[0]!] }), firewall: { state: "ok", managed: true, confirmed_at: AT, listeners: [listeners[0]!] } }));
   assert.match(page!.text(), /No rule names this port, and what happens to everything else is not known\./);
   assert.doesNotMatch(page!.text(), /dropped|let in/);
+});
+
+test("rules that the machine did not confirm are told as rules, and never as what it does", async () => {
+  const ports = ["tcp/0.0.0.0:8080", "tcp/0.0.0.0:443"];
+  const listeners = [
+    { listen: ports[0]!, applies: "yes", rules: [] },
+    { listen: ports[1]!, applies: "yes", rules: [{ action: "allow", protocol: "tcp", ports: ["443"], remote: "any" }] },
+  ];
+  const firewall = { state: "ok", managed: true, default: "drop", listeners };
+  const section = () => textOf(page!.all("service-ports")[0]!) + textOf(page!.all("service-firewall")[0]!);
+  await open(item({ service: bark({ ports }), firewall }));
+  assert.match(section(), /By the rules in Lattice, no rule names this port, so it would be dropped\. The machine has not confirmed them\./);
+  assert.match(section(), /By the rules in Lattice, which the machine has not confirmed: Allow tcp 443 from anywhere/);
+  assert.match(section(), /what none of them matches would be dropped\. The machine has not confirmed them\./);
+  assert.doesNotMatch(section(), /is dropped|are dropped|Rules are tried/);
+  page!.unmount();
+  clearGetCache();
+  await open(item({ service: bark({ ports }), firewall }), "zh-CN");
+  assert.match(section(), /按 Lattice 里的规则，没有规则提到这个端口，到它的连接会被丢弃。机器还没有确认这些规则。/);
+  assert.doesNotMatch(section(), /一律丢弃/);
+  page!.unmount();
+  clearGetCache();
+  await open(item({ service: bark({ ports }), firewall: { ...firewall, managed: undefined } }));
+  assert.match(section(), /The server does not say whether Lattice manages the firewall of this machine\./);
+  assert.doesNotMatch(section(), /drop|Allow/);
+  page!.unmount();
+  clearGetCache();
+  await open(item({ service: bark({ ports }), firewall: { ...firewall, listeners: [] } }));
+  assert.match(textOf(page!.all("service-firewall")[0]!), /^Not known\. The server gave no reason/);
+});
+
+test("a service with nothing but high UDP ports is not said to listen on none", async () => {
+  await open(item({ service: bark({ ports: [], udp_high: ["udp/0.0.0.0:55001"] }), firewall: { state: "refused", scope: "netguard:read" } }));
+  assert.match(page!.text(), /High UDP ports: 55001/);
+  assert.doesNotMatch(page!.text(), /listens on no port/);
 });
 
 test("twelve names fold to three with a button that shows them all", async () => {

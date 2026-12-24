@@ -320,6 +320,9 @@ export type PortVerdict =
   | "notSaid";
 export const PORT_VERDICTS = ["loopback", "container", "noRuleDrop", "noRuleAccept", "noRuleUnknown", "notApplied", "notKnown", "notSaid"] as const satisfies readonly PortVerdict[];
 
+/** The verdicts that tell what the machine does. Until it confirmed the rules, they are said of the rules only (servicePage.ports.plan). */
+export const PLANNED_VERDICTS = ["noRuleDrop", "noRuleAccept", "noRuleUnknown"] as const satisfies readonly PortVerdict[];
+
 /** What the page may say about a row. `reason` is a code that has no sentence of its own. */
 export function portVerdict(row: PortRow, firewall: Pick<ServiceFirewall, "default" | "managed">): { verdict: PortVerdict; reason?: string } {
   const answer = row.firewall;
@@ -327,6 +330,8 @@ export function portVerdict(row: PortRow, firewall: Pick<ServiceFirewall, "defau
   if (isKnown(["loopback", "container"] as const, answer.reason)) return { verdict: answer.reason };
   if (answer.reason === "not_managed") return { verdict: "notManaged" };
   if (answer.applies === "yes") {
+    // The rules are Lattice's. Whether they are this machine's as well only the server can say.
+    if (firewall.managed !== true) return { verdict: firewall.managed === false ? "notManaged" : "notKnown" };
     if (answer.rules.length) return { verdict: "rules" };
     return { verdict: firewall.default === "drop" ? "noRuleDrop" : firewall.default === "accept" ? "noRuleAccept" : "noRuleUnknown" };
   }

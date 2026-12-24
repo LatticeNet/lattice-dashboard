@@ -157,6 +157,17 @@ export default {
       restDrop: "What no rule matches is dropped.",
       restAccept: "What no rule matches is let in.",
       restUnknown: "What happens when no rule matches is not known.",
+      managedNotSaid: "The server does not say whether Lattice manages the firewall of this machine.",
+      // The same while the machine has not confirmed the rules: about the rules, not about the machine.
+      plan: {
+        noRuleDrop: "By the rules in Lattice, no rule names this port, so it would be dropped. The machine has not confirmed them. | By the rules in Lattice, no rule names these ports, so they would be dropped. The machine has not confirmed the rules.",
+        noRuleAccept: "By the rules in Lattice, no rule names this port, so it would be let in. The machine has not confirmed them. | By the rules in Lattice, no rule names these ports, so they would be let in. The machine has not confirmed the rules.",
+        noRuleUnknown: "By the rules in Lattice, no rule names this port, and what would happen to everything else is not known. The machine has not confirmed them. | By the rules in Lattice, no rule names these ports, and what would happen to everything else is not known. The machine has not confirmed the rules.",
+        rules: "By the rules in Lattice, which the machine has not confirmed:",
+        restDrop: "By the rules in Lattice, tried from the top, what none of them matches would be dropped. The machine has not confirmed them.",
+        restAccept: "By the rules in Lattice, tried from the top, what none of them matches would be let in. The machine has not confirmed them.",
+        restUnknown: "The rules in Lattice are tried from the top, and what would happen when none matches is not known. The machine has not confirmed them.",
+      },
       allow: "Allow",
       deny: "Deny",
       rule: "{action} {what} from {remote}",
