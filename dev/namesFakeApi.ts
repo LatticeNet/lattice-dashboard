@@ -14,11 +14,13 @@
  *   ?count=10000         that many names
  *   ?cut=1               the answer does not hold every name
  *   ?moving=1            every other read turns a name around, takes one away and adds one
- *   ?read=409|429|fail   what "Read now" answers; without it a read takes five seconds
+ *   ?read=409|429|early|fail|lost   what "Read now" answers: no token, too early with and without a time, 502, no answer;
+ *                        without it a read takes five seconds
  *   ?server=old          the server that is live before names: 404
  *   ?server=refuses      403 for an account whose scopes would allow it
  *   ?server=broken       502 from the second read on; ?server=down from the first
  *   ?server=flaky        502 for the first read only, so Retry brings the list
+ *   ?server=slow         each read of the list takes four seconds
  *   ?server=shapeless    200 with a body that has no names
  *   ?role=reader         reads names and may not ask for a read; none: may not read names; confined: some machines only;
  *                        nonodes: may not read the machines
@@ -62,7 +64,7 @@ function state(): NamesImport {
 async function list(options: RequestOptions = {}): Promise<NamesReport> {
   reads.list += 1;
   const mine = reads.list;
-  await wait(160);
+  await wait(SERVER === "slow" ? 4_000 : 160);
   options.signal?.throwIfAborted();
   if (SERVER === "old") throw new ApiError(404, "404", "404 page not found");
   if (SERVER === "refuses") throw new ApiError(403, "capability_denied", "names are listed for the whole fleet; this token is restricted to specific nodes", "req-harness-names");
@@ -79,6 +81,10 @@ async function readNow(): Promise<{ import: NamesImport }> {
       throw new ApiError(409, "conflict", "names are not read from Cloudflare now", "req-harness-names");
     case "429":
       throw new ApiError(429, "rate_limited", "Cloudflare can be read again in 41 seconds", "req-harness-names", undefined, 41);
+    case "early":
+      throw new ApiError(429, "rate_limited", "later", "req-harness-names");
+    case "lost":
+      throw new ApiError(0, "network_error", "Cannot reach the control plane. Check your connection.");
     case "fail":
       throw new ApiError(502, "bad_gateway", "upstream timed out after 10s", "req-harness-names");
   }

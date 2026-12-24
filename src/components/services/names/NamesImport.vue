@@ -7,7 +7,7 @@
  *
  * What Cloudflare wrote stands as text beside the console's own sentence.
  */
-import { computed, onScopeDispose, ref } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ChevronDown, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-vue-next";
 
@@ -102,6 +102,8 @@ function sentence(note: ImportNote): string {
 /* -------------------------------- read now -------------------------------- */
 
 const answer = ref("");
+/** For a screen reader only: on screen the line above has a new age. */
+const ended = ref("");
 /** The button is off until the server takes the question again. */
 const held = ref(false);
 let release: ReturnType<typeof setTimeout> | undefined;
@@ -124,8 +126,11 @@ async function readNow(): Promise<void> {
     case "noToken":
       answer.value = t("names.import.answer.noToken");
       return;
-    case "failed":
-      answer.value = t("names.import.answer.failed", { reason: result.message });
+    case "refused":
+      answer.value = t("names.import.answer.refused", { reason: result.message });
+      return;
+    case "unclear":
+      answer.value = result.message ? t("names.import.answer.unclear", { reason: result.message }) : t("names.import.answer.unclearBare");
       return;
     case "tooEarly":
       answer.value = result.wait ? t("names.import.answer.tooEarly", { n: result.wait }, result.wait) : t("names.import.answer.tooEarlyBare");
@@ -138,6 +143,11 @@ async function readNow(): Promise<void> {
       }, result.wait * 1000);
   }
 }
+// What was answered before a read says nothing after it.
+watch(busy, (now) => {
+  answer.value = "";
+  ended.value = now || isImportStopped(state.value) ? "" : t("names.import.ended");
+});
 const live = computed(() => (busy.value ? t("names.import.running") : waits.value || answer.value));
 </script>
 
@@ -165,7 +175,8 @@ const live = computed(() => (busy.value ? t("names.import.running") : waits.valu
         <RefreshCw v-else aria-hidden="true" />
         {{ t("names.import.readNow") }}
       </Button>
-      <p id="names-import-live" class="min-w-0 text-muted-foreground empty:hidden [overflow-wrap:anywhere]" role="status" data-testid="names-import-live">{{ live }}</p>
+      <!-- Always there and only its text changes, or a screen reader misses the first one. -->
+      <p id="names-import-live" :class="live ? 'min-w-0 text-muted-foreground [overflow-wrap:anywhere]' : 'sr-only'" role="status" data-testid="names-import-live">{{ live || ended }}</p>
     </div>
     <p v-if="cut" class="max-w-prose ps-[1.375rem]" data-testid="names-cut">{{ t("names.import.cut") }}</p>
     <p v-if="old" class="max-w-prose ps-[1.375rem]" data-testid="names-import-old">{{ t("names.import.allOld", { age: age(old) }) }}</p>

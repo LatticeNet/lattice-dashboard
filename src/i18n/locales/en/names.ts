@@ -116,12 +116,15 @@ export default {
       fewer: "Show fewer notes",
       readNow: "Read now",
       running: "Cloudflare is being read.",
+      ended: "The reading of Cloudflare has ended.",
       wait: "Cloudflare asked to wait. The next read is not before {time}.",
       answer: {
         noToken: "Nothing was read: there is no token that can be used.",
         tooEarly: "Not yet. Cloudflare can be read again in {n} second. | Not yet. Cloudflare can be read again in {n} seconds.",
-        tooEarlyBare: "Not yet. Cloudflare was read a moment ago.",
-        failed: "Nothing was read: {reason}",
+        tooEarlyBare: "Not yet. Cloudflare was not asked now.",
+        refused: "Cloudflare was not asked now: {reason}",
+        unclear: "It is not known whether the reading began: {reason}",
+        unclearBare: "It is not known whether the reading began.",
       },
     },
     empty: {

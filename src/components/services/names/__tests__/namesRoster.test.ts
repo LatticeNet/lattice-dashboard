@@ -195,13 +195,119 @@ test("each part that is not whole is one sentence, with Cloudflare's own text as
   assert.match(await lineOf({ status: "failed", parts: [{ part: "zones", status: "denied", tried_at: AT, code: 9109, message: "Invalid access token", count: 0 }] }), /Nothing here is newer than 10m\..*The list of zones: Cloudflare refused this/);
 });
 
+const reading: NamesImport = { ...whole, next_at: undefined };
+const live = () => page!.all("names-import-live")[0]!;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Holds each GET of the names until it is let go, and answers with what the names were when it was sent. */
+const holdNames = () => {
+  const held: { signal?: AbortSignal | null; letGo: () => void }[] = [];
+  const answerNow = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    const answer = await answerNow(path, init);
+    if (path === "/api/names") await new Promise<void>((letGo) => held.push({ signal: init?.signal, letGo }));
+    return answer;
+  }) as typeof fetch;
+  return held;
+};
+/** Moves the clock on; the timers run as before. */
+const later = async (ms: number, during: () => Promise<void>) => {
+  const realNow = Date.now;
+  Date.now = () => realNow() + ms;
+  try {
+    await during();
+  } finally {
+    Date.now = realNow;
+  }
+};
+
+test("while Cloudflare is read, the next look waits for the one that is out", async () => {
+  names = [200, report([push()], reading)];
+  await open();
+  clearGetCache();
+  names = [200, report()];
+  const held = holdNames();
+  await later(10_000, () => pause(1300));
+  assert.equal(held.length, 1);
+  await later(30_000, () => pause(1300));
+  assert.equal(held.length, 1, "no second one beside it");
+  assert.equal(held[0]!.signal?.aborted, false);
+  held[0]!.letGo();
+  await pause(20);
+  assert.equal(rows().length, 2, "the slow answer is taken");
+});
+
+test("a look from before Read now does not hide that Cloudflare is read", async () => {
+  await open();
+  clearGetCache();
+  const held = holdNames();
+  await later(70_000, () => pause(1300));
+  assert.equal(held.length, 1, "the look of the minute is out, and knows of no read");
+  names = [200, report(undefined, reading)];
+  await page!.press("names-read-now");
+  assert.deepEqual(sent.slice(-2), ["POST /api/names/read", "GET /api/names"], "asked again after the answer");
+  for (const one of held) one.letGo();
+  await pause(20);
+  assert.equal(textOf(live()), "Cloudflare is being read.");
+});
+
+test("the status stays in the page, and the end of a read is said once", async () => {
+  await open();
+  const region = live();
+  assert.equal(textOf(region), "", "nothing to say, and the region is there");
+  clearGetCache();
+  names = [200, report(undefined, reading)];
+  await page!.press("names-read-now");
+  assert.equal(textOf(region), "Cloudflare is being read.");
+  clearGetCache();
+  names = [200, report()];
+  const said: string[] = [];
+  await later(10_000, () => pause(1300));
+  said.push(textOf(region));
+  clearGetCache();
+  await later(90_000, () => pause(1300));
+  said.push(textOf(region));
+  assert.deepEqual(said, ["The reading of Cloudflare has ended.", "The reading of Cloudflare has ended."], "the next look changes no text");
+  assert.equal(live(), region, "the same node all along");
+  await open();
+  assert.equal(textOf(live()), "", "an end that nobody saw is not said");
+});
+
+test("what became of Read now is said as far as it is known", async () => {
+  const cases: [Answer, en: string, zh: string][] = [
+    [[429, { error: { code: "rate_limited", message: "later" } }], "Not yet. Cloudflare was not asked now.", "还不行，这次没有向 Cloudflare 请求。"],
+    [[403, { error: { code: "capability_denied", message: "forbidden" } }], "Cloudflare was not asked now: forbidden", "这次没有向 Cloudflare 请求：forbidden"],
+    [[500, { error: { code: "internal", message: "no luck" } }], "It is not known whether the reading began: no luck", "不知道读取是否已经开始：no luck"],
+    [[202, {}], "It is not known whether the reading began.", "不知道读取是否已经开始。"],
+  ];
+  for (const [answer, en, zh] of cases) {
+    for (const [locale, words] of [["en", en], ["zh-CN", zh]] as const) {
+      readNow = answer;
+      await open(undefined, locale);
+      await page!.press("names-read-now");
+      assert.equal(textOf(live()), words);
+      assert.equal(rows().length, 2);
+    }
+  }
+  await open();
+  const answerNow = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    if (init?.method === "POST") throw new TypeError("Failed to fetch");
+    return answerNow(path, init);
+  }) as typeof fetch;
+  await page!.press("names-read-now");
+  assert.equal(textOf(live()), "It is not known whether the reading began: Cannot reach the control plane. Check your connection.");
+});
+
 test("Read now asks once, and says why when the server does not take it", async () => {
   await open();
+  clearGetCache();
+  names = [200, report(undefined, reading)];
   await page!.press("names-read-now");
   assert.match(textOf(page!.all("names-import-live")[0]!), /Cloudflare is being read/);
   assert.equal(page!.all("names-read-now")[0]!.props["aria-disabled"], true);
   await page!.press("names-read-now");
   assert.equal(sent.filter((line) => line.startsWith("POST")).length, 1);
+  names = [200, report()];
   readNow = [429, { error: { code: "rate_limited", message: "later" } }, { "Retry-After": "41" }];
   await open();
   await page!.press("names-read-now");

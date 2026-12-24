@@ -11,7 +11,7 @@
  */
 import { shallowRef } from "vue";
 
-import { api, type NamesReport } from "@/lib/api";
+import { api, type NamesImport, type NamesReport } from "@/lib/api";
 import { ApiError, type RequestOptions } from "@/lib/api/client";
 
 import { SERVICES_PATH, isRouteMissing } from "../serviceRoutes";
@@ -56,11 +56,11 @@ const isRow = (row: unknown): boolean =>
   Array.isArray(row.path) &&
   row.path.every((hop) => isObject(hop) && hasTexts(hop, ["kind"]));
 
+export const isImport = (value: unknown): value is NamesImport => isObject(value) && hasTexts(value, ["status"]) && (value.parts === undefined || (Array.isArray(value.parts) && value.parts.every(isPart)));
+
 /** Whether an answer has what the tab, the list and the palette read without asking. A proxy or a server at fault can answer 200 with anything. */
 export function isNamesReport(value: unknown): value is NamesReport {
-  if (!isObject(value) || !isObject(value.import) || !hasTexts(value.import, ["status"])) return false;
-  const { parts } = value.import;
-  return (parts === undefined || (Array.isArray(parts) && parts.every(isPart))) && Array.isArray(value.names) && value.names.every(isRow);
+  return isObject(value) && isImport(value.import) && Array.isArray(value.names) && value.names.every(isRow);
 }
 /** The code of the error for an answer that is no list of names. */
 export const UNREADABLE = "names_unreadable";

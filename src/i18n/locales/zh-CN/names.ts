@@ -115,12 +115,15 @@ export default {
       fewer: "收起说明",
       readNow: "立即读取",
       running: "正在读取 Cloudflare。",
+      ended: "对 Cloudflare 的读取已经结束。",
       wait: "Cloudflare 要求等待，下次读取不会早于 {time}。",
       answer: {
         noToken: "没有读取：没有可以使用的令牌。",
         tooEarly: "还不行，{n} 秒后才能再次读取 Cloudflare。 | 还不行，{n} 秒后才能再次读取 Cloudflare。",
-        tooEarlyBare: "还不行，刚刚读取过 Cloudflare。",
-        failed: "没有读取：{reason}",
+        tooEarlyBare: "还不行，这次没有向 Cloudflare 请求。",
+        refused: "这次没有向 Cloudflare 请求：{reason}",
+        unclear: "不知道读取是否已经开始：{reason}",
+        unclearBare: "不知道读取是否已经开始。",
       },
     },
     empty: {
