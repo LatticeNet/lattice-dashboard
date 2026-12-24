@@ -26,14 +26,14 @@ function node(over: Partial<Node>): Node {
 const FLEET: Node[] = [
   node({
     id: "n-hk",
-    name: "[cd]-gomami-hkg",
-    tags: ["edge", "cd"],
+    name: "[team-a]-gate-hkg",
+    tags: ["edge", "team-a"],
     role: "relay",
     public_ip: "203.0.113.10",
     public_ipv6: "2001:db8::10",
     agent_version: "0.3.10",
-    host_facts: { os: "linux", platform: "debian", platform_version: "12", arch: "amd64", hostname: "gomami" },
-    geo: { country: "HK", region: "Hong Kong", city: "Kowloon", provider: "Gomami", as_org: "GOMAMI-AS", asn: 64500 },
+    host_facts: { os: "linux", platform: "debian", platform_version: "12", arch: "amd64", hostname: "gate" },
+    geo: { country: "HK", region: "Hong Kong", city: "Kowloon", provider: "Gate", as_org: "GATE-AS", asn: 64500 },
     metrics: { cpu_percent: 91.4, memory_used: 6, memory_total: 8, disk_used: 10, disk_total: 100, load1: 2.5, net_rx_speed: 12 * 1024 ** 2, net_tx_speed: 1024, uptime_seconds: 4 * 86400 },
     agent_runtime: { allow_exec: true, allow_root_exec: true, allow_terminal: true, terminal_transport: "stream", singbox_discover: true },
     agent_source_allowlist: ["https://github.com/"],
@@ -41,7 +41,7 @@ const FLEET: Node[] = [
   }),
   node({
     id: "n-fsn",
-    name: "[cd]-hetzner-fsn",
+    name: "[team-a]-harvest-fsn",
     tags: ["core"],
     public_ip: "198.51.100.7",
     agent_version: "0.3.9",
@@ -61,8 +61,8 @@ const FLEET: Node[] = [
     metrics: { cpu_percent: 40 },
   }),
   node({
-    id: "n-dmit",
-    name: "DMIT-4",
+    id: "n-door",
+    name: "DOOR-4",
     status: "offline",
     online: false,
     last_seen: ago(6 * 86400),
@@ -189,7 +189,7 @@ test("errors carry the code and the offending span", () => {
 test("every old call form parses as it did", () => {
   assert.deepEqual(tree("AND(exec, root, NOT(sing-box))"), ["and", "exec", "root", ["not", "sing-box"]]);
   assert.deepEqual(tree("OR(linux, darwin, amd64, arm64)"), ["or", "linux", "darwin", "amd64", "arm64"]);
-  assert.deepEqual(tree("AND(cd)"), "cd");
+  assert.deepEqual(tree("AND(team-a)"), "team-a");
   assert.deepEqual(tree("and(a,b)"), ["and", "a", "b"]);
   assert.deepEqual(tree("Or(a , b)"), ["or", "a", "b"]);
   assert.deepEqual(tree("NOT (x)"), ["not", "x"]);
@@ -197,9 +197,9 @@ test("every old call form parses as it did", () => {
   // Empty arguments were dropped.
   assert.deepEqual(tree("OR(a,,b,)"), ["or", "a", "b"]);
   // Inside a call the comma separates arguments, never a value list.
-  assert.deepEqual(tree("AND(agent:exec,tag:cd)"), ["and", "agent:exec", "tag:cd"]);
+  assert.deepEqual(tree("AND(agent:exec,tag:team-a)"), ["and", "agent:exec", "tag:team-a"]);
   assert.deepEqual(tree("OR(tag:a,b)"), ["or", "tag:a", "b"]);
-  assert.deepEqual(tree("AND(agent:exec, tag:cd, region:HK)"), ["and", "agent:exec", "tag:cd", "region:HK"]);
+  assert.deepEqual(tree("AND(agent:exec, tag:team-a, region:HK)"), ["and", "agent:exec", "tag:team-a", "region:HK"]);
   assert.deepEqual(tree("OR(AND(a, b), NOT(c))"), ["or", ["and", "a", "b"], ["not", "c"]]);
 });
 
@@ -224,7 +224,7 @@ test("the old errors are still errors", () => {
  */
 test("old target expressions select the same nodes", () => {
   const corpus = [
-    "AND(agent:exec, tag:cd, region:HK)",
+    "AND(agent:exec, tag:team-a, region:HK)",
     "AND(agent:exec, agent:root)",
     "OR(agent:stream, agent:poll)",
     "NOT(agent:root)",
@@ -233,7 +233,7 @@ test("old target expressions select the same nodes", () => {
     "os:macos",
     "AND(tag:edge, NOT(role:relay))",
     "OR(region:hk, region:saxony)",
-    "AND(name:hetzner, os:linux)",
+    "AND(name:harvest, os:linux)",
     "AND(OR(tag:edge, tag:home), NOT(agent:singbox))",
     "agent:sing-box",
     "agent:no-source",
@@ -250,17 +250,17 @@ test("old target expressions select the same nodes", () => {
 /* ------------------------------------------------------------------ */
 
 test("string and list fields: contains, exact, wildcard and aliases", () => {
-  assert.deepEqual(run("name:hetz"), ["n-fsn"]);
+  assert.deepEqual(run("name:harv"), ["n-fsn"]);
   assert.deepEqual(run("name:=studio-mac"), ["n-mac"]);
   assert.deepEqual(run("name:=studio"), []);
   assert.deepEqual(run("name:*-fsn"), ["n-fsn"]);
-  assert.deepEqual(run("name:[cd]*").sort(), ["n-fsn", "n-hk"]);
-  assert.deepEqual(run("tag:edge").sort(), ["n-dmit", "n-hk"]);
+  assert.deepEqual(run("name:[team-a]*").sort(), ["n-fsn", "n-hk"]);
+  assert.deepEqual(run("tag:edge").sort(), ["n-door", "n-hk"]);
   assert.deepEqual(run("tag:relay"), ["n-hk"], "role counts as a tag");
   assert.deepEqual(run("ip:2001:db8"), ["n-hk"], "IPv6 addresses are searched");
   assert.deepEqual(run("ip:10.0.*"), ["n-mac"]);
   assert.deepEqual(run("os:macos"), ["n-mac"], "mac aliases darwin");
-  assert.deepEqual(run("os:amd64").sort(), ["n-dmit", "n-hk"], "os: still reads the arch, as ?os=amd64 did");
+  assert.deepEqual(run("os:amd64").sort(), ["n-door", "n-hk"], "os: still reads the arch, as ?os=amd64 did");
   assert.deepEqual(run("group:asia"), ["n-hk"]);
   assert.deepEqual(run("provider:hetzner"), ["n-fsn"]);
   assert.deepEqual(run("provider:AS64500"), ["n-hk"]);
@@ -268,9 +268,9 @@ test("string and list fields: contains, exact, wildcard and aliases", () => {
 });
 
 test("enum fields check the word against the vocabulary", () => {
-  assert.deepEqual(run("status:offline"), ["n-dmit"]);
+  assert.deepEqual(run("status:offline"), ["n-door"]);
   assert.deepEqual(run("status:never"), ["n-new"], "never stands for never_reported");
-  assert.deepEqual(run("status:offline,never").sort(), ["n-dmit", "n-new"]);
+  assert.deepEqual(run("status:offline,never").sort(), ["n-door", "n-new"]);
   assert.deepEqual(run("cap:singbox"), ["n-hk"], "singbox is not singbox-drift");
   assert.deepEqual(run("cap:drift"), ["n-fsn"]);
   assert.deepEqual(run("cap:sing-box"), ["n-hk"]);
@@ -281,11 +281,11 @@ test("enum fields check the word against the vocabulary", () => {
 });
 
 test("flags and bool fields", () => {
-  assert.deepEqual(run("is:offline"), ["n-dmit"]);
+  assert.deepEqual(run("is:offline"), ["n-door"]);
   assert.deepEqual(run("is:never"), ["n-new"]);
-  assert.deepEqual(run("-is:online").sort(), ["n-dmit", "n-new"]);
+  assert.deepEqual(run("-is:online").sort(), ["n-door", "n-new"]);
   assert.deepEqual(run("is:drift"), ["n-fsn"]);
-  assert.deepEqual(run("online:no").sort(), ["n-dmit", "n-new"]);
+  assert.deepEqual(run("online:no").sort(), ["n-door", "n-new"]);
   assert.equal(errorOf("is:onlin").code, "unknownFlag");
   assert.equal(errorOf("is:onlin").params?.suggestion, "online");
   assert.equal(errorOf("online:maybe").code, "badBool");
@@ -294,7 +294,7 @@ test("flags and bool fields", () => {
 test("numbers take the field's unit, and stale metrics are not readings", () => {
   assert.deepEqual(run("cpu>80"), ["n-hk"]);
   assert.deepEqual(run("cpu>=40%").sort(), ["n-hk", "n-mac"]);
-  assert.deepEqual(run("cpu<20"), ["n-fsn"], "DMIT-4 is offline: its 10% is a memory");
+  assert.deepEqual(run("cpu<20"), ["n-fsn"], "DOOR-4 is offline: its 10% is a memory");
   assert.deepEqual(run("cpu:40"), ["n-mac"]);
   assert.deepEqual(run("mem>50"), ["n-hk"]);
   assert.deepEqual(run("disk>=90"), ["n-fsn"]);
@@ -312,9 +312,9 @@ test("durations and times: ages and dates", () => {
   assert.deepEqual(run("uptime>3d"), ["n-hk"]);
   assert.deepEqual(run("uptime<2h"), ["n-fsn"]);
   assert.deepEqual(run("uptime>1h30m"), ["n-hk"]);
-  assert.deepEqual(run("last_seen>1d"), ["n-dmit"], "longer ago than a day");
+  assert.deepEqual(run("last_seen>1d"), ["n-door"], "longer ago than a day");
   assert.deepEqual(run("last_seen<1m").sort(), ["n-fsn", "n-hk", "n-mac"]);
-  assert.deepEqual(run("last_seen<2026-10-05"), ["n-dmit"]);
+  assert.deepEqual(run("last_seen<2026-10-05"), ["n-door"]);
   assert.deepEqual(run("seen>=2026-10-08T11:00Z").sort(), ["n-fsn", "n-hk", "n-mac"]);
   assert.equal(errorOf("uptime:3d").code, "needsCompare");
   assert.equal(errorOf("uptime>3days").code, "badDuration");
@@ -325,7 +325,7 @@ test("versions compare by segment", () => {
   assert.equal(compareVersions("0.3.10", "0.3.9"), 1);
   assert.equal(compareVersions("v0.3.9", "0.3.9"), 0);
   assert.equal(compareVersions("0.3.10-alpha.2", "0.3.10"), -1);
-  assert.deepEqual(run("agent<0.3.10").sort(), ["n-dmit", "n-fsn", "n-mac"]);
+  assert.deepEqual(run("agent<0.3.10").sort(), ["n-door", "n-fsn", "n-mac"]);
   assert.deepEqual(run("agent>=0.3.10"), ["n-hk"]);
   assert.deepEqual(run("agent:0.3.1"), ["n-hk", "n-mac"]);
   assert.deepEqual(run("agent:exec").sort(), ["n-fsn", "n-hk"], "agent:exec is still the capability");
@@ -347,20 +347,20 @@ test("unknown fields are errors with a suggestion; IPv6 stays text", () => {
 /* ------------------------------------------------------------------ */
 
 test("a bare word is the fuzzy search the Nodes page had", () => {
-  assert.deepEqual(run("gmhk"), ["n-hk"], "subsequence");
-  assert.deepEqual(run("hetzner"), ["n-fsn"]);
+  assert.deepEqual(run("gthk"), ["n-hk"], "subsequence");
+  assert.deepEqual(run("harvest"), ["n-fsn"]);
   assert.deepEqual(run("mac"), ["n-mac"], "a name and the darwin alias");
   assert.deepEqual(run("exec").sort(), ["n-fsn", "n-hk"], "a capability word finds the capability");
   assert.deepEqual(run("203.0.113"), ["n-hk"]);
-  assert.deepEqual(run('"gomami-hkg"'), ["n-hk"]);
-  assert.deepEqual(run('"gmhk"'), [], "a quoted word is not fuzzy");
+  assert.deepEqual(run('"gate-hkg"'), ["n-hk"]);
+  assert.deepEqual(run('"gthk"'), [], "a quoted word is not fuzzy");
 });
 
 test("a negated bare word is a substring, not a subsequence", () => {
-  // "fsn" is a subsequence of "[cd]-hetzner-fsn" and of nothing else as a substring.
-  assert.deepEqual(run("-fsn").sort(), ["n-dmit", "n-hk", "n-mac", "n-new"]);
-  // "dmt" is a subsequence of "dmit-4"; negated it must not drop DMIT-4.
-  assert.ok(run("-dmt").includes("n-dmit"));
+  // "fsn" is a subsequence of "[team-a]-harvest-fsn" and of nothing else as a substring.
+  assert.deepEqual(run("-fsn").sort(), ["n-door", "n-hk", "n-mac", "n-new"]);
+  // "dor" is a subsequence of "door-4"; negated it must not drop DOOR-4.
+  assert.ok(run("-dor").includes("n-door"));
 });
 
 test("relevance floats exact and prefix matches without a sort", () => {
@@ -369,15 +369,15 @@ test("relevance floats exact and prefix matches without a sort", () => {
 });
 
 test("sort: orders by type, repeats break ties, and missing values go last", () => {
-  assert.deepEqual(run("sort:-cpu"), ["n-hk", "n-mac", "n-fsn", "n-dmit", "n-new"]);
-  assert.deepEqual(run("sort:cpu"), ["n-fsn", "n-mac", "n-hk", "n-dmit", "n-new"]);
-  assert.deepEqual(run("sort:-agent"), ["n-hk", "n-mac", "n-fsn", "n-dmit", "n-new"], "0.3.10 above its alpha, above 0.3.9");
-  assert.deepEqual(run("sort:status").slice(0, 2), ["n-new", "n-dmit"], "attention order");
+  assert.deepEqual(run("sort:-cpu"), ["n-hk", "n-mac", "n-fsn", "n-door", "n-new"]);
+  assert.deepEqual(run("sort:cpu"), ["n-fsn", "n-mac", "n-hk", "n-door", "n-new"]);
+  assert.deepEqual(run("sort:-agent"), ["n-hk", "n-mac", "n-fsn", "n-door", "n-new"], "0.3.10 above its alpha, above 0.3.9");
+  assert.deepEqual(run("sort:status").slice(0, 2), ["n-new", "n-door"], "attention order");
   assert.deepEqual(run("sort:-last_seen").at(-1), "n-new");
-  assert.deepEqual(run("tag:edge sort:name"), ["n-hk", "n-dmit"]);
+  assert.deepEqual(run("tag:edge sort:name"), ["n-hk", "n-door"]);
   // Two keys: arch first, then the name inside each arch.
-  assert.deepEqual(run("sort:arch,name -is:never"), ["n-hk", "n-dmit", "n-fsn", "n-mac"]);
-  assert.deepEqual(run("sort:arch sort:-name -is:never"), ["n-dmit", "n-hk", "n-mac", "n-fsn"]);
+  assert.deepEqual(run("sort:arch,name -is:never"), ["n-hk", "n-door", "n-fsn", "n-mac"]);
+  assert.deepEqual(run("sort:arch sort:-name -is:never"), ["n-door", "n-hk", "n-mac", "n-fsn"]);
 });
 
 test("an empty query keeps every row in the page's order", () => {
@@ -414,7 +414,7 @@ test("completion: field names, is:, sort: and values", () => {
   assert.deepEqual(completeQuery("offl", 4, fields).items[0], { label: "is:offline", insert: "is:offline ", kind: "flag", hint: "common.listQuery.fields.offline", type: "bool" }, "a flag field completes as is:");
   assert.deepEqual(labels("sort:-cp"), ["sort:-cpu"]);
   assert.deepEqual(labels("tag:ed"), ["edge"]);
-  assert.deepEqual(labels("tag:e"), ["edge", "core", "home", "relay"], "prefix matches first");
+  assert.deepEqual(labels("tag:e"), ["edge", "core", "home", "relay", "team-a"], "prefix matches first");
   assert.deepEqual(labels("status:offline,nev"), ["never_reported"]);
   const value = completeQuery("tag:edge status:offline,ne", 26, fields);
   assert.equal(value.start, 24, "a list member replaces only itself");
@@ -487,13 +487,13 @@ test("a page field shadows a shared field of the same name, and the menu offers 
 
 test("outside a call a comma separates terms, so pasted text never fails", () => {
   assert.deepEqual(tree("a, b"), ["and", "a", "b"]);
-  assert.deepEqual(tree("cd,VDS"), ["and", "cd", "VDS"]);
+  assert.deepEqual(tree("team-a,VDS"), ["and", "team-a", "VDS"]);
   assert.deepEqual(tree("(hk, sg) OR x"), ["or", ["and", "hk", "sg"], "x"]);
   assert.deepEqual(tree(", a ,"), "a");
   // A comma that touches a field value still lists values, and inside a call it separates arguments.
   assert.deepEqual(tree("tag:a,b c"), ["and", "tag:a,b", "c"]);
   assert.deepEqual(tree("OR(a, b), c"), ["and", ["or", "a", "b"], "c"]);
-  assert.deepEqual(run("edge, cd"), ["n-hk"]);
+  assert.deepEqual(run("edge, team-a"), ["n-hk"]);
 });
 
 test("a time without a zone is local, and a date the calendar lacks is refused", () => {
@@ -559,7 +559,7 @@ test("a number field may match a value its numbers do not list, and comparisons 
 });
 
 test("text sorts and suggestions keep the order localeCompare gave, over case, digits and Chinese names", () => {
-  const names = ["edge-10", "Edge-2", "edge-2", "EDGE-02", "香港-2", "香港-10", "上海", "北京-1", "Zürich", "zurich", "zebra", "a_b", "a-b", "[cd]-hkg", "10", "9", "010", "éclair", "Eclair", "日本", ""];
+  const names = ["edge-10", "Edge-2", "edge-2", "EDGE-02", "香港-2", "香港-10", "上海", "北京-1", "Zürich", "zurich", "zebra", "a_b", "a-b", "[team-a]-hkg", "10", "9", "010", "éclair", "Eclair", "日本", ""];
   const rows = names.map((name) => ({ name }));
   const schema: QuerySchema<{ name: string }> = { fields: [{ key: "name", type: "string", get: (row) => row.name, suggest: (all) => all.map((row) => row.name) }], text: (row) => [row.name] };
   const sorted = (query: string) => {

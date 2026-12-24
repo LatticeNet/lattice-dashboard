@@ -89,7 +89,7 @@ const knockMasked = computed(() => props.approval.plugin === "sshguard" && !!pro
 /* ------------------------------------------------------------------ */
 
 const waiting = computed(() => (props.approval.status === "approved" ? props.approval.waiting : undefined));
-/** The plan's own sentence, when it is JSON that carries one ("Add alice to hk-reality on [cd]-hkg"). */
+/** The plan's own sentence, when it is JSON that carries one ("Add alice to hk-reality on [team-a]-hkg"). */
 const planSummary = computed(() => approvalPlanSummary(props.approval.plan));
 const stuck = computed(() => isApprovalStuck(props.approval));
 const moving = computed(() => props.approval.status === "approved" && !!props.approval.waiting && !props.approval.waiting.blocked);

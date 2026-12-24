@@ -162,9 +162,9 @@ test("a principal is confined exactly when the server says so: an allowlist with
 });
 
 test("a prefer_for entry names a node first, then a group, else stays its id", () => {
-  const nodes = new Map([["node_001", "[cd]-hkbn-hub"]]);
+  const nodes = new Map([["node_001", "[team-a]-lan-hub"]]);
   const groups = new Map([["grp_mainland", "Mainland"], ["node_001", "shadowed"]]);
-  assert.deepEqual(mirrorRefLabel("node_001", nodes, groups), { kind: "node", text: "[cd]-hkbn-hub" });
+  assert.deepEqual(mirrorRefLabel("node_001", nodes, groups), { kind: "node", text: "[team-a]-lan-hub" });
   assert.deepEqual(mirrorRefLabel("grp_mainland", nodes, groups), { kind: "group", text: "Mainland" });
   assert.deepEqual(mirrorRefLabel("grp_gone", nodes, groups), { kind: "unknown", text: "grp_gone" });
 });

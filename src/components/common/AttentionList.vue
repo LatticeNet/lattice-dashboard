@@ -3,7 +3,7 @@
  * Attention (design 23, section 3.2; design 22, section 2, rule 1): what is
  * wrong, the row that proves it, and the action that clears it.
  *
- *   ! DMIT-4 offline 6d        last report 2026-09-24 03:10     [Open]
+ *   ! DOOR-4 offline 6d        last report 2026-09-24 03:10     [Open]
  *
  * Renders nothing when empty: a list that says "nothing needs attention"
  * above every page is a banner the operator learns to skip. Worst first;

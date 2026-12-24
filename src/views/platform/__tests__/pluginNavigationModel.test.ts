@@ -12,11 +12,11 @@ import {
 test("a well-formed navigate message with an internal route is accepted", () => {
   const verdict = classifyPluginNavigateMessage({
     type: PLUGIN_NAVIGATE_MESSAGE_TYPE,
-    route: "/platform/publishing?origin=share&create=1&for=openjobs-host",
+    route: "/platform/publishing?origin=share&create=1&for=workshop-host",
   });
   assert.deepEqual(verdict, {
     kind: "navigate",
-    route: "/platform/publishing?origin=share&create=1&for=openjobs-host",
+    route: "/platform/publishing?origin=share&create=1&for=workshop-host",
   });
 });
 
@@ -69,7 +69,7 @@ test("internal paths with query strings pass the charset", () => {
   for (const route of [
     "/",
     "/platform/publishing",
-    "/platform/publishing?origin=share&create=1&for=openjobs-host",
+    "/platform/publishing?origin=share&create=1&for=workshop-host",
     "/operations/approvals?bucket=pending&q=a%20b",
     "/X-9_?=&%", // uppercase and the full allowed punctuation set
   ]) {
@@ -89,7 +89,7 @@ test("the hosted frame's origin is its opaque sandbox origin or the host origin"
 // frame cannot smuggle a parameter the page would act on.
 test("the evidence area is navigable from a plugin with its lens and filter keys only", () => {
   assert.equal(isPluginNavigableRoute("/platform/evidence"), true);
-  assert.equal(isPluginNavigableRoute("/platform/evidence?lens=log&node_id=node_ob46mh4ltshdpkhc"), true);
+  assert.equal(isPluginNavigableRoute("/platform/evidence?lens=log&node_id=node_samplea2samplea2"), true);
   assert.equal(isPluginNavigableRoute("/platform/evidence?lens=connections&node_id=n&line_uuid=0000abcd-0000-4000-8000-000000000001&tab=policy"), true);
   assert.equal(isPluginNavigableRoute("/platform/evidence?line=VLESS-REALITY-17893.json"), false);
   assert.equal(isPluginNavigableRoute("/platform/evidence?apply=1"), false);
@@ -102,8 +102,8 @@ test("the evidence area is navigable from a plugin with its lens and filter keys
 test("publishing is navigable from a plugin with the lens and the create keys only", () => {
   assert.equal(isPluginNavigableRoute("/platform/publishing"), true);
   assert.equal(isPluginNavigableRoute("/platform/publishing?origin=share"), true);
-  assert.equal(isPluginNavigableRoute("/platform/publishing?origin=share&create=1&for=openjobs-host"), true);
-  assert.equal(isPluginNavigableRoute("/platform/publishing?create=1&for=openjobs-host"), true);
+  assert.equal(isPluginNavigableRoute("/platform/publishing?origin=share&create=1&for=workshop-host"), true);
+  assert.equal(isPluginNavigableRoute("/platform/publishing?create=1&for=workshop-host"), true);
   // `share` selects a row and is the operator's to set, not a frame's.
   assert.equal(isPluginNavigableRoute("/platform/publishing?origin=share&share=share_1"), false);
   assert.equal(isPluginNavigableRoute("/platform/publishing?bucket=site"), false);
@@ -117,12 +117,12 @@ test("the retired shares path no longer takes arguments from a frame", () => {
   // `for` is refused like any parameter to an undeclared path, and a frame
   // posting the old deep link gets nothing.
   assert.equal(isPluginNavigableRoute("/network/subscription-shares"), true);
-  assert.equal(isPluginNavigableRoute("/network/subscription-shares?create=1&for=openjobs-host"), false);
+  assert.equal(isPluginNavigableRoute("/network/subscription-shares?create=1&for=workshop-host"), false);
   assert.equal(isPluginNavigableRoute("/network/subscription-shares?origin=share"), false);
   assert.deepEqual(
     classifyPluginNavigateMessage({
       type: PLUGIN_NAVIGATE_MESSAGE_TYPE,
-      route: "/network/subscription-shares?create=1&for=openjobs-host",
+      route: "/network/subscription-shares?create=1&for=workshop-host",
     }),
     { kind: "invalid" },
   );

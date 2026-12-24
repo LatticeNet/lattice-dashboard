@@ -60,16 +60,16 @@ test("offline nodes say how long; disabled nodes and online ones are not attenti
   const items = homeAttention({
     now: NOW,
     nodes: [
-      { id: "n1", name: "DMIT-4", status: "offline", status_since: hoursAgo(147) },
+      { id: "n1", name: "DOOR-4", status: "offline", status_since: hoursAgo(147) },
       { id: "n2", name: "retired", status: "disabled", status_since: hoursAgo(400) },
       { id: "n3", name: "fine", status: "online" },
       { id: "n4", name: "gpu", status: "never_reported", status_since: hoursAgo(11) },
-      { id: "n5", name: "malibu", status: "degraded", status_reason: "sing-box restarting." },
+      { id: "n5", name: "harbor", status: "degraded", status_reason: "sing-box restarting." },
     ],
   });
   assert.deepEqual(items.map((i) => i.key), ["node:n4", "node:n1", "node:n5"]);
-  const dmit = items.find((i) => i.key === "node:n1");
-  assert.ok(dmit && dmit.kind === "node" && dmit.tone === "danger" && dmit.sinceMs === 147 * 3_600_000);
+  const door = items.find((i) => i.key === "node:n1");
+  assert.ok(door && door.kind === "node" && door.tone === "danger" && door.sinceMs === 147 * 3_600_000);
   assert.ok(items.find((i) => i.key === "node:n5")?.tone === "warning");
 });
 
@@ -78,32 +78,32 @@ test("a flapping node gets a row unless it is offline (its row says it) or disab
     now: NOW,
     nodes: [
       { id: "mac", name: "mac-air", status: "online" },
-      { id: "dmit", name: "DMIT-4", status: "offline" },
+      { id: "door", name: "DOOR-4", status: "offline" },
       { id: "off", name: "retired", status: "disabled" },
     ],
     flaps: [
       { nodeId: "mac", count: 14, lastAt: NOW - 3_600_000 },
-      { nodeId: "dmit", count: 5, lastAt: NOW },
+      { nodeId: "door", count: 5, lastAt: NOW },
       { nodeId: "off", count: 4, lastAt: NOW },
     ],
   });
-  assert.deepEqual(items.map((i) => i.key), ["node:dmit", "flap:mac"]);
+  assert.deepEqual(items.map((i) => i.key), ["node:door", "flap:mac"]);
 });
 
 test("a node row is left to a shown incident only when that incident says the same thing", () => {
   const items = homeAttention({
     now: NOW,
     nodes: [
-      { id: "dmit", name: "DMIT-4", status: "offline", status_since: hoursAgo(2) },
-      { id: "malibu", name: "malibu", status: "degraded", status_reason: "sing-box restarting." },
+      { id: "door", name: "DOOR-4", status: "offline", status_since: hoursAgo(2) },
+      { id: "harbor", name: "harbor", status: "degraded", status_reason: "sing-box restarting." },
       { id: "mac", name: "mac-air", status: "online" },
       { id: "gpu", name: "gpu", status: "offline", status_since: hoursAgo(1) },
-      { id: "hel", name: "hetzner-hel", status: "offline", status_since: hoursAgo(1) },
+      { id: "hel", name: "harvest-hel", status: "offline", status_since: hoursAgo(1) },
     ],
     flaps: [{ nodeId: "mac", count: 14, lastAt: NOW }],
     incidentNodes: new Map([
-      ["dmit", new Set(["node.offline"])],
-      ["malibu", new Set(["service.down"])],
+      ["door", new Set(["node.offline"])],
+      ["harbor", new Set(["service.down"])],
       ["mac", new Set(["node.offline"])],
       // A failing monitor on a node that then went offline: its offline row stays.
       ["hel", new Set(["monitor.down"])],
@@ -118,7 +118,7 @@ test("a node whose incident is still pending is a warning that says when it open
     nodes: [
       { id: "mac", name: "mac-air", status: "offline", status_since: new Date(NOW - 52_000).toISOString() },
       { id: "gpu", name: "gpu", status: "offline", status_since: hoursAgo(1) },
-      { id: "hel", name: "hetzner-hel", status: "offline", status_since: new Date(NOW - 30_000).toISOString() },
+      { id: "hel", name: "harvest-hel", status: "offline", status_since: new Date(NOW - 30_000).toISOString() },
     ],
     pendingNodes: new Map([
       ["mac", new Map([["node.offline", NOW + 60_000]])],
@@ -187,7 +187,7 @@ test("an offline node carries its last report and agent, and failing monitors ge
   const items = homeAttention({
     now: NOW,
     nodes: [
-      { id: "n4", name: "DMIT-4", status: "offline", status_since: hoursAgo(144), last_seen: hoursAgo(144), agent_version: "0.3.8", status_reason: "No report since ..." },
+      { id: "n4", name: "DOOR-4", status: "offline", status_since: hoursAgo(144), last_seen: hoursAgo(144), agent_version: "0.3.8", status_reason: "No report since ..." },
       { id: "gpu", name: "gpu-box", status: "never_reported", status_since: hoursAgo(11), last_seen: "0001-01-01T00:00:00Z" },
     ],
     failingMonitors: [

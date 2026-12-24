@@ -6,7 +6,7 @@
  * so a quiet fleet keeps Home's attention list on top.
  *
  *   Incidents (2 active)                                           All incidents
- *   (!) sing-box is down on DMIT-4      14m          [Acknowledge] [Snooze] [Open]
+ *   (!) sing-box is down on DOOR-4      14m          [Acknowledge] [Snooze] [Open]
  *       Paged 14:02 · not acknowledged
  *
  * While rows are held after an action, an incident that arrives above them

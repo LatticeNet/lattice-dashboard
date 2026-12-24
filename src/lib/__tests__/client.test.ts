@@ -202,7 +202,7 @@ test("POST clears GET cache and prevents an in-flight pre-mutation GET from pois
     async () => {
       const c1 = new AbortController();
       const staleGet = http.get<{ version: number }>("/api/groups", undefined, { signal: c1.signal });
-      await http.post("/api/groups", { name: "metix" });
+      await http.post("/api/groups", { name: "team-b" });
 
       firstGetGate.resolve(jsonResponse({ version: 1 }));
       const firstResult = await staleGet;
@@ -218,7 +218,7 @@ test("POST clears GET cache and prevents an in-flight pre-mutation GET from pois
       assert.equal(getCalls, 2);
 
       // A subsequent POST clears that cache.
-      await http.post("/api/groups", { name: "cd" });
+      await http.post("/api/groups", { name: "team-a" });
       const afterSecondPost = await http.get<{ version: number }>("/api/groups");
       assert.deepEqual(afterSecondPost, { version: 3 });
       assert.equal(getCalls, 3);

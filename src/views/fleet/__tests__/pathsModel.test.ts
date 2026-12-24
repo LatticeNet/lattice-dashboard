@@ -60,12 +60,12 @@ function response(over: Partial<PathsResponse> = {}): PathsResponse {
     observed_at: "2026-10-16T08:00:00Z",
     sources: [{ node_id: "sh", name: "cd-hs-sh" }],
     targets: [
-      { node_id: "hk", name: "gomami-hk", country: "HK" },
+      { node_id: "hk", name: "gate-hk", country: "HK" },
       { node_id: "jp", name: "xenolith-jp-nat", country: "JP" },
-      { node_id: "kix", name: "Oracle-KIX-arm", country: "JP" },
-      { node_id: "fsn", name: "hetzner-fsn", country: "DE" },
-      { node_id: "la", name: "racknerd-la", country: "US" },
-      { node_id: "nat", name: "Aaitr-Frontier-NAT", country: "US" },
+      { node_id: "kix", name: "Ocr-KIX-arm", country: "JP" },
+      { node_id: "fsn", name: "harvest-fsn", country: "DE" },
+      { node_id: "la", name: "render-la", country: "US" },
+      { node_id: "nat", name: "Cache-Fiber-NAT", country: "US" },
     ],
     paths: [
       { source: "sh", target_node: "hk", target: "203.0.113.1:443", monitor_id: "mon_lat_hk", managed: true, method: "tcp", state: "up", p50_ms: 34, p95_ms: 41, jitter_ms: 2, loss: 0, samples: 288, expected: 288, prev: { p50_ms: 30, loss: 0.01 } },
@@ -101,10 +101,10 @@ test("windows: a window the server cannot answer falls back to the longest one n
 
 test("old links: paths and latency open the Topology list, network the Topology view, every other parameter kept", () => {
   // Design 32 D2 and R4: the Paths tab folded into the view now named Topology; its links land on the list with the sheet they named.
-  assert.deepEqual(legacyMonitoringRedirect({ view: "paths", path: "cd-hs-sh~gomami-hkg", window: "24h", "paths.q": "state:down" }), {
+  assert.deepEqual(legacyMonitoringRedirect({ view: "paths", path: "cd-hs-sh~gate-hkg", window: "24h", "paths.q": "state:down" }), {
     view: "topology",
     as: "list",
-    path: "cd-hs-sh~gomami-hkg",
+    path: "cd-hs-sh~gate-hkg",
     window: "24h",
     "paths.q": "state:down",
   });
@@ -257,14 +257,14 @@ test("target: finds a check definition's path by the node it reaches, and path: 
 
 test("attention: an offline agent is one line for its source, not one per path", () => {
   const r = response();
-  r.sources.push({ node_id: "hr", name: "mkcloud hr" });
+  r.sources.push({ node_id: "hr", name: "portal hr" });
   for (const target of ["hk", "fsn", "la"]) r.paths.push({ source: "hr", target_node: target, target: "", monitor_id: `mon_lat_${target}`, managed: true, method: "tcp", state: "unknown", reason: "agent_offline", samples: 0, expected: 60 });
   r.paths.push({ source: "sh", target: "https://quiet.example.com", monitor_id: "mon_quiet", managed: false, method: "http", state: "unknown", reason: "results_stopped", samples: 0, expected: 60 });
   const items = pathAttention(buildPathsMatrix(r));
   const offline = items.find((i) => i.kind === "offline")!;
-  assert.equal(offline.kind === "offline" && offline.sourceName, "mkcloud hr");
+  assert.equal(offline.kind === "offline" && offline.sourceName, "portal hr");
   assert.equal(offline.paths.length, 3);
-  assert.equal(attentionQuery(offline), 'state:unknown source:="mkcloud hr"');
+  assert.equal(attentionQuery(offline), 'state:unknown source:="portal hr"');
   assert.ok(items.findIndex((i) => i.kind === "offline") < items.findIndex((i) => i.kind === "unknown"), "offline sources come before other unknowns");
 });
 
@@ -331,11 +331,11 @@ function plan(): LatencyProbePlan {
     source_notes: { gone: "unknown_node" },
     nodes: [
       { node_id: "sh", name: "cd-hs-sh", country: "CN", region: "mainland", source: true, target: "none" },
-      { node_id: "hk", name: "gomami-hk", country: "HK", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.1:443", monitor_id: "mon_lat_hk" },
+      { node_id: "hk", name: "gate-hk", country: "HK", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.1:443", monitor_id: "mon_lat_hk" },
       { node_id: "jp", name: "xenolith-jp-nat", country: "JP", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.9:50100", monitor_id: "mon_lat_jp" },
-      { node_id: "kix", name: "Oracle-KIX-arm", country: "JP", region: "outside_mainland", source: false, target: "not_probeable", endpoint_note: "udp_only" },
-      { node_id: "la", name: "racknerd-la", country: "US", region: "outside_mainland", source: false, target: "paused", target_reason: "pairs_off", endpoint: "203.0.113.5:443", monitor_id: "mon_lat_la" },
-      { node_id: "dark", name: "DMIT-4", country: "US", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.6:443", monitor_id: "mon_lat_dark" },
+      { node_id: "kix", name: "Ocr-KIX-arm", country: "JP", region: "outside_mainland", source: false, target: "not_probeable", endpoint_note: "udp_only" },
+      { node_id: "la", name: "render-la", country: "US", region: "outside_mainland", source: false, target: "paused", target_reason: "pairs_off", endpoint: "203.0.113.5:443", monitor_id: "mon_lat_la" },
+      { node_id: "dark", name: "DOOR-4", country: "US", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.6:443", monitor_id: "mon_lat_dark" },
       { node_id: "new", name: "fresh", country: "SG", region: "outside_mainland", source: false, target: "probed", endpoint: "203.0.113.7:443", monitor_id: "mon_lat_new" },
     ],
     pairs: [
@@ -579,21 +579,21 @@ function threeSources(): PathsResponse {
     sources: [
       { node_id: "sh", name: "cd-hs-sh" },
       { node_id: "volc", name: "volc-sh" },
-      { node_id: "hr", name: "mkcloud-hr" },
+      { node_id: "hr", name: "portal-hr" },
     ],
-    targets: ["dmit4", "a", "b", "c", "d", "tyo", "lon", "par"].map((id) => ({ node_id: id, name: id })),
+    targets: ["door4", "a", "b", "c", "d", "tyo", "lon", "par"].map((id) => ({ node_id: id, name: id })),
     paths: [
-      // DMIT-4 down from all three: the target.
-      p("sh", "dmit4", "down"),
-      p("volc", "dmit4", "down"),
-      p("hr", "dmit4", "down"),
+      // DOOR-4 down from all three: the target.
+      p("sh", "door4", "down"),
+      p("volc", "door4", "down"),
+      p("hr", "door4", "down"),
       // volc-sh fails four targets the others reach, and reports on five: its network.
       ...["a", "b", "c", "d"].flatMap((t) => [p("volc", t, "down"), p("sh", t, "up"), p("hr", t, "up")]),
       p("volc", "tyo", "up"),
       // tyo degraded from cd-hs-sh alone: this path, quality family.
       p("sh", "tyo", "degraded", deg("latency")),
       p("hr", "tyo", "up"),
-      // lon degraded from every fresh source; mkcloud's path is stale.
+      // lon degraded from every fresh source; portal's path is stale.
       p("sh", "lon", "degraded", deg("loss")),
       p("volc", "lon", "degraded", deg("loss")),
       p("hr", "lon", "unknown", { reason: "results_stopped" }),
@@ -618,10 +618,10 @@ test("attention with triangulation: down by target, down by source, degraded by 
         return i.kind;
     }
   });
-  assert.deepEqual(shape, ["down:dmit4:3:target", "downSource:volc:4:source", "degraded:lon:2:target", "degraded:tyo:1:path", "unknown:results_stopped"]);
+  assert.deepEqual(shape, ["down:door4:3:target", "downSource:volc:4:source", "degraded:lon:2:target", "degraded:tyo:1:path", "unknown:results_stopped"]);
   const source = items[1]!;
   assert.equal(attentionQuery(source), `state:down path:=${source.paths.map((p) => p.key).join(",")}`);
-  // Show lists exactly the item's paths: volc-sh's down path to dmit4 carries the target verdict and is not in it.
+  // Show lists exactly the item's paths: volc-sh's down path to door4 carries the target verdict and is not in it.
   const m = buildPathsMatrix(threeSources());
   const schema = pathsQuerySchema({ reasonText: (r) => r ?? "" });
   const shown = applyQuery(m.paths, compileQuery(attentionQuery(source), schema).query).map((p) => p.key);
@@ -642,10 +642,10 @@ test("attention: with one source every down and degraded item reads this path", 
 });
 
 test("a source item's Show names its paths by key, whatever the targets are called", () => {
-  assert.equal(quoteQueryValue("[cd]-linode-sgp"), "[cd]-linode-sgp");
+  assert.equal(quoteQueryValue("[team-a]-log-sgp"), "[team-a]-log-sgp");
   assert.equal(quoteQueryValue("hk, sg"), '"hk, sg"', "a comma would separate two values");
   const r = threeSources();
-  r.targets = r.targets!.map((t) => (t.node_id === "a" ? { ...t, name: "[cd] hk mini" } : t.node_id === "b" ? { ...t, name: "edge,sg" } : t));
+  r.targets = r.targets!.map((t) => (t.node_id === "a" ? { ...t, name: "[team-a] hk mini" } : t.node_id === "b" ? { ...t, name: "edge,sg" } : t));
   const m = buildPathsMatrix(r);
   const item = pathAttention(m).find((i) => i.kind === "downSource")!;
   const q = attentionQuery(item);
@@ -726,7 +726,7 @@ test("attention: a target whose beacon needs a change plan is one line with its 
     window: "1h",
     degraded_at: "2026-09-14T09:47:00Z",
     sources: [{ node_id: "hk", name: "hk-edge" }, { node_id: "sh", name: "cd-hs-sh" }, { node_id: "fra", name: "fra-2" }],
-    targets: [{ node_id: "jp", name: "tyo-3" }, { node_id: "hel", name: "hetzner-hel" }, { node_id: "sg", name: "sg-1" }],
+    targets: [{ node_id: "jp", name: "tyo-3" }, { node_id: "hel", name: "harvest-hel" }, { node_id: "sg", name: "sg-1" }],
     paths: [
       cell("hk", "jp", "unknown", "firewall_pending"),
       cell("sh", "jp", "unknown", "firewall_pending"),
@@ -737,7 +737,7 @@ test("attention: a target whose beacon needs a change plan is one line with its 
     beacon_replans: [
       { node_id: "jp", name: "tyo-3", reason: "firewall_pending", added: ["hk", "sh"], removed: [], request: { node_id: "jp", action: "change" } },
       // NetGuard still admits a source that left: no path waits, the plan only narrows the allow set.
-      { node_id: "hel", name: "hetzner-hel", reason: "firewall_pending", added: [], removed: ["fra"], pending_approval_id: "apr_7", request: { node_id: "hel", action: "change" } },
+      { node_id: "hel", name: "harvest-hel", reason: "firewall_pending", added: [], removed: ["fra"], pending_approval_id: "apr_7", request: { node_id: "hel", action: "change" } },
     ],
   } as unknown as PathsResponse;
   const m = buildPathsMatrix(response);
@@ -765,7 +765,7 @@ test("attention: a target whose beacon needs a change plan is one line with its 
   // The waiting pairs are skipped, so the query reads them where a reveal does.
   assert.equal(attentionQuery(jp), "state:skipped path:=sh~jp,hk~jp");
   assert.deepEqual(applyQuery(everyPath(m), compiled.query).map((p) => p.key).sort(), ["hk~jp", "sh~jp"]);
-  assert.equal(attentionQuery(hel), "state:skipped target:=hetzner-hel reason:=firewall_pending");
+  assert.equal(attentionQuery(hel), "state:skipped target:=harvest-hel reason:=firewall_pending");
   // A server that sends no list, and one that sends an empty list, offer no plan.
   assert.equal(buildPathsMatrix({ ...response, beacon_replans: undefined }).replans.size, 0);
   assert.equal(pathAttention(buildPathsMatrix({ ...response, beacon_replans: [] })).filter((i) => i.kind === "replan").length, 0);

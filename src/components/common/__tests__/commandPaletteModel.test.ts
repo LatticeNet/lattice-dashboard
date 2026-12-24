@@ -235,21 +235,21 @@ const entry = (key: string, group: PaletteEntry["group"], label: string, extra: 
 });
 
 test("search folds case, width and spacing", () => {
-  assert.equal(normalizeSearch("  ＤＭＩＴ   LA "), "dmit la");
+  assert.equal(normalizeSearch("  ＤＯＯＲ   LA "), "door la");
 });
 
 test("a node is found by name, id, address and tag, and every word must land", () => {
-  const node = entry("node:node_7", "node", "dmit-la-1", {
-    detail: "154.17.2.9",
-    terms: ["node_7xq", "154.17.2.9", "2605:6400::1", "10.0.0.7", "metix", "us-west"],
+  const node = entry("node:node_7", "node", "door-la-1", {
+    detail: "192.0.2.119",
+    terms: ["node_7xq", "192.0.2.119", "2001:db8:6400::1", "10.0.0.7", "team-b", "us-west"],
   });
-  assert.ok(paletteMatchScore(node, "dmit") > 0);
+  assert.ok(paletteMatchScore(node, "door") > 0);
   assert.ok(paletteMatchScore(node, "node_7x") > 0);
-  assert.ok(paletteMatchScore(node, "154.17") > 0);
-  assert.ok(paletteMatchScore(node, "2605:6400") > 0);
-  assert.ok(paletteMatchScore(node, "metix") > 0);
-  assert.ok(paletteMatchScore(node, "dmit la") > 0, "a word of the name hyphen-split");
-  assert.equal(paletteMatchScore(node, "dmit tokyo"), 0, "a word that lands nowhere drops the entry");
+  assert.ok(paletteMatchScore(node, "192.0") > 0);
+  assert.ok(paletteMatchScore(node, "2001:db8:6400") > 0);
+  assert.ok(paletteMatchScore(node, "team-b") > 0);
+  assert.ok(paletteMatchScore(node, "door la") > 0, "a word of the name hyphen-split");
+  assert.equal(paletteMatchScore(node, "door tokyo"), 0, "a word that lands nowhere drops the entry");
   assert.equal(paletteMatchScore(node, ""), 0);
 });
 
@@ -268,7 +268,7 @@ test("a label hit outranks a term hit, and a prefix outranks a middle", () => {
 test("groups come by their best match, the fixed order breaking a tie, best first inside, capped", () => {
   const entries = [
     entry("page:approvals", "page", "Approvals", { terms: ["approve review plan"] }),
-    entry("approval:a1", "approval", "Agent update", { detail: "dmit-la-1", terms: ["approve", "approval_a1"] }),
+    entry("approval:a1", "approval", "Agent update", { detail: "door-la-1", terms: ["approve", "approval_a1"] }),
     entry("action:system", "action", "Approve all system events"),
     entry("approval:a2", "approval", "SSH Guard arm", { terms: ["approve", "approval_a2"] }),
     entry("approval:a3", "approval", "Line user add", { terms: ["approve", "approval_a3"] }),
@@ -282,11 +282,11 @@ test("groups come by their best match, the fixed order breaking a tie, best firs
 
 test("typing a node's name puts the nodes above an approval that only mentions the node", () => {
   const entries = [
-    entry("approval:a1", "approval", "Agent update", { detail: "[Metix]-DMIT-4 · agentupdate", terms: ["approve", "[Metix]-DMIT-4"] }),
-    entry("node:n4", "node", "[Metix]-DMIT-4", { detail: "198.51.100.24" }),
-    entry("node:n1", "node", "[Metix]-DMIT-1", { detail: "198.51.100.21" }),
+    entry("approval:a1", "approval", "Agent update", { detail: "[Team-B]-DOOR-4 · agentupdate", terms: ["approve", "[Team-B]-DOOR-4"] }),
+    entry("node:n4", "node", "[Team-B]-DOOR-4", { detail: "198.51.100.24" }),
+    entry("node:n1", "node", "[Team-B]-DOOR-1", { detail: "198.51.100.21" }),
   ];
-  assert.deepEqual(rankPaletteEntries(entries, "dmit").map((e) => e.key), ["node:n4", "node:n1", "approval:a1"]);
+  assert.deepEqual(rankPaletteEntries(entries, "door").map((e) => e.key), ["node:n4", "node:n1", "approval:a1"]);
 });
 
 test("a pasted id's jump leads whatever else matches better", () => {

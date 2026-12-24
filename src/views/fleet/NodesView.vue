@@ -4,8 +4,8 @@
  *
  *   observed 3s ago · 34 nodes · 2 offline · 4 agent versions     [Enroll]
  *   [search] [status] [group by: owner] [cards|list] [Filters] [Columns]
- *   v cd   16 · 15 online · offline: DMIT-4
- *     ● hetzner-fsn  203.0.113.29  0.3.9  3s ago  12%  HOME     [...]
+ *   v team-a   16 · 15 online · offline: DOOR-4
+ *     ● harvest-fsn  203.0.113.29  0.3.9  3s ago  12%  HOME     [...]
  *
  * Search, status, grouping, the filters and the layout live in the address,
  * so a reload or a pasted link lands on the same list. A row opens the node
@@ -427,7 +427,7 @@ const EMPTY_SUMMARY: NodeGroupSummary = { total: 0, online: 0, degraded: 0, disa
 function summaryOf(key: string): NodeGroupSummary {
   return summaries.value.get(key) ?? EMPTY_SUMMARY;
 }
-/** "DMIT-4, tmp +2": the members not reporting, three by name. */
+/** "DOOR-4, tmp +2": the members not reporting, three by name. */
 function downNames(names: readonly string[]): string {
   const head = names.slice(0, 3).join(", ");
   return names.length > 3 ? `${head} +${names.length - 3}` : head;
@@ -479,7 +479,7 @@ const attention = computed<AttentionItem[]>(() =>
 
 /* ---------------------------------- cells --------------------------------- */
 
-/** Under an owner group the row drops the "[cd]-" its group already says; the title keeps it. */
+/** Under an owner group the row drops the "[team-a]-" its group already says; the title keeps it. */
 function displayName(node: Node): string {
   return groupBy.value === "owner" && nodeOwner(node) ? splitNamePrefix(node).body : node.name || node.id;
 }
@@ -543,7 +543,7 @@ interface MetricCell {
 /**
  * A number from a node that is not reporting is a memory, not a reading: it
  * prints in the muted tone with its age beside it, and the title says when it
- * was taken (design 32 D6). DMIT-4, offline six days, read "10%" in full
+ * was taken (design 32 D6). DOOR-4, offline six days, read "10%" in full
  * weight beside a live fleet.
  */
 function metricCell(node: Node, value: number | undefined): MetricCell {

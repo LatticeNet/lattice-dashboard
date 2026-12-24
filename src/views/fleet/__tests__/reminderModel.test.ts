@@ -30,7 +30,7 @@ test("the next reminder is the largest offset not yet reached, on renewal minus 
   // 10-06 is seven days out: the 7-day reminder is today's run.
   assert.deepEqual(nextReminder(machine("jp-nat", "2026-10-06"), TODAY), { offset: 7, at: "2026-09-29", inDays: 0, renewal: "2026-10-06" });
   // 10-20 is 21 days out: the 14-day reminder on 10-06.
-  assert.deepEqual(nextReminder(machine("dmit-1", "2026-10-20"), TODAY), { offset: 14, at: "2026-10-06", inDays: 7, renewal: "2026-10-20" });
+  assert.deepEqual(nextReminder(machine("door-1", "2026-10-20"), TODAY), { offset: 14, at: "2026-10-06", inDays: 7, renewal: "2026-10-20" });
   // Ten days out: 14 has passed, 7 lands in three days.
   assert.equal(nextReminder(machine("x", "2026-10-09"), TODAY)?.offset, 7);
 });
@@ -76,9 +76,9 @@ test("a rule routes renewals when it names the event, names *, or names nothing"
 
 test("coverage counts dated machines with reminders on, and finds the soonest reminder", () => {
   const fleet: ReminderMachine[] = [
-    machine("cd-xenolith-jp-nat", "2026-10-06"),
-    machine("openjobs-vpn-dmit-1", "2026-10-20", { auto_roll: true }),
-    machine("openjobs-vpn-dmit-2", "2026-10-20", { auto_roll: true }),
+    machine("team-a-xenolith-jp-nat", "2026-10-06"),
+    machine("workshop-vpn-door-1", "2026-10-20", { auto_roll: true }),
+    machine("workshop-vpn-door-2", "2026-10-20", { auto_roll: true }),
     machine("turned-off", "2026-10-08", { reminders_enabled: false }),
     machine("no-date", undefined, { reminders_enabled: false }),
     // A node nobody profiled has no id and is not a machine the engine reads.
@@ -87,16 +87,16 @@ test("coverage counts dated machines with reminders on, and finds the soonest re
   const coverage = reminderCoverage(fleet, TODAY);
   assert.equal(coverage.covered, 3);
   assert.equal(coverage.off, 1);
-  assert.equal(coverage.next?.machine.label, "cd-xenolith-jp-nat");
+  assert.equal(coverage.next?.machine.label, "team-a-xenolith-jp-nat");
   assert.deepEqual(coverage.next?.reminder, { offset: 7, at: TODAY, inDays: 0, renewal: "2026-10-06" });
   assert.equal(coverage.sameDay, 1);
 });
 
 test("machines whose next reminder lands on the same day are one message on that run", () => {
-  const fleet = [1, 2, 3, 4].map((n) => machine(`openjobs-vpn-dmit-${n}`, "2026-10-20", { auto_roll: true }));
+  const fleet = [1, 2, 3, 4].map((n) => machine(`workshop-vpn-door-${n}`, "2026-10-20", { auto_roll: true }));
   const coverage = reminderCoverage(fleet, TODAY);
   assert.equal(coverage.next?.reminder.at, "2026-10-06");
-  assert.equal(coverage.next?.machine.label, "openjobs-vpn-dmit-1");
+  assert.equal(coverage.next?.machine.label, "workshop-vpn-door-1");
   assert.equal(coverage.sameDay, 4);
   assert.deepEqual(reminderCoverage([], TODAY), { covered: 0, off: 0, next: undefined, sameDay: 0 });
 });

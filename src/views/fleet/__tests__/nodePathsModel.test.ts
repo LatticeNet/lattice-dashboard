@@ -17,13 +17,13 @@ function matrix(paths: PathView[]) {
     degraded_at: "2026-10-16T08:00:00Z",
     sources: [
       { node_id: "sh", name: "cd-hs-sh" },
-      { node_id: "fsn", name: "hetzner-fsn" },
+      { node_id: "fsn", name: "harvest-fsn" },
       { node_id: "jp", name: "xenolith-jp-nat" },
     ],
     targets: [
       { node_id: "jp", name: "xenolith-jp-nat", country: "JP" },
-      { node_id: "de", name: "hetzner-fsn", country: "DE" },
-      { node_id: "us", name: "racknerd-la", country: "US" },
+      { node_id: "de", name: "harvest-fsn", country: "DE" },
+      { node_id: "us", name: "render-la", country: "US" },
     ],
     paths,
   };

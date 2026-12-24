@@ -27,8 +27,8 @@ const AUDIT: TokenGrammar = {
 };
 
 const NODES = [
-  { id: "node_a1", name: "[cd]-DMIT-2" },
-  { id: "node_b2", name: "hetzner-fsn" },
+  { id: "node_a1", name: "[team-a]-DOOR-2" },
+  { id: "node_b2", name: "harvest-fsn" },
 ];
 
 const RESOLVERS: TokenResolvers = {
@@ -50,7 +50,7 @@ test("the scanner splits on space, keeps quoted values whole, and records what w
 });
 
 test("tokens land on their keys, names resolve to ids, and free text is kept", () => {
-  const parsed = parseTokens("node:[cd]-DMIT-2,hetzner-fsn actor:cdcd decision:DENY,allow failed network.apply", AUDIT, RESOLVERS);
+  const parsed = parseTokens("node:[team-a]-DOOR-2,harvest-fsn actor:cdcd decision:DENY,allow failed network.apply", AUDIT, RESOLVERS);
   assert.deepEqual(parsed.values, { node: "node_a1,node_b2", actor: "cdcd" });
   assert.deepEqual(parsed.enums, { decision: ["allow", "deny"] });
   assert.deepEqual(parsed.flags, ["failed"]);
@@ -83,13 +83,13 @@ test("problems are named per token, and a name nobody knows is kept as typed", (
 test("formatting names what it can, quotes what needs it, and parses back to the same values", () => {
   const parsed = parseTokens('node:node_b2 action:"task run" decision:deny "node:x" failed', AUDIT, RESOLVERS);
   const text = formatTokens(parsed, AUDIT, RESOLVERS);
-  assert.equal(text, 'node:hetzner-fsn action:"task run" decision:deny failed "node:x"');
+  assert.equal(text, 'node:harvest-fsn action:"task run" decision:deny failed "node:x"');
   const again = parseTokens(text, AUDIT, RESOLVERS);
   assert.deepEqual({ ...again, problems: [] }, { ...parsed, problems: [] });
 });
 
 test("a URL holds the HTTP parameter names, so one address is one API call", () => {
-  const parsed = parseTokens("node:[cd]-DMIT-2 actor:cdcd decision:deny failed apply", AUDIT, RESOLVERS);
+  const parsed = parseTokens("node:[team-a]-DOOR-2 actor:cdcd decision:deny failed apply", AUDIT, RESOLVERS);
   const query = writeTokenQuery({ view: "changes", node_id: "old", open: "e1" }, AUDIT, parsed);
   assert.deepEqual(query, {
     view: "changes",

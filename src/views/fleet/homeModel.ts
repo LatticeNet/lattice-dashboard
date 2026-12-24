@@ -2,7 +2,7 @@
  * Pure model for home (design 23, section 4.1): what needs the operator, as
  * facts the page words and links.
  *
- *   Attention  DMIT-4 offline 6d · mac-air offline 14 times in 24h ·
+ *   Attention  DOOR-4 offline 6d · mac-air offline 14 times in 24h ·
  *              1 task stalled · 2 DDNS profiles failing · 2 renewals overdue
  *
  * Offline, never-reported and degraded nodes each get a row, worst first;

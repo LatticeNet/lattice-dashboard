@@ -2,41 +2,41 @@
  * Monitoring paths for the fleet harness (design 29 M1), shaped like
  * production on 2026-10-16: one source (`cd-hs-sh`), 33 targets over six
  * regions, four NAT targets whose public port differs from the one dialled
- * (down: i/o timeout), the offline DMIT-4 (down: refused), three nodes a TCP
+ * (down: i/o timeout), the offline DOOR-4 (down: refused), three nodes a TCP
  * probe cannot dial (unknown), one path paused, one node included but never
  * probed yet. Every latency, loss and gap below is invented.
  *
  *   ?paths=one (default)  the above
- *   ?paths=three          two more sources; mkcloud's agent went offline 20 hours ago
+ *   ?paths=three          two more sources; portal's agent went offline 20 hours ago
  *   ?paths=empty          the path set has no source: nothing is measured
  *   ?paths=old            a server from before design 29: the paths, series,
  *                         settings and update routes answer 404, and the
  *                         console falls back to the latency routes
  *   ?retention=14         fourteen days of fine history (the 14d window shows)
- *   ?switch=1             gomami-hk switched from tcp to icmp two days ago
+ *   ?switch=1             gate-hk switched from tcp to icmp two days ago
  *   ?m2a=1                a design 29 M2a server (dev/latencyFixture.ts): an
  *                         ICMP check to xenolith-jp-nat from cd-hs-sh (up,
- *                         five echoes a run), mkcloud (agent too old) and
- *                         Oracle-KIX-arm (ICMP not permitted); an HTTP check
+ *                         five echoes a run), portal (agent too old) and
+ *                         Ocr-KIX-arm (ICMP not permitted); an HTTP check
  *                         to a private address made before M2a (destination
  *                         refused); the status page with expected statuses
  *                         and headers, two of them secret, one with a 64
  *                         character name
  *   ?m2a=auto             the path set on Auto: NAT targets answer ICMP and
- *                         read up; hetzner-hel never answers (ICMP filtered)
- *   ?paths=six            three more sources (hetzner-fsn, racknerd-la, DMIT-pro-malibu), so
+ *                         read up; harvest-hel never answers (ICMP filtered)
+ *   ?paths=six            three more sources (harvest-fsn, render-la, DOOR-pro-harbor), so
  *                         Topology's picker draws the first four of six
  *   ?m3=1                 a design 29 M3 server (contract D13): the matrix carries
  *                         degraded_at, series carry their baseline (and the previous
  *                         period with compare=previous), and the status page check is
  *                         on down_and_degraded with its own thresholds. From cd-hs-sh:
- *                         hetzner-fsn degraded on loss, gomami-hk degraded on latency
- *                         (after its switch from TCP to ICMP two days ago), racknerd-la
- *                         clearing, VIRCS-ATT degraded on both from every source that
+ *                         harvest-fsn degraded on loss, gate-hk degraded on latency
+ *                         (after its switch from TCP to ICMP two days ago), render-la
+ *                         clearing, STORE-DSL degraded on both from every source that
  *                         reports, TiDB-1 new with 14 hours of baseline. With
- *                         ?paths=three mkcloud is online, volcengine-shanghai fails four
+ *                         ?paths=three portal is online, mirror-shanghai fails four
  *                         targets the other sources reach and reports on eight (its other
- *                         paths stopped 25 minutes ago), DMIT-4 is down from all three,
+ *                         paths stopped 25 minutes ago), DOOR-4 is down from all three,
  *                         so every triangulation verdict appears; with one source every
  *                         verdict reads "this path"
  *   ?spike=1              one bucket two thirds of the way along every series
@@ -56,7 +56,7 @@
  *   ?m2b=1                a design 29 M2b server (dev/beaconShapes.ts). With
  *                         ?m2a=auto the NAT targets whose beacon admits
  *                         cd-hs-sh move from TCP (failing) to Beacon (up) two
- *                         days ago, and hetzner-hel's beacon reads UDP
+ *                         days ago, and harvest-hel's beacon reads UDP
  *                         filtered; ?pin=beacon pins cd-hs-sh to Beacon so
  *                         every beacon reason shows. A Beacon check to
  *                         xenolith-jp-nat runs from four sources: up, firewall
@@ -64,7 +64,7 @@
  *
  * Series: a week of buckets on the server's step rule with a control plane
  * outage two thirds of the way back (no data on every path), a loss burst on
- * Aaitr-ATT-VDS a day ago, a ten hour gap on cloudcone-la four days ago, the
+ * Cache-DSL-VDS a day ago, a ten hour gap on cron-la four days ago, the
  * evening peak from China, and all-failed buckets on the down targets.
  */
 import type {
@@ -107,15 +107,15 @@ export const GOLDEN = PARAMS.get("m3") === "golden";
  */
 export const MIGRATED = PARAMS.get("migrated") !== "0" && PATHS_SHAPE !== "old" && !GOLDEN;
 export const FLEET_MESH_ID = "chk_fleet_mesh";
-// The M3 fixture shows a method switch on gomami-hk as well.
+// The M3 fixture shows a method switch on gate-hk as well.
 const SWITCH = PARAMS.get("switch") === "1" || M3;
 const SPIKE = PARAMS.get("spike") === "1";
 const SEVERAL = PATHS_SHAPE === "three" || PATHS_SHAPE === "six";
 /** `?names=long`: the names the matrix carries for two nodes, long enough to wrap or truncate everywhere. */
 const LONG_NAMES: Record<string, string> = PARAMS.get("names") === "long"
   ? {
-      "[cd]-hetzner-fsn": "[cd]-hetzner-fsn-falkenstein-dedicated-ax41-nvme-relay-and-backup-target",
-      "[cd]-volcengine-shanghai": "[cd]-volcengine-shanghai-east-china-2-ecs-g3i-probe-source",
+      "[team-a]-harvest-fsn": "[team-a]-harvest-fsn-falkenstein-dedicated-ax41-nvme-relay-and-backup-target",
+      "[team-a]-mirror-shanghai": "[team-a]-mirror-shanghai-east-china-2-ecs-g3i-probe-source",
     }
   : {};
 const shownName = (name: string) => LONG_NAMES[name] ?? name;
@@ -125,20 +125,20 @@ const allNodes = (): Node[] => [...NODES, ...(SOURCE_NODE ? [SOURCE_NODE] : [])]
 
 /** Countries the fleet fixture leaves unset, given here so the matrix groups into six regions. */
 const COUNTRY: Record<string, string> = {
-  "[cd]-homeserver": "CN",
-  "[OpenJobs-Data]-gpu-box": "CN",
-  "[OpenJobs-Data]-tmp": "SG",
+  "[team-a]-homeserver": "CN",
+  "[Workshop-Data]-gpu-box": "CN",
+  "[Workshop-Data]-tmp": "SG",
 };
 
 type Behaviour = "normal" | "nat" | "offline" | "lossy" | "burst" | "gap" | "never" | "filtered";
 
 function behaviour(name: string): Behaviour {
-  if (["[cd]-xenolith-jp-nat", "[Metix]-Aaitr-jp-softbank-NAT", "[cd]-qqpw-vds-cd1", "[Metix]-qqpw-cd3-VDS"].includes(name)) return "nat";
-  if (name === "[Metix]-DMIT-4") return "offline";
-  if (name === "[Metix]-VIRCS-ATT-VDS") return "lossy";
-  if (name === "[Metix]-Aaitr-ATT-VDS") return "burst";
-  if (name === "[cd]-cloudcone-la") return "gap";
-  if (name === "[OpenJobs-Data]-tmp") return "never";
+  if (["[team-a]-xenolith-jp-nat", "[Team-B]-Cache-jp-mobile-NAT", "[team-a]-queue-vds-vm1", "[Team-B]-queue-vm3-VDS"].includes(name)) return "nat";
+  if (name === "[Team-B]-DOOR-4") return "offline";
+  if (name === "[Team-B]-STORE-DSL-VDS") return "lossy";
+  if (name === "[Team-B]-Cache-DSL-VDS") return "burst";
+  if (name === "[team-a]-cron-la") return "gap";
+  if (name === "[Workshop-Data]-tmp") return "never";
   return "normal";
 }
 
@@ -156,7 +156,7 @@ function hash(text: string): number {
 
 /** Round trip from China to a city, invented but in the right order. */
 function baseMs(node: Node | undefined, source: string): number {
-  const fromNorth = source === id("[Metix]-mkcloud-hr-iplc") ? 12 : source === id("[cd]-volcengine-shanghai") ? -4 : 0;
+  const fromNorth = source === id("[Team-B]-portal-hr-iplc") ? 12 : source === id("[team-a]-mirror-shanghai") ? -4 : 0;
   const city = node?.geo?.city;
   const base: Record<string, number> = {
     "Hong Kong": 34,
@@ -178,8 +178,8 @@ function baseMs(node: Node | undefined, source: string): number {
 }
 
 function sourceOffline(source: string): boolean {
-  // On an M3 server mkcloud is back, so three sources report and triangulation has something to place.
-  return PATHS_SHAPE === "three" && !M3 && source === id("[Metix]-mkcloud-hr-iplc");
+  // On an M3 server portal is back, so three sources report and triangulation has something to place.
+  return PATHS_SHAPE === "three" && !M3 && source === id("[Team-B]-portal-hr-iplc");
 }
 
 /* ---- Design 29 M3: degraded paths and triangulation ---- */
@@ -187,42 +187,42 @@ function sourceOffline(source: string): boolean {
 /** The last hour's story on a path, for the degraded evaluator to find (D13). */
 type Recent = "loss" | "latency" | "clearing" | "both" | "sourceDown";
 
-/** Targets volcengine-shanghai fails while the other sources reach them: its own network. */
-const VOLC_BAD = new Set(["[cd]-linode-sgp", "[cd]-Akkocloud-UK-London-KVM", "[Metix]-DMIT-1", "[Metix]-DMIT-2"]);
+/** Targets mirror-shanghai fails while the other sources reach them: its own network. */
+const VOLC_BAD = new Set(["[team-a]-log-sgp", "[team-a]-Depot-UK-London-KVM", "[Team-B]-DOOR-1", "[Team-B]-DOOR-2"]);
 /** The other targets it still reports on; every path not named here stopped 25 minutes ago. */
-const VOLC_FRESH = new Set(["[Metix]-DMIT-4", "[cd]-gomami-hk-turin-mini", "[cd]-Oracle-KIX-arm", "[cd]-racknerd-la"]);
-/** mkcloud's two paths whose results stopped. */
-const MK_STALE = new Set(["[OpenJobs-Data]-TiDB-2", "[OpenJobs-Data]-scripts"]);
+const VOLC_FRESH = new Set(["[Team-B]-DOOR-4", "[team-a]-gate-hk-metro-mini", "[team-a]-Ocr-KIX-arm", "[team-a]-render-la"]);
+/** portal's two paths whose results stopped. */
+const MK_STALE = new Set(["[Workshop-Data]-TiDB-2", "[Workshop-Data]-scripts"]);
 /** How long ago a stale path last heard anything. */
 const STALE_FOR = 25 * 60;
 
 function m3Recent(source: string, targetName: string | undefined): Recent | undefined {
   if (!M3 || !targetName) return undefined;
-  if (SEVERAL && source === id("[cd]-volcengine-shanghai") && VOLC_BAD.has(targetName)) return "sourceDown";
-  if (targetName === "[Metix]-VIRCS-ATT-VDS") return "both";
+  if (SEVERAL && source === id("[team-a]-mirror-shanghai") && VOLC_BAD.has(targetName)) return "sourceDown";
+  if (targetName === "[Team-B]-STORE-DSL-VDS") return "both";
   if (source !== SOURCE_ID) return undefined;
-  if (targetName === "[cd]-hetzner-fsn") return "loss";
-  if (targetName === "[cd]-gomami-hk-turin-mini") return "latency";
-  if (targetName === "[cd]-racknerd-la") return "clearing";
+  if (targetName === "[team-a]-harvest-fsn") return "loss";
+  if (targetName === "[team-a]-gate-hk-metro-mini") return "latency";
+  if (targetName === "[team-a]-render-la") return "clearing";
   return undefined;
 }
 
 function m3Stale(source: string, targetName: string | undefined): boolean {
   if (!M3 || !SEVERAL || !targetName) return false;
-  if (source === id("[cd]-volcengine-shanghai")) return !VOLC_BAD.has(targetName) && !VOLC_FRESH.has(targetName);
-  return source === id("[Metix]-mkcloud-hr-iplc") && MK_STALE.has(targetName);
+  if (source === id("[team-a]-mirror-shanghai")) return !VOLC_BAD.has(targetName) && !VOLC_FRESH.has(targetName);
+  return source === id("[Team-B]-portal-hr-iplc") && MK_STALE.has(targetName);
 }
 
 /** A target added a little over half a day ago: its baseline holds 14 hours, so it is not judged yet. */
 function m3BornAgo(source: string, targetName: string | undefined): number | undefined {
-  return M3 && source === SOURCE_ID && targetName === "[OpenJobs-Data]-TiDB-1" ? 14 * 3600 + 20 * 60 : undefined;
+  return M3 && source === SOURCE_ID && targetName === "[Workshop-Data]-TiDB-1" ? 14 * 3600 + 20 * 60 : undefined;
 }
 
 /** The status page's own thresholds on an M3 server. */
 const STATUS_RULE: MonitorDegradedRule = { loss_percent: 5, latency_margin_ms: 50 };
 
 function natEndpoint(node: Node): string {
-  return `${node.public_ip ?? "203.0.113.1"}:${node.name.toLowerCase().includes("nat") || node.name.includes("qqpw") ? 50100 : 443}`;
+  return `${node.public_ip ?? "203.0.113.1"}:${node.name.toLowerCase().includes("nat") || node.name.includes("queue") ? 50100 : 443}`;
 }
 
 /* ---- Series ---- */
@@ -361,7 +361,7 @@ function bucketsFor(shape: Shape, window: MonitorWindow, offsetSec = 0, whole = 
       bucket.max_ms = Math.round(bucket.p95_ms * (1.08 + j * 0.3) * 10) / 10;
       bucket.jitter_ms = Math.round(p50 * (0.02 + j * 0.05) * 10) / 10;
     }
-    if (SWITCH && shape.target?.name === "[cd]-gomami-hk-turin-mini") bucket.method = age < 2 * 86400 ? "icmp" : "tcp";
+    if (SWITCH && shape.target?.name === "[team-a]-gate-hk-metro-mini") bucket.method = age < 2 * 86400 ? "icmp" : "tcp";
     if (shape.switchedAt !== undefined) bucket.method = switched ? "tcp" : shape.method;
     buckets.push(bucket);
   }
@@ -386,7 +386,7 @@ function baseShapeFor(plan: LatencyProbePlan, source: string, targetNode: string
   const beacon = pair?.method === "beacon";
   let b = behaviour(target?.name ?? "");
   if (beacon) {
-    // The beacon answers on the mapped endpoint, so a NAT target that failed over TCP reads up; hetzner-hel's provider drops UDP.
+    // The beacon answers on the mapped endpoint, so a NAT target that failed over TCP reads up; harvest-hel's provider drops UDP.
     const before = b;
     const shape = beaconShape(target?.name);
     if (b === "nat" || b === "offline") b = "normal";
@@ -405,9 +405,9 @@ function baseShapeFor(plan: LatencyProbePlan, source: string, targetNode: string
     };
   }
   if (icmp) {
-    // A NAT node answers ping on its public address, which is the point of ICMP here; hetzner-hel's provider drops it.
+    // A NAT node answers ping on its public address, which is the point of ICMP here; harvest-hel's provider drops it.
     if (b === "nat") b = "normal";
-    if (target?.name === "[cd]-hetzner-hel") b = "filtered";
+    if (target?.name === "[team-a]-harvest-hel") b = "filtered";
   }
   if (pair?.reason) b = "never";
   return {
@@ -504,7 +504,7 @@ function degradationFor(shape: Shape, rule: MonitorDegradedRule | undefined): { 
 
 /* ---- Operator checks ---- */
 
-const STATUS_SOURCES = () => [SOURCE_ID, id("[cd]-hetzner-fsn"), id("[cd]-racknerd-la")];
+const STATUS_SOURCES = () => [SOURCE_ID, id("[team-a]-harvest-fsn"), id("[team-a]-render-la")];
 
 export function operatorChecks(): MonitorView[] {
   if (!PATHS_SHAPE || PATHS_SHAPE === "empty") return [];
@@ -520,7 +520,7 @@ export function operatorChecks(): MonitorView[] {
     node_ids: STATUS_SOURCES(),
     enabled: true,
     created_at: iso(-40 * 24 * HOUR),
-    ...(old ? {} : { version: 3, paused_node_ids: [id("[cd]-racknerd-la")], alert: "down", alert_after: 2 }),
+    ...(old ? {} : { version: 3, paused_node_ids: [id("[team-a]-render-la")], alert: "down", alert_after: 2 }),
     // Design 29 M3: pages on degraded too, with thresholds of its own.
     ...(M3 ? { alert: "down_and_degraded", alert_after: 3, degraded: STATUS_RULE } : {}),
   };
@@ -548,8 +548,8 @@ export function operatorChecks(): MonitorView[] {
   ];
   status.secrets_origin = "https://status.example.com:443";
   // An agent older than M2a among its sources: its path reads agent_too_old, as the server gates headers.
-  status.node_ids = [...(status.node_ids ?? []), id("[cd]-volcengine-shanghai")];
-  const jp = nodeByName("[cd]-xenolith-jp-nat");
+  status.node_ids = [...(status.node_ids ?? []), id("[team-a]-mirror-shanghai")];
+  const jp = nodeByName("[team-a]-xenolith-jp-nat");
   const ping: MonitorView = {
     id: "mon_ping_jp",
     name: "Ping xenolith-jp-nat",
@@ -560,7 +560,7 @@ export function operatorChecks(): MonitorView[] {
     interval_sec: 30,
     timeout_sec: 2,
     assign_all: false,
-    node_ids: [SOURCE_ID, id("[Metix]-mkcloud-hr-iplc"), id("[cd]-Oracle-KIX-arm")].sort(),
+    node_ids: [SOURCE_ID, id("[Team-B]-portal-hr-iplc"), id("[team-a]-Ocr-KIX-arm")].sort(),
     enabled: true,
     created_at: iso(-6 * 24 * HOUR),
     version: 1,
@@ -586,7 +586,7 @@ export function operatorChecks(): MonitorView[] {
   // Design 29 M2b: a Beacon check to the NAT node, from a source its plan admits and three that cannot measure.
   const beacon: MonitorView = {
     id: "mon_beacon_jp",
-    name: "Beacon to [cd]-xenolith-jp-nat",
+    name: "Beacon to [team-a]-xenolith-jp-nat",
     type: "beacon",
     target: `${jp.public_ip ?? "203.0.113.12"}:${beaconShape(jp.name).mappedPort}`,
     target_node: jp.id,
@@ -594,7 +594,7 @@ export function operatorChecks(): MonitorView[] {
     interval_sec: 30,
     timeout_sec: 2,
     assign_all: false,
-    node_ids: [SOURCE_ID, id("[cd]-hetzner-fsn"), id("[Metix]-mkcloud-hr-iplc"), id("[cd]-DMIT-pro-malibu")].sort(),
+    node_ids: [SOURCE_ID, id("[team-a]-harvest-fsn"), id("[Team-B]-portal-hr-iplc"), id("[team-a]-DOOR-pro-harbor")].sort(),
     enabled: true,
     created_at: iso(-26 * HOUR),
     version: 1,
@@ -615,8 +615,8 @@ function operatorReason(check: MonitorView, source: string): string | undefined 
     const shape = beaconShape(allNodes().find((n) => n.id === check.target_node)?.name);
     const gate = beaconTargetGate(shape) || beaconSourceGate(shape, from?.name === "cd-hs-sh" ? "cd-hs-sh" : (from?.name ?? ""));
     if (gate) return gate;
-    // DMIT-pro-malibu's clock runs two minutes fast: the target answers stale.
-    return from?.name === "[cd]-DMIT-pro-malibu" ? "beacon_stale" : undefined;
+    // DOOR-pro-harbor's clock runs two minutes fast: the target answers stale.
+    return from?.name === "[team-a]-DOOR-pro-harbor" ? "beacon_stale" : undefined;
   }
   if (check.id === "mon_admin_internal") return "destination_refused";
   // As the server's monitorProbeGate: headers or a status set other than the default need an agent that reports its methods.
@@ -705,7 +705,7 @@ export function pathsFor(plan: LatencyProbePlan, window: MonitorWindow, checks: 
       if (source === target.node_id) continue;
       const pair = plan.pairs.find((p) => p.source === source && p.target === target.node_id);
       const shape = shapeFor(plan, source, target.node_id);
-      const icmp = (SWITCH && node?.name === "[cd]-gomami-hk-turin-mini") || pair?.method === "icmp";
+      const icmp = (SWITCH && node?.name === "[team-a]-gate-hk-metro-mini") || pair?.method === "icmp";
       const beacon = pair?.method === "beacon";
       const base = {
         source,
@@ -841,7 +841,7 @@ export function seriesFor(plan: LatencyProbePlan, checks: MonitorView[], query: 
   }
   // As the server: the method in force from the first bucket with data, then each switch.
   const firstHeard = buckets.find((b) => b.n > 0)?.t ?? from;
-  const switched = SWITCH && shape.target?.name === "[cd]-gomami-hk-turin-mini";
+  const switched = SWITCH && shape.target?.name === "[team-a]-gate-hk-metro-mini";
   // The method in force at the first bucket heard, then the switch when it falls inside the window.
   const switchAt = Math.floor((NOW / 1000 - 2 * 86400) / step) * step;
   // A beacon that replaced TCP: the first bucket that ran it.

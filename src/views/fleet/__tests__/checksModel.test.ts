@@ -363,8 +363,8 @@ test("edit: packets, statuses by meaning, header operations; never the read", ()
 test("sources: the ones whose agent cannot run the method, with the reason", () => {
   const nodes = [
     { id: "sh", name: "cd-hs-sh", online: true, probe_methods: ["http", "icmp", "tcp"] },
-    { id: "mk", name: "mkcloud", online: true, probe_methods: ["http", "tcp"] },
-    { id: "kix", name: "Oracle-KIX-arm", online: true, probe_methods: ["http", "tcp"], probe_refusals: { icmp: "icmp_not_permitted" } },
+    { id: "mk", name: "portal", online: true, probe_methods: ["http", "tcp"] },
+    { id: "kix", name: "Ocr-KIX-arm", online: true, probe_methods: ["http", "tcp"], probe_refusals: { icmp: "icmp_not_permitted" } },
   ];
   const d: CheckDraft = { ...emptyDraft("icmp"), assignAll: false, nodeIds: ["sh", "mk", "kix"] };
   assert.deepEqual(unsupportedSources(d, nodes, true), [
@@ -379,8 +379,8 @@ test("sources: the ones whose agent cannot run the method, with the reason", () 
 test("an http check with headers or a status set runs only where the agent reports its methods", () => {
   const nodes = [
     { id: "sh", name: "cd-hs-sh", online: true, probe_methods: ["http", "icmp", "tcp"] },
-    { id: "mk", name: "mkcloud", online: true, probe_methods: ["http", "tcp"] },
-    { id: "kix", name: "Oracle-KIX-arm", online: true, probe_methods: ["http", "tcp"], probe_refusals: { icmp: "icmp_not_permitted" } },
+    { id: "mk", name: "portal", online: true, probe_methods: ["http", "tcp"] },
+    { id: "kix", name: "Ocr-KIX-arm", online: true, probe_methods: ["http", "tcp"], probe_refusals: { icmp: "icmp_not_permitted" } },
   ];
   const plain: CheckDraft = { ...emptyDraft("http"), target: "https://status.example.com/health", assignAll: false, nodeIds: ["sh", "mk", "kix"] };
   assert.equal(draftNeedsCurrentAgent(plain), false);
@@ -660,7 +660,7 @@ test("a check sheet returns to the source the operator picked after a plan or th
   // First open: no pick, the sheet's default.
   let s = sheetSource("mon_beacon_jp", sources, undefined, null, worst);
   assert.deepEqual(s, { source: "sh", picked: null });
-  // The operator picks hetzner-fsn (ChecksLayer records the pick), then plans the change: the sheet steps aside.
+  // The operator picks harvest-fsn (ChecksLayer records the pick), then plans the change: the sheet steps aside.
   let picked: PickedSource | null = { check: "mon_beacon_jp", source: "fsn" };
   s = sheetSource(null, [], "fsn", picked, worst);
   assert.deepEqual(s, { source: undefined, picked });

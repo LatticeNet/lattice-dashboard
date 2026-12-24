@@ -66,7 +66,7 @@ const has = (pick: (p: PathItem) => number | undefined) => props.all.some((p) =>
  * compact table the two name columns have no width of their own (max-w-0
  * keeps a long name from widening them): they share what the fixed columns
  * leave, and a name wraps to a second line rather than losing its end, since
- * fleet names share their front ("[OpenJobs-Data]-TiDB-1" and "-2"). The
+ * fleet names share their front ("[Workshop-Data]-TiDB-1" and "-2"). The
  * last run is short there ("53s").
  */
 const FIGURE = "w-19";

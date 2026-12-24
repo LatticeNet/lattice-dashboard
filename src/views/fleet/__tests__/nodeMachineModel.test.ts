@@ -8,7 +8,7 @@ const machine = (over: Partial<MachineView>): MachineView => ({
   id: "mch_1",
   node_id: "node_1",
   online: true,
-  vendor: "DMIT",
+  vendor: "DOOR",
   renewal_cycle: "monthly",
   next_renewal: "2026-10-24T00:00:00Z",
   days_until_renewal: 21,

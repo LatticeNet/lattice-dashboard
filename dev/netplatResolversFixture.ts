@@ -6,12 +6,12 @@
  * harness rendered (its count is not in FACTS).
  *
  *   ?dns=dense      the three rows the dns harness proved (dnsproxy watched on
- *                   [cd]-DMIT-pro-malibu, unbound watched and drifted on
- *                   [cd]-xenolith-jp-NAT, CoreDNS pending on
- *                   [Metix]-VIRCS-ATT-VDS) plus a CoreDNS that failed to apply
+ *                   [team-a]-DOOR-pro-harbor, unbound watched and drifted on
+ *                   [team-a]-xenolith-jp-NAT, CoreDNS pending on
+ *                   [Team-B]-STORE-DSL-VDS) plus a CoreDNS that failed to apply
  *                   and publish (invented)
  *   ?tunnels=dense  three tunnels (invented), one bound to the offline
- *                   [cd]-homeserver and one to a node id the fleet lacks
+ *                   [team-a]-homeserver and one to a node id the fleet lacks
  *   ?geo=empty      no routing; ?geo=dense adds a routing that applied and one
  *                   that failed (invented)
  *
@@ -22,26 +22,26 @@ import type { DNSDeploymentView, GeoRouting, GeoRoutingPlanView, MonitorView, Tu
 
 import { DAY, HOUR, MINUTE, flags, iso, nodeByName } from "./netplatFixture";
 
-const malibu = nodeByName("[cd]-DMIT-pro-malibu");
-const xenolith = nodeByName("[cd]-xenolith-jp-NAT");
-const vircs = nodeByName("[Metix]-VIRCS-ATT-VDS");
-const hetzner = nodeByName("[cd]-hetzner-fsn");
+const harbor = nodeByName("[team-a]-DOOR-pro-harbor");
+const xenolith = nodeByName("[team-a]-xenolith-jp-NAT");
+const store = nodeByName("[Team-B]-STORE-DSL-VDS");
+const hetzner = nodeByName("[team-a]-harvest-fsn");
 
 export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
   flags.get("dns") === "dense"
     ? [
         {
-          id: "dns_observed_malibu",
-          name: "roobli public resolver",
-          node_id: malibu.id,
-          node_name: malibu.name,
+          id: "dns_observed_harbor",
+          name: "example public resolver",
+          node_id: harbor.id,
+          node_name: harbor.name,
           engine: "external",
           listen_port: 53,
           enable_udp: true,
           enable_tcp: true,
           exposure: "public",
           zones: [],
-          hostname: "dns.roobli.org",
+          hostname: "dns.example.org",
           listeners: [
             { protocol: "tcp", port: 53, process: "dnsproxy" },
             { protocol: "udp", port: 53, process: "dnsproxy" },
@@ -81,8 +81,8 @@ export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
           drift: {
             status: "drift",
             findings: [
-              "tcp/6053 is not listening on [cd]-xenolith-jp-NAT",
-              "udp/53 on [cd]-xenolith-jp-NAT is owned by dnsproxy, recorded as unbound",
+              "tcp/6053 is not listening on [team-a]-xenolith-jp-NAT",
+              "udp/53 on [team-a]-xenolith-jp-NAT is owned by dnsproxy, recorded as unbound",
             ],
             reality_collected_at: iso(-19 * MINUTE),
           },
@@ -94,10 +94,10 @@ export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
           updated_at: iso(-3 * DAY),
         },
         {
-          id: "dns_coredns_vircs",
+          id: "dns_coredns_store",
           name: "lattice-internal",
-          node_id: vircs.id,
-          node_name: vircs.name,
+          node_id: store.id,
+          node_name: store.name,
           engine: "coredns",
           engine_version: "1.11.3",
           listen_port: 53,
@@ -123,10 +123,10 @@ export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
           enable_udp: true,
           enable_tcp: false,
           exposure: "public",
-          zones: [{ suffix: "edge.roobli.org", mode: "forward", upstreams: ["1.1.1.1", "8.8.8.8"] }],
+          zones: [{ suffix: "edge.example.org", mode: "forward", upstreams: ["1.1.1.1", "8.8.8.8"] }],
           // Stored before the server refused this shape; the server flags it.
           open_resolver: true,
-          hostname: "ns-fsn.roobli.org",
+          hostname: "ns-fsn.example.org",
           publish_ipv4: true,
           publish_ipv6: true,
           has_credential: true,
@@ -145,9 +145,9 @@ export const DNS_DEPLOYMENTS: DNSDeploymentView[] =
 export const MONITORS: MonitorView[] = [
   {
     id: "mon_tls_dns",
-    name: "dns.roobli.org certificate",
+    name: "dns.example.org certificate",
     type: "tls",
-    target: "dns.roobli.org:8443",
+    target: "dns.example.org:8443",
     interval_sec: 3600,
     timeout_sec: 10,
     threshold_days: 30,
@@ -158,7 +158,7 @@ export const MONITORS: MonitorView[] = [
   },
 ].filter(() => flags.get("dns") === "dense") as MonitorView[];
 
-const homeserver = nodeByName("[cd]-homeserver");
+const homeserver = nodeByName("[team-a]-homeserver");
 
 export const TUNNELS: TunnelView[] =
   flags.get("tunnels") === "dense"
@@ -166,12 +166,12 @@ export const TUNNELS: TunnelView[] =
         {
           id: "tun_nas",
           name: "nas-web",
-          node_id: nodeByName("[cd]-nas-home").id,
+          node_id: nodeByName("[team-a]-nas-home").id,
           tunnel_id: "6f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b",
           credentials_file: "/etc/cloudflared/6f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b.json",
           ingress: [
-            { hostname: "files.roobli.org", service: "http://localhost:8088" },
-            { hostname: "photos.roobli.org", service: "http://localhost:2342", path: "/share" },
+            { hostname: "files.example.org", service: "http://localhost:8088" },
+            { hostname: "photos.example.org", service: "http://localhost:2342", path: "/share" },
           ],
           created_at: iso(-20 * DAY),
           updated_at: iso(-20 * DAY),
@@ -181,7 +181,7 @@ export const TUNNELS: TunnelView[] =
           name: "homeserver-ssh",
           node_id: homeserver.id,
           tunnel_id: "home-ssh",
-          ingress: [{ hostname: "ssh-home.roobli.org", service: "ssh://localhost:22" }],
+          ingress: [{ hostname: "ssh-home.example.org", service: "ssh://localhost:22" }],
           created_at: iso(-11 * DAY),
           updated_at: iso(-11 * DAY),
         },
@@ -190,7 +190,7 @@ export const TUNNELS: TunnelView[] =
           name: "old-grafana",
           node_id: "node_retired_7k2",
           tunnel_id: "grafana-old",
-          ingress: [{ hostname: "grafana.roobli.org", service: "http://localhost:3000" }],
+          ingress: [{ hostname: "grafana.example.org", service: "http://localhost:3000" }],
           created_at: iso(-90 * DAY),
           updated_at: iso(-90 * DAY),
         },
@@ -207,8 +207,8 @@ export const GEO_ROUTINGS: GeoRouting[] =
           id: "geo_demo_preview",
           name: "demo-geo-preview",
           hostname: "demo-geo.invalid",
-          node_ids: [nodeByName("[Metix]-DMIT-1").id, nodeByName("[Metix]-Hetzner-FSN").id, nodeByName("[cd]-aws-tokyo").id, nodeByName("[cd]-linode-sgp").id],
-          dns_node_ids: [vircs.id],
+          node_ids: [nodeByName("[Team-B]-DOOR-1").id, nodeByName("[Team-B]-Harvest-FSN").id, nodeByName("[team-a]-api-tokyo").id, nodeByName("[team-a]-log-sgp").id],
+          dns_node_ids: [store.id],
           ttl: 60,
           strategy: "geoip",
           status: "configured",
@@ -221,8 +221,8 @@ export const GEO_ROUTINGS: GeoRouting[] =
               {
                 id: "geo_apex",
                 name: "apex-edge",
-                hostname: "edge.roobli.org",
-                node_ids: [malibu.id, nodeByName("[cd]-hetzner-hel").id, nodeByName("[cd]-aws-tokyo").id],
+                hostname: "edge.example.org",
+                node_ids: [harbor.id, nodeByName("[team-a]-harvest-hel").id, nodeByName("[team-a]-api-tokyo").id],
                 dns_node_ids: [hetzner.id],
                 ttl: 60,
                 strategy: "geoip",
@@ -235,8 +235,8 @@ export const GEO_ROUTINGS: GeoRouting[] =
               {
                 id: "geo_cdn",
                 name: "cdn-failover",
-                hostname: "cdn.roobli.org",
-                node_ids: [nodeByName("[cd]-vultr-syd").id, homeserver.id],
+                hostname: "cdn.example.org",
+                node_ids: [nodeByName("[team-a]-video-syd").id, homeserver.id],
                 dns_node_ids: [hetzner.id],
                 ttl: 30,
                 strategy: "all-healthy",
@@ -257,8 +257,8 @@ export function geoPlan(id: string): GeoRoutingPlanView {
     hostname: routing.hostname,
     strategy: routing.strategy,
     sha256: "b41f0e5025e19eebccb96b9a7b54bba6bf8daeb3ae264d5809b6aa9fdf4939d9",
-    warnings: [`no self-host DNS deployment runs on ${vircs.name}, so nothing would load this zone today`],
-    continent_choice: { AS: "[cd]-aws-tokyo", EU: "[Metix]-Hetzner-FSN", NA: "[Metix]-DMIT-1", OC: "[cd]-linode-sgp" },
+    warnings: [`no self-host DNS deployment runs on ${store.name}, so nothing would load this zone today`],
+    continent_choice: { AS: "[team-a]-api-tokyo", EU: "[Team-B]-Harvest-FSN", NA: "[Team-B]-DOOR-1", OC: "[team-a]-log-sgp" },
     config: `${routing.hostname} {\n    geoip /etc/coredns/GeoLite2-City.mmdb\n    metadata\n}\n`,
   };
 }

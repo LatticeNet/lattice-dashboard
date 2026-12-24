@@ -105,18 +105,18 @@ const rules: NotifyRuleView[] = [
 // delay, the three personal machines on three hours, one silenced laptop and
 // one delay tag the server would ignore.
 const fleetNames = [
-  "[Metix]-DMIT-1", "[Metix]-DMIT-2", "[Metix]-DMIT-3", "[Metix]-DMIT-4", "[cd]-DMIT-eb-wee",
-  "[Metix]-VIRCS-ATT-VDS", "[Metix]-Aaitr-jp-softbank-NAT", "[cd]-gomami-jpn-pulse-nano", "[cd]-huoshan-shanghai",
-  "[cd]-LegendVPS-SG-EVO", "[cd]-Akkocloud-UK-London-KVM", "[OpenJobs-Data]-TiDB-1", "[OpenJobs-Data]-TiDB-2",
-  "[cd]-xenolith-jp-NAT", "[cd]-xenolith-ca-NAT", "[cd]-mkcloud-hr-iplc", "grok-bot-lidonggui",
+  "[Team-B]-DOOR-1", "[Team-B]-DOOR-2", "[Team-B]-DOOR-3", "[Team-B]-DOOR-4", "[team-a]-DOOR-lb-two",
+  "[Team-B]-STORE-DSL-VDS", "[Team-B]-Cache-jp-mobile-NAT", "[team-a]-gate-jpn-light-nano", "[team-a]-mirror-shanghai",
+  "[team-a]-OriginVPS-SG-EVO", "[team-a]-Depot-UK-London-KVM", "[Workshop-Data]-TiDB-1", "[Workshop-Data]-TiDB-2",
+  "[team-a]-xenolith-jp-NAT", "[team-a]-xenolith-ca-NAT", "[team-a]-portal-hr-iplc", "grok-bot-lookup",
 ];
 const nodes = [
-  ...fleetNames.map((name, i) => ({ id: `node_${i}`, name, tags: ["cd"] })),
-  { id: "node_mac", name: "[cd]-mac-air", tags: ["Mac", "cd", "offline-alert-after:3h"] },
-  { id: "node_xiaoxin", name: "[cd]-xiaoxin", tags: ["cd", "offline-alert-after:3h", "workplace"] },
-  { id: "node_home", name: "[cd]-homeserver", tags: ["cd", "homeserver", "offline-alert-after:3h"] },
+  ...fleetNames.map((name, i) => ({ id: `node_${i}`, name, tags: ["team-a"] })),
+  { id: "node_mac", name: "[team-a]-mac-air", tags: ["Mac", "team-a", "offline-alert-after:3h"] },
+  { id: "node_tablet", name: "[team-a]-tablet", tags: ["team-a", "offline-alert-after:3h", "workplace"] },
+  { id: "node_home", name: "[team-a]-homeserver", tags: ["team-a", "homeserver", "offline-alert-after:3h"] },
   { id: "node_old", name: "old-laptop", tags: ["no-offline-alert"] },
-  { id: "node_typo", name: "[cd]-qqpw-VDS-cd1", tags: ["cd", "offline-alert-after:2d"] },
+  { id: "node_typo", name: "[team-a]-queue-VDS-vm1", tags: ["team-a", "offline-alert-after:2d"] },
 ];
 
 let seq = 1;

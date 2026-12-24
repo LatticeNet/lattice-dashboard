@@ -21,7 +21,7 @@ export const MONITORING_QUERY_EXAMPLES = [
   { key: "failing", query: "status:failing,stale sort:name" },
   { key: "http", query: "type:http target:*:443" },
   { key: "slow", query: "interval>5m -is:managed" },
-  { key: "node", query: "node:hetzner" },
+  { key: "node", query: "node:harvest" },
 ] as const;
 
 const hint = (key: string) => `fleet.monitoring.query.fields.${key}`;

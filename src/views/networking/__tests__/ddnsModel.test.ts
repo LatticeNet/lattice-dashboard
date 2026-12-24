@@ -71,7 +71,7 @@ test("the server default interval applies when a profile sets none", () => {
 });
 
 test("a failing write outranks everything else", () => {
-  const result = assessDdns(profile({ last_error: "A home.roobli.org: 401 Unauthorized" }), up, NOW);
+  const result = assessDdns(profile({ last_error: "A home.example.org: 401 Unauthorized" }), up, NOW);
   assert.equal(result.state, "failing");
 });
 
@@ -114,12 +114,12 @@ test("show reads only the subsets it knows", () => {
 
 test("the run preview lists every record a run writes, skipping a family with no address", () => {
   const preview = ddnsRunPreview(
-    { ...profile({ enable_ipv6: true, last_ipv6: "" }), domains: ["home.roobli.org", "nas.roobli.org"] },
+    { ...profile({ enable_ipv6: true, last_ipv6: "" }), domains: ["home.example.org", "nas.example.org"] },
     { public_ip: "203.0.113.44" },
   );
   assert.deepEqual(preview, [
-    { domain: "home.roobli.org", type: "A", value: "203.0.113.44", previous: "203.0.113.10" },
-    { domain: "nas.roobli.org", type: "A", value: "203.0.113.44", previous: "203.0.113.10" },
+    { domain: "home.example.org", type: "A", value: "203.0.113.44", previous: "203.0.113.10" },
+    { domain: "nas.example.org", type: "A", value: "203.0.113.44", previous: "203.0.113.10" },
   ]);
 });
 
@@ -192,7 +192,7 @@ test("a placeholder chip inserts at the caret and replaces a selection", () => {
 
 test("a run error reads as sentences, not as Cloudflare's JSON", () => {
   const cname =
-    "frontier.nat.aaitr.roobli.org already has a CNAME record pointing to nat-us-28tz.aproxy.top; a name cannot hold both. Remove that record in Cloudflare or use another name.";
+    "fiber.nat.cache.example.org already has a CNAME record pointing to nat-us-28tz.example.net; a name cannot hold both. Remove that record in Cloudflare or use another name.";
   assert.equal(ddnsErrorText(cname), cname);
   assert.equal(
     ddnsErrorText('A home.example.com: cloudflare: api error (status 403): [{"code":10000,"message":"Authentication error"}]\nAAAA home.example.com: no cloudflare zone found for "home.example.com"'),
@@ -209,8 +209,8 @@ test("a run error reads as sentences, not as Cloudflare's JSON", () => {
 
 /* Record type: a CNAME to a provider's hostname */
 
-const FRONTIER = "frontier.nat.aaitr.roobli.org";
-const TARGET = "nat-us-28tz.aproxy.top";
+const FIBER = "fiber.nat.cache.example.org";
+const TARGET = "nat-us-28tz.example.net";
 
 function cname(over: Partial<DdnsProfileInput> = {}): DdnsProfileInput {
   return profile({
@@ -234,7 +234,7 @@ test("a profile saved before record types existed is an address profile", () => 
 });
 
 test("a CNAME the server confirmed is current, whatever the node's address or status", () => {
-  const moved = { public_ip: "47.148.162.51", down: true };
+  const moved = { public_ip: "192.0.2.109", down: true };
   const result = assessDdns(cname(), moved, NOW);
   assert.equal(result.state, "current");
   assert.deepEqual(result.moved, []);
@@ -242,13 +242,13 @@ test("a CNAME the server confirmed is current, whatever the node's address or st
   // Its record does not follow the node, so an offline node is not its problem.
   assert.equal(result.nodeDown, false);
   // Unread node list: still checkable, and a trailing dot or case is the same target.
-  assert.equal(assessDdns(cname({ last_target: "NAT-us-28tz.aproxy.top." }), undefined, NOW).state, "current");
+  assert.equal(assessDdns(cname({ last_target: "NAT-us-28tz.example.net." }), undefined, NOW).state, "current");
   assert.ok(ddnsCnameInSync({ cname_target: TARGET, last_target: TARGET }));
   assert.ok(!ddnsCnameInSync({ cname_target: "", last_target: "" }));
 });
 
 test("a CNAME not yet confirmed waits for the next check, then is stale; a failure outranks both", () => {
-  const edited = cname({ cname_target: "nat-us-29tz.aproxy.top" });
+  const edited = cname({ cname_target: "nat-us-29tz.example.net" });
   assert.equal(assessDdns(edited, up, NOW).state, "waiting");
   const old = cname({ last_target: "", last_run_at: undefined, created_at: new Date(NOW - 11 * MIN).toISOString() });
   assert.equal(assessDdns(old, up, NOW).state, "stale");
@@ -256,31 +256,31 @@ test("a CNAME not yet confirmed waits for the next check, then is stale; a failu
 });
 
 test("the run preview of a CNAME profile lists one CNAME per domain", () => {
-  const preview = ddnsRunPreview({ ...cname({ last_target: "old.aproxy.top", cname_target: "NAT-us-28tz.aproxy.top." }), domains: [FRONTIER, "b.roobli.org"] }, up);
+  const preview = ddnsRunPreview({ ...cname({ last_target: "old.example.net", cname_target: "NAT-us-28tz.example.net." }), domains: [FIBER, "b.example.org"] }, up);
   assert.deepEqual(preview, [
-    { domain: FRONTIER, type: "CNAME", value: TARGET, previous: "old.aproxy.top" },
-    { domain: "b.roobli.org", type: "CNAME", value: TARGET, previous: "old.aproxy.top" },
+    { domain: FIBER, type: "CNAME", value: TARGET, previous: "old.example.net" },
+    { domain: "b.example.org", type: "CNAME", value: TARGET, previous: "old.example.net" },
   ]);
 });
 
 test("a CNAME target is checked the way the server checks it", () => {
-  const own = [FRONTIER];
+  const own = [FIBER];
   assert.equal(ddnsTargetProblem(TARGET, own), null);
-  assert.equal(ddnsTargetProblem(" NAT-us-28tz.aproxy.top. ", own), null);
-  assert.equal(ddnsTargetProblem("other.nat.aaitr.roobli.org", own), null);
-  assert.equal(ddnsTargetProblem("_acme.aproxy.top", own), null);
-  assert.equal(ddnsNormalizeHost(" NAT-us-28tz.aproxy.top. "), TARGET);
+  assert.equal(ddnsTargetProblem(" NAT-us-28tz.example.net. ", own), null);
+  assert.equal(ddnsTargetProblem("other.nat.cache.example.org", own), null);
+  assert.equal(ddnsTargetProblem("_acme.example.net", own), null);
+  assert.equal(ddnsNormalizeHost(" NAT-us-28tz.example.net. "), TARGET);
   assert.deepEqual(ddnsTargetProblem(" ", own), { kind: "empty" });
-  assert.deepEqual(ddnsTargetProblem("40.160.254.9", own), { kind: "ip" });
+  assert.deepEqual(ddnsTargetProblem("192.0.2.110", own), { kind: "ip" });
   assert.deepEqual(ddnsTargetProblem("2001:db8::1", own), { kind: "ip" });
   assert.deepEqual(ddnsTargetProblem(`${"a".repeat(60)}.`.repeat(5) + "top", own), { kind: "tooLong", bytes: 308 });
   assert.deepEqual(ddnsTargetProblem("localhost", own), { kind: "singleLabel" });
-  assert.deepEqual(ddnsTargetProblem("a..aproxy.top", own), { kind: "emptyLabel" });
-  assert.deepEqual(ddnsTargetProblem(`${"a".repeat(64)}.aproxy.top`, own), { kind: "labelTooLong" });
-  assert.deepEqual(ddnsTargetProblem("-nat.aproxy.top", own), { kind: "hyphen" });
-  assert.deepEqual(ddnsTargetProblem("nat us.aproxy.top", own), { kind: "character" });
-  assert.deepEqual(ddnsTargetProblem("Frontier.nat.aaitr.roobli.org.", own), { kind: "loop", domain: FRONTIER });
-  assert.deepEqual(ddnsTargetProblem(`edge.${FRONTIER}`, own), { kind: "loop", domain: FRONTIER });
+  assert.deepEqual(ddnsTargetProblem("a..example.net", own), { kind: "emptyLabel" });
+  assert.deepEqual(ddnsTargetProblem(`${"a".repeat(64)}.example.net`, own), { kind: "labelTooLong" });
+  assert.deepEqual(ddnsTargetProblem("-nat.example.net", own), { kind: "hyphen" });
+  assert.deepEqual(ddnsTargetProblem("nat us.example.net", own), { kind: "character" });
+  assert.deepEqual(ddnsTargetProblem("Fiber.nat.cache.example.org.", own), { kind: "loop", domain: FIBER });
+  assert.deepEqual(ddnsTargetProblem(`edge.${FIBER}`, own), { kind: "loop", domain: FIBER });
 });
 
 test("a CNAME comment fills #target# and leaves #ip# empty, as the server does", () => {

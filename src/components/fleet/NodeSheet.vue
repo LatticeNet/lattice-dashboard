@@ -9,7 +9,7 @@
  *   Tasks   1 stalled · 0 running · 0 queued       [Tasks]
  *   SSH     password open                           [SSH Guard]
  *   Lines   on vpn-core                             [Lines]
- *   Machine DMIT · US, Los Angeles
+ *   Machine DOOR · US, Los Angeles
  *           2026-09-26 · 7d overdue    [Provider console] [Inventory]
  *
  * Nodes, Map and Groups open the same sheet on `?open=<node id>`, so a node

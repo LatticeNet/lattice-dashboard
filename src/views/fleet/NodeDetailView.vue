@@ -367,7 +367,7 @@ const node = computed<Node | undefined>(() =>
   (nodesQuery.data.value ?? []).find((n) => n.id === nodeId.value),
 );
 
-/** The node names the tab: "dmit-la-1 · Node · Lattice". */
+/** The node names the tab: "door-la-1 · Node · Lattice". */
 useObjectTitle(() => node.value?.name || node.value?.id);
 
 /* ----------------------------------------------------------------- */
@@ -1667,8 +1667,8 @@ async function saveDebug(): Promise<void> {
         <span class="hidden sm:inline">{{ $t('fleet.nodes.list.openTerminal') }}</span>
       </Button>
       <!-- No session without the agent: say why instead of a dimmed teal button.
-           On a phone the name needs the line ("[Metix]-D..." beside this
-           sentence made the DMIT nodes look alike): the dimmed icon stays
+           On a phone the name needs the line ("[Team-B]-D..." beside this
+           sentence made the DOOR nodes look alike): the dimmed icon stays
            beside the status word, the sentence is its title and is read out. -->
       <span
         v-else-if="canOpenTerminal"

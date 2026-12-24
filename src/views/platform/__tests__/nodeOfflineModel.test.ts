@@ -30,15 +30,15 @@ test("delay tags parse the same way the server reads them", () => {
     ["offline-alert-after:+3h", null],
     ["offline-alert-after: 3h", null],
     ["offline-alert-after:99999999h", null],
-    ["cd", null],
+    ["team-a", null],
   ];
   for (const [tag, want] of cases) assert.equal(parseDelayTag(tag), want, tag);
 });
 
 test("policy: quiet wins, the longest delay wins, a bad tag is reported and falls back", () => {
   const policy = nodeOfflinePolicy([
-    { id: "n1", name: "[cd]-mac-air", tags: ["cd", "offline-alert-after:3h"] },
-    { id: "n2", name: "[cd]-xiaoxin", tags: ["offline-alert-after:30m", "offline-alert-after:3h"] },
+    { id: "n1", name: "[team-a]-mac-air", tags: ["team-a", "offline-alert-after:3h"] },
+    { id: "n2", name: "[team-a]-tablet", tags: ["offline-alert-after:30m", "offline-alert-after:3h"] },
     { id: "n3", name: "edge", tags: ["offline-alert-after:45m"] },
     { id: "n4", name: "laptop", tags: ["offline-alert-after:3h", "no-offline-alert"] },
     { id: "n5", name: "typo", tags: ["offline-alert-after:3d"] },
@@ -46,8 +46,8 @@ test("policy: quiet wins, the longest delay wins, a bad tag is reported and fall
     { id: "n7", name: "plain", tags: null },
   ]);
   assert.deepEqual(policy.delayed, [
-    { name: "[cd]-mac-air", minutes: 180 },
-    { name: "[cd]-xiaoxin", minutes: 180 },
+    { name: "[team-a]-mac-air", minutes: 180 },
+    { name: "[team-a]-tablet", minutes: 180 },
     { name: "edge", minutes: 45 },
   ]);
   assert.deepEqual(policy.quiet, ["laptop"]);

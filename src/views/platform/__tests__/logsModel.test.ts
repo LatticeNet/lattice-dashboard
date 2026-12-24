@@ -101,31 +101,31 @@ test("the empty sentence drops 'on {node}' when the name already says which node
 
 test("a name already used on the same node is taken; the same name on another node is not", () => {
   const sources = [
-    source({ id: "a", name: "singbox-hk-turin", node_id: "node-a" }),
+    source({ id: "a", name: "singbox-hk-metro", node_id: "node-a" }),
     source({ id: "b", name: "nginx", node_id: "node-b" }),
   ];
-  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-turin", nodeId: "node-a" }), true);
+  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-metro", nodeId: "node-a" }), true);
   // Whitespace an operator typed around the name does not make it a new name.
-  assert.equal(logSourceNameTaken(sources, { name: "  singbox-hk-turin ", nodeId: "node-a" }), true);
-  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-turin", nodeId: "node-b" }), false);
+  assert.equal(logSourceNameTaken(sources, { name: "  singbox-hk-metro ", nodeId: "node-a" }), true);
+  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-metro", nodeId: "node-b" }), false);
   assert.equal(logSourceNameTaken(sources, { name: "nginx", nodeId: "node-a" }), false);
   // The server stores names verbatim, so a name that differs only in case is a
   // different source; the check matches exactly rather than folding case.
-  assert.equal(logSourceNameTaken(sources, { name: "Singbox-HK-Turin", nodeId: "node-a" }), false);
+  assert.equal(logSourceNameTaken(sources, { name: "Singbox-HK-Metro", nodeId: "node-a" }), false);
   // Editing a source keeps its own name without colliding with itself.
-  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-turin", nodeId: "node-a", excludeId: "a" }), false);
+  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-metro", nodeId: "node-a", excludeId: "a" }), false);
   // An unfinished form is not a collision: the other fields have their own checks.
   assert.equal(logSourceNameTaken(sources, { name: "", nodeId: "node-a" }), false);
-  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-turin", nodeId: "" }), false);
+  assert.equal(logSourceNameTaken(sources, { name: "singbox-hk-metro", nodeId: "" }), false);
 });
 
 test("feeds name the node, the state and what is held, and leave an unread count undefined", () => {
   const feeds = logSourceFeeds(
-    [source({ id: "singbox", name: "singbox://legend-sg", node_id: "legend-sg" }), source({ id: "nginx", node_id: "node-b", enabled: false })],
+    [source({ id: "singbox", name: "singbox://origin-sg", node_id: "origin-sg" }), source({ id: "nginx", node_id: "node-b", enabled: false })],
     [stats("singbox", 82)],
   );
   assert.deepEqual(feeds, [
-    { id: "singbox", name: "singbox://legend-sg", nodeId: "legend-sg", enabled: true, heldLines: 82 },
+    { id: "singbox", name: "singbox://origin-sg", nodeId: "origin-sg", enabled: true, heldLines: 82 },
     { id: "nginx", name: "nginx", nodeId: "node-b", enabled: false, heldLines: undefined },
   ]);
 });

@@ -6,7 +6,7 @@
  * stale (its node's address moved two days ago and the profile has not
  * written since), three on the two offline nodes, and the rest current, most
  * of them last run weeks ago because the server only writes when an address
- * moves. "frontier" is a CNAME profile in sync: it adopted the CNAME the
+ * moves. "fiber" is a CNAME profile in sync: it adopted the CNAME the
  * operator made by hand to the NAT provider's inbound hostname.
  *
  *   ?ddns=empty   no profiles (first run)
@@ -36,79 +36,79 @@ interface Seed {
 }
 
 /** The sentence lattice-server stores when an address profile's name already holds a CNAME. */
-export const FRONTIER_CNAME =
-  "frontier.nat.aaitr.roobli.org already has a CNAME record pointing to nat-us-28tz.aproxy.top; a name cannot hold both. Remove that record in Cloudflare or use another name.";
+export const FIBER_CNAME =
+  "fiber.nat.cache.example.org already has a CNAME record pointing to nat-us-28tz.example.net; a name cannot hold both. Remove that record in Cloudflare or use another name.";
 
 /** The sentence lattice-server stores when a CNAME profile's name holds an A record. */
 export const EDGE_A_RECORD =
-  "edge.nat.aaitr.roobli.org already has an A record (198.51.100.41); a name cannot hold a CNAME and other records. Remove it in Cloudflare, then run again.";
+  "edge.nat.cache.example.org already has an A record (198.51.100.41); a name cannot hold a CNAME and other records. Remove it in Cloudflare, then run again.";
 
 const SEEDS: Seed[] = [
   {
     name: "home-v4",
-    node: "[cd]-homeserver",
-    domains: ["home.roobli.org", "nas.roobli.org"],
+    node: "[team-a]-homeserver",
+    domains: ["home.example.org", "nas.example.org"],
     interval: 300,
     lastRunAgo: 3 * DAY,
     commentMode: "custom",
     recordComment: "Lattice DDNS #profile# on #node# (#node_id#) for #domain# #type# #ip#, was #old_ip#, written #time# by #lattice#",
   },
-  { name: "home-v6", node: "[cd]-homeserver", domains: ["home.roobli.org"], v4: false, v6: true, interval: 300, lastRunAgo: 3 * DAY },
-  { name: "hkbn-hub-v4", node: "[cd]-hkbn-hub", domains: ["hub.roobli.org"], interval: 300, lastRunAgo: 11 * DAY },
+  { name: "home-v6", node: "[team-a]-homeserver", domains: ["home.example.org"], v4: false, v6: true, interval: 300, lastRunAgo: 3 * DAY },
+  { name: "lan-hub-v4", node: "[team-a]-lan-hub", domains: ["hub.example.org"], interval: 300, lastRunAgo: 11 * DAY },
   {
-    name: "hkbn-hub-v6",
-    node: "[cd]-hkbn-hub",
-    domains: ["hub.roobli.org"],
+    name: "lan-hub-v6",
+    node: "[team-a]-lan-hub",
+    domains: ["hub.example.org"],
     v4: false,
     v6: true,
     interval: 300,
     lastRunAgo: 3 * HOUR,
     wrote: "",
-    error: 'AAAA hub.roobli.org: cloudflare: api error (status 403): [{"code":10000,"message":"Authentication error"}]',
+    error: 'AAAA hub.example.org: cloudflare: api error (status 403): [{"code":10000,"message":"Authentication error"}]',
   },
   {
-    name: "frontier",
-    node: "[Metix]-Aaitr-jp-softbank-NAT",
-    domains: ["frontier.nat.aaitr.roobli.org"],
+    name: "fiber",
+    node: "[Team-B]-Cache-jp-mobile-NAT",
+    domains: ["fiber.nat.cache.example.org"],
     interval: 300,
     lastRunAgo: 4 * MINUTE,
-    cname: "nat-us-28tz.aproxy.top",
+    cname: "nat-us-28tz.example.net",
   },
   {
-    name: "softbank-edge",
-    node: "[Metix]-Aaitr-jp-softbank-NAT",
-    domains: ["edge.nat.aaitr.roobli.org"],
+    name: "mobile-edge",
+    node: "[Team-B]-Cache-jp-mobile-NAT",
+    domains: ["edge.nat.cache.example.org"],
     interval: 300,
     lastRunAgo: 2 * MINUTE,
-    cname: "nat-jp-07sb.aproxy.top",
+    cname: "nat-jp-07sb.example.net",
     error: EDGE_A_RECORD,
   },
-  { name: "nas-home", node: "[cd]-nas-home", domains: ["files.roobli.org"], interval: 900, lastRunAgo: 27 * DAY },
-  { name: "mac-air", node: "[cd]-mac-air", domains: ["air.roobli.org"], interval: 300, lastRunAgo: 4 * HOUR },
-  { name: "dmit-lax", node: "[cd]-DMIT-pro-malibu", domains: ["lax.roobli.org", "proxy-lax.roobli.org"], interval: 300, lastRunAgo: 2 * DAY + 5 * HOUR, wrote: "203.0.113.200" },
-  { name: "xenolith-jp", node: "[cd]-xenolith-jp-NAT", domains: ["jp-nat.roobli.org"], interval: 300, lastRunAgo: 6 * DAY },
-  { name: "softbank-nat", node: "[Metix]-Aaitr-jp-softbank-NAT", domains: ["sb.metix.example"], interval: 300, lastRunAgo: 19 * DAY },
-  { name: "metix-dmit-4", node: "[Metix]-DMIT-4", domains: ["dmit4.metix.example"], interval: 3600, lastRunAgo: 40 * DAY },
-  { name: "metix-dmit-1", node: "[Metix]-DMIT-1", domains: ["dmit1.metix.example"], interval: 43200, lastRunAgo: 120 * DAY, commentMode: "none" },
-  { name: "metix-dmit-2", node: "[Metix]-DMIT-2", domains: ["dmit2.metix.example"], interval: 43200, lastRunAgo: 120 * DAY },
-  { name: "metix-dmit-3", node: "[Metix]-DMIT-3", domains: ["dmit3.metix.example"], interval: 43200, lastRunAgo: 96 * DAY },
-  { name: "metix-nyc", node: "[Metix]-Racknerd-NYC", domains: ["nyc.metix.example"], interval: 86400, lastRunAgo: 88 * DAY },
-  { name: "metix-la", node: "[Metix]-Racknerd-LA", domains: ["la.metix.example"], interval: 86400, lastRunAgo: 88 * DAY },
-  { name: "metix-fsn", node: "[Metix]-Hetzner-FSN", domains: ["fsn.metix.example"], v6: true, interval: 86400, lastRunAgo: 150 * DAY },
-  { name: "cd-fsn", node: "[cd]-hetzner-fsn", domains: ["fsn.roobli.org"], v6: true, interval: 21600, lastRunAgo: 150 * DAY },
-  { name: "cd-syd", node: "[cd]-vultr-syd", domains: ["syd.roobli.org"], interval: 21600, lastRunAgo: 60 * DAY },
-  { name: "cd-sgp", node: "[cd]-linode-sgp", domains: ["sgp.roobli.org"], interval: 21600, lastRunAgo: 60 * DAY },
+  { name: "nas-home", node: "[team-a]-nas-home", domains: ["files.example.org"], interval: 900, lastRunAgo: 27 * DAY },
+  { name: "mac-air", node: "[team-a]-mac-air", domains: ["air.example.org"], interval: 300, lastRunAgo: 4 * HOUR },
+  { name: "door-lax", node: "[team-a]-DOOR-pro-harbor", domains: ["lax.example.org", "proxy-lax.example.org"], interval: 300, lastRunAgo: 2 * DAY + 5 * HOUR, wrote: "203.0.113.200" },
+  { name: "xenolith-jp", node: "[team-a]-xenolith-jp-NAT", domains: ["jp-nat.example.org"], interval: 300, lastRunAgo: 6 * DAY },
+  { name: "mobile-nat", node: "[Team-B]-Cache-jp-mobile-NAT", domains: ["sb.team-b.example"], interval: 300, lastRunAgo: 19 * DAY },
+  { name: "team-b-door-4", node: "[Team-B]-DOOR-4", domains: ["door4.team-b.example"], interval: 3600, lastRunAgo: 40 * DAY },
+  { name: "team-b-door-1", node: "[Team-B]-DOOR-1", domains: ["door1.team-b.example"], interval: 43200, lastRunAgo: 120 * DAY, commentMode: "none" },
+  { name: "team-b-door-2", node: "[Team-B]-DOOR-2", domains: ["door2.team-b.example"], interval: 43200, lastRunAgo: 120 * DAY },
+  { name: "team-b-door-3", node: "[Team-B]-DOOR-3", domains: ["door3.team-b.example"], interval: 43200, lastRunAgo: 96 * DAY },
+  { name: "team-b-nyc", node: "[Team-B]-Render-NYC", domains: ["nyc.team-b.example"], interval: 86400, lastRunAgo: 88 * DAY },
+  { name: "team-b-la", node: "[Team-B]-Render-LA", domains: ["la.team-b.example"], interval: 86400, lastRunAgo: 88 * DAY },
+  { name: "team-b-fsn", node: "[Team-B]-Harvest-FSN", domains: ["fsn.team-b.example"], v6: true, interval: 86400, lastRunAgo: 150 * DAY },
+  { name: "team-a-fsn", node: "[team-a]-harvest-fsn", domains: ["fsn.example.org"], v6: true, interval: 21600, lastRunAgo: 150 * DAY },
+  { name: "team-a-syd", node: "[team-a]-video-syd", domains: ["syd.example.org"], interval: 21600, lastRunAgo: 60 * DAY },
+  { name: "team-a-sgp", node: "[team-a]-log-sgp", domains: ["sgp.example.org"], interval: 21600, lastRunAgo: 60 * DAY },
   {
-    name: "openjobs-scripts",
-    node: "[OpenJobs-Data]-scripts",
-    domains: ["scripts.openjobs.example"],
+    name: "workshop-scripts",
+    node: "[Workshop-Data]-scripts",
+    domains: ["scripts.workshop.example"],
     provider: "webhook",
     interval: 900,
     lastRunAgo: 9 * MINUTE,
-    error: "A scripts.openjobs.example: webhook POST https://hooks.openjobs.example/ddns: 502 Bad Gateway",
+    error: "A scripts.workshop.example: webhook POST https://hooks.workshop.example/ddns: 502 Bad Gateway",
   },
-  { name: "tidb-1", node: "[OpenJobs-Data]-TiDB-1", domains: ["tidb.openjobs.example"], provider: "webhook", interval: 900, lastRunAgo: 33 * DAY },
-  { name: "turin-mini", node: "gomami-hk-turin-mini", domains: ["turin.roobli.org"], interval: 300, lastRunAgo: 8 * DAY },
+  { name: "tidb-1", node: "[Workshop-Data]-TiDB-1", domains: ["tidb.workshop.example"], provider: "webhook", interval: 900, lastRunAgo: 33 * DAY },
+  { name: "metro-mini", node: "gate-hk-metro-mini", domains: ["metro.example.org"], interval: 300, lastRunAgo: 8 * DAY },
 ];
 
 function seedToView(seed: Seed, index: number): DDNSView {
@@ -128,7 +128,7 @@ function seedToView(seed: Seed, index: number): DDNSView {
     ttl: 60,
     interval_seconds: seed.interval,
     has_credential: true,
-    webhook_url: provider === "webhook" ? "https://hooks.openjobs.example/ddns" : undefined,
+    webhook_url: provider === "webhook" ? "https://hooks.workshop.example/ddns" : undefined,
     webhook_method: provider === "webhook" ? "POST" : undefined,
     record_type: seed.cname ? "cname" : undefined,
     cname_target: seed.cname,
@@ -148,7 +148,7 @@ export const DDNS: DDNSView[] = flags.get("ddns") === "empty" ? [] : SEEDS.map(s
 
 /**
  * What lattice-server warns about on a save. An address profile: the CNAME
- * already on the frontier name, and a node behind NAT. A CNAME profile gets
+ * already on the fiber name, and a node behind NAT. A CNAME profile gets
  * no NAT warning, since that is the right setup there; it is warned about
  * the A record on the edge name, and about a target that does not resolve
  * (any target ending in .invalid here).
@@ -167,16 +167,16 @@ export function ddnsSaveWarnings(input: {
         `${target} does not resolve from the control plane (lookup ${target}: no such host). The profile is saved, but its records will not reach the node until that name resolves.`,
       );
     }
-    if (input.domains.includes("edge.nat.aaitr.roobli.org")) out.push(EDGE_A_RECORD);
+    if (input.domains.includes("edge.nat.cache.example.org")) out.push(EDGE_A_RECORD);
     return out;
   }
   const node = NODES.find((entry) => entry.id === input.node_id);
   if (node?.name.includes("NAT")) {
     out.push(
-      `${node.name} is behind NAT and is reached through nat-us-28tz.aproxy.top. The public IP Lattice sees for it is only where its traffic leaves, so a record pointing there may not reach the node.`,
+      `${node.name} is behind NAT and is reached through nat-us-28tz.example.net. The public IP Lattice sees for it is only where its traffic leaves, so a record pointing there may not reach the node.`,
     );
   }
-  if (input.domains.includes("frontier.nat.aaitr.roobli.org")) out.push(FRONTIER_CNAME);
+  if (input.domains.includes("fiber.nat.cache.example.org")) out.push(FIBER_CNAME);
   return out;
 }
 
@@ -187,11 +187,11 @@ export function runDdns(id: string): DDNSView {
   const node = NODES.find((entry) => entry.id === profile.node_id);
   profile.last_run_at = iso(0);
   if (flags.get("run") === "fail") {
-    profile.last_error = `A ${profile.domains[0]}: cloudflare: 403 Forbidden: zone roobli.org is locked`;
+    profile.last_error = `A ${profile.domains[0]}: cloudflare: 403 Forbidden: zone example.org is locked`;
     throw Object.assign(new Error(profile.last_error), { failed: true });
   }
   if (profile.record_type === "cname") {
-    if (profile.domains.includes("edge.nat.aaitr.roobli.org")) {
+    if (profile.domains.includes("edge.nat.cache.example.org")) {
       profile.last_error = EDGE_A_RECORD;
       throw Object.assign(new Error(profile.last_error), { failed: true });
     }
