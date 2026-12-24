@@ -594,9 +594,14 @@ shows another build, and a 403 for as long as that account is signed in.
   sentence. What Cloudflare wrote is printed as text.
 - Without a token that can be used there is no list and no `Read now`, but what to
   do. `Read now` needs `inventory:admin`. It does not wait: the list is read
-  every few seconds until the new answer is there.
-- The list is read again every minute while it is on screen. What is open, the
-  focus and the place on the page stay.
+  every few seconds until the new answer is there. When the server refuses it,
+  the line says that Cloudflare was not asked; when the answer is lost or the
+  server is at fault, that it is not known whether the reading began.
+- The list is read again every minute while it is on screen, and never twice at a
+  time. What is open, the focus and the place on the page stay.
+- Without the route (404) or the right (403) there is no tab. After any other
+  failure of the first read, or an answer that is no list of names, the tab is
+  there with the failure in words and `Retry`.
 - The search is the query language: `end:nowhere`, `zone:example.org`,
   `machine:edge`, `reason:address_unknown`, `access:none`, `is:proxied`. A name with several
   ways has the values of all of them, so `-end:service` leaves out every name
