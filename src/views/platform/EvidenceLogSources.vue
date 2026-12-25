@@ -179,11 +179,13 @@ async function submitForm(): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-/* Delete                                                              */
+/* Delete and purge                                                    */
 /* ------------------------------------------------------------------ */
 
 const deleteTarget = ref<LogSource | undefined>();
 const deleting = ref(false);
+const purgeTarget = ref<LogSource | undefined>();
+const purging = ref(false);
 
 async function confirmDelete(): Promise<void> {
   if (!deleteTarget.value) return;
@@ -193,10 +195,27 @@ async function confirmDelete(): Promise<void> {
     toast.success(t("platform.logs.sourceDeleted"));
     deleteTarget.value = undefined;
     await ctx.sources.refresh();
+    await ctx.logStats.refresh();
   } catch (error) {
     toast.error(error instanceof Error ? error.message : t("platform.logs.deleteFailed"));
   } finally {
     deleting.value = false;
+  }
+}
+
+async function confirmPurge(): Promise<void> {
+  if (!purgeTarget.value) return;
+  purging.value = true;
+  try {
+    await api.logs.purgeSource(purgeTarget.value.id);
+    toast.success(t("platform.logs.sourcePurged"));
+    purgeTarget.value = undefined;
+    await ctx.logStats.refresh();
+    await ctx.sources.refresh();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : t("platform.logs.purgeFailed"));
+  } finally {
+    purging.value = false;
   }
 }
 </script>
@@ -268,16 +287,28 @@ async function confirmDelete(): Promise<void> {
                 <Badge v-if="stale(source)" variant="warning" class="ml-2" :title="$t('platform.evidence.overview.staleHint')">{{ $t('platform.evidence.overview.stale') }}</Badge>
               </td>
               <td class="pin-end px-3 py-2">
-                <!-- The server owns its synthetic sources and refuses to edit
-                     or delete them; drawing the controls only produced a
-                     failing click. -->
-                <div v-if="!source.managed && ctx.canAdmin.value" class="flex justify-end gap-1">
-                  <Button variant="ghost" size="icon-sm" :aria-label="$t('platform.logs.editSourceAria')" @click="openEdit(source)">
-                    <Pencil class="size-4" />
+                <div v-if="ctx.canAdmin.value" class="flex justify-end gap-1">
+                  <Button
+                    v-if="(statsBy.get(source.id)?.lines ?? 0) > 0"
+                    variant="ghost"
+                    size="sm"
+                    :aria-label="$t('platform.logs.purgeSourceAria')"
+                    @click="purgeTarget = source"
+                  >
+                    <Trash2 class="size-4 text-muted-foreground" />
+                    <span class="max-sm:sr-only">{{ $t('platform.logs.purgeLines') }}</span>
                   </Button>
-                  <Button variant="ghost" size="icon-sm" :aria-label="$t('platform.logs.deleteSourceAria')" @click="deleteTarget = source">
-                    <Trash2 class="size-4 text-destructive" />
-                  </Button>
+                  <!-- The server owns its synthetic sources and refuses to edit
+                       or delete them; drawing those controls only produced a
+                       failing click. -->
+                  <template v-if="!source.managed">
+                    <Button variant="ghost" size="icon-sm" :aria-label="$t('platform.logs.editSourceAria')" @click="openEdit(source)">
+                      <Pencil class="size-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" :aria-label="$t('platform.logs.deleteSourceAria')" @click="deleteTarget = source">
+                      <Trash2 class="size-4 text-destructive" />
+                    </Button>
+                  </template>
                 </div>
               </td>
             </tr>
@@ -379,6 +410,26 @@ async function confirmDelete(): Promise<void> {
             <RefreshCw v-if="deleting" aria-hidden="true" class="size-4 animate-spin" />
             <Trash2 v-else aria-hidden="true" class="size-4" />
             {{ $t('common.actions.delete') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Purge confirmation -->
+    <Dialog :open="!!purgeTarget" @update:open="(v) => { if (!v) purgeTarget = undefined; }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ $t('platform.logs.purgeSourceTitle') }}</DialogTitle>
+          <DialogDescription>{{ $t('platform.logs.purgeSourceConfirm', { name: purgeTarget?.name || purgeTarget?.id }) }}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose as-child>
+            <Button type="button" variant="outline">{{ $t('common.actions.cancel') }}</Button>
+          </DialogClose>
+          <Button type="button" variant="destructive" :disabled="purging" @click="confirmPurge">
+            <RefreshCw v-if="purging" aria-hidden="true" class="size-4 animate-spin" />
+            <Trash2 v-else aria-hidden="true" class="size-4" />
+            {{ $t('platform.logs.purgeLines') }}
           </Button>
         </DialogFooter>
       </DialogContent>

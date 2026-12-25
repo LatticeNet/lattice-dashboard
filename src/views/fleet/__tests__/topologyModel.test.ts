@@ -782,6 +782,9 @@ test("a box's card sits beside it and moves up, or flips above the box, to stay 
   const narrow = { ...room, hostW: 400 };
   assert.equal(placeCard({ x: 380, y: 300, w: 360, h: 32, anchored: true }, narrow).y, 300 + 32 + 4);
   assert.equal(placeCard({ x: 380, y: 800, w: 360, h: 32, anchored: true }, narrow).y, 800 - 4 - 120);
+  // Left-column boxes (source / control-plane) place their card below or above in the left column so the fan on the right stays visible.
+  assert.deepEqual(placeCard({ x: 224, y: 104, w: 208, h: 56, anchored: true, preferBelow: true }, room), { x: 16, y: 104 + 56 + 6 });
+  assert.deepEqual(placeCard({ x: 224, y: 820, w: 208, h: 56, anchored: true, preferBelow: true }, room), { x: 16, y: 820 - 6 - 120 });
 });
 
 test("past the fold each country becomes one row and its edges one bundle, coloured by the worst", () => {
