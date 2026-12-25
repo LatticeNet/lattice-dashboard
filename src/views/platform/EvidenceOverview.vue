@@ -53,7 +53,9 @@ import {
   type EvidenceQuery,
 } from "./evidenceModel";
 import type { TraceRange } from "./connTraceModel";
-import type { TraceSession } from "@/lib/api";
+import type { TraceLevel, TraceSession } from "@/lib/api";
+
+const CAPTURE_LEVELS: readonly TraceLevel[] = ["info", "debug", "trace"];
 
 const { t } = useI18n();
 // Reads go through the owned route: while Evidence is leaving, the router
@@ -109,6 +111,8 @@ watch(
   { immediate: true },
 );
 const duration = ref(String(DEFAULT_CAPTURE_SECONDS));
+const captureLevel = ref<TraceLevel>("debug");
+const captureDst = ref("");
 const pickerOpen = ref(false);
 const pickerFilter = ref("");
 const starting = ref(false);
@@ -217,10 +221,14 @@ async function startCapture(): Promise<void> {
   const names = chosen.value.map((id) => ctx.nodeLabel(id));
   try {
     const created = await api.trace.startSession(
-      captureRequest(chosen.value, Number(duration.value), captureSessionName(names, new Date())),
+      captureRequest(chosen.value, Number(duration.value), captureSessionName(names, new Date()), {
+        level: captureLevel.value,
+        dst: captureDst.value,
+      }),
     );
     toast.success(t("platform.evidence.capture.started", { count: names.length }, names.length));
     chosen.value = [];
+    captureDst.value = "";
     await ctx.sessions.refresh();
     void ctx.lastHour.refresh();
     await focusCaptureRow(created.id);
@@ -493,6 +501,27 @@ const coverageLoading = computed(
                 </SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-sm text-muted-foreground">{{ $t('platform.trace.sessionLevelLabel') }}</span>
+            <Select v-model="captureLevel">
+              <SelectTrigger class="w-28" :aria-label="$t('platform.trace.sessionLevelLabel')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="level in CAPTURE_LEVELS" :key="level" :value="level">
+                  {{ $t(`platform.trace.level.${level}`) }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div class="flex items-center gap-2">
+            <Input
+              v-model.trim="captureDst"
+              class="h-9 w-44 font-mono text-xs"
+              :aria-label="$t('platform.trace.sessionDstLabel')"
+              :placeholder="$t('platform.trace.dstPlaceholder')"
+            />
           </div>
           <Button
             type="submit"

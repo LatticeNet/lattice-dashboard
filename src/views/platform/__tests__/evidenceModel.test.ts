@@ -958,3 +958,19 @@ test("an agent too old to report counts as recording when its records arrive, an
   assert.equal(collectingNodeCount(unread), 0);
   assert.equal(notReadyNodeCount(unread), 0);
 });
+
+test("captureRequest supports optional level and destination filter", () => {
+  assert.deepEqual(captureRequest(["node-a"], 900, "test"), {
+    name: "test",
+    level: "debug",
+    ttl_seconds: 900,
+    filter: { node_ids: ["node-a"] },
+  });
+  assert.deepEqual(captureRequest(["node-a"], 1800, "targeted", { level: "trace", dst: " example.com " }), {
+    name: "targeted",
+    level: "trace",
+    ttl_seconds: 1800,
+    filter: { node_ids: ["node-a"], dst_patterns: ["example.com"] },
+  });
+});
+

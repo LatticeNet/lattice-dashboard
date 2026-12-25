@@ -201,8 +201,11 @@ import type {
   TracePolicy,
   TracePolicyResponse,
   TracePolicyUpsertRequest,
+  TracePruneRequest,
+  TracePruneResponse,
   TraceSession,
   TraceSessionCreateRequest,
+  TraceSessionDeleteResponse,
   TraceSessionsResponse,
   TunnelUpsertRequest,
   TunnelView,
@@ -977,6 +980,8 @@ export const api = {
       http.post<LogSource>("/api/logs/sources", input),
     deleteSource: (id: string) =>
       http.post<{ ok: boolean }>("/api/logs/sources/delete", { id }),
+    purgeSource: (id: string) =>
+      http.post<{ ok: boolean }>("/api/logs/sources/purge", { id }),
     query: (params: {
       source_id: string;
       q?: string;
@@ -1009,6 +1014,10 @@ export const api = {
     startSession: (input: TraceSessionCreateRequest) =>
       http.post<TraceSession>("/api/trace/sessions", input),
     stopSession: (id: string) => http.post<TraceSession>("/api/trace/sessions/stop", { id }),
+    deleteSession: (id: string) =>
+      http.post<TraceSessionDeleteResponse>("/api/trace/sessions/delete", { id }),
+    prune: (input: TracePruneRequest) =>
+      http.post<TracePruneResponse>("/api/trace/prune", input),
     lines: (
       params: { session_id: string; after_seq?: number; limit?: number },
       opts?: RequestOptions,

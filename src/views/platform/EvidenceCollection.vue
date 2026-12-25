@@ -13,7 +13,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "@/lib/toast";
-import { CircleStop, Play, RefreshCw, ScrollText } from "lucide-vue-next";
+import { CircleStop, Play, RefreshCw, ScrollText, Trash2 } from "lucide-vue-next";
 
 import { useOwnedRoute } from "@/composables/useOwnedRoute";
 import { bindQueryParam } from "@/composables/useQueryParam";
@@ -27,6 +27,15 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -297,6 +306,29 @@ const sessions = computed(() =>
   [...(ctx.sessions.data.value ?? [])].sort((a, b) => (b.started_at || "").localeCompare(a.started_at || "")),
 );
 const stoppingId = ref("");
+const deletingSessionId = ref("");
+const deleteSessionTarget = ref<TraceSession | undefined>();
+const pruneFormOpen = ref(false);
+const pruneConfirmOpen = ref(false);
+const pruning = ref(false);
+const pruneForm = ref({
+  nodeId: "",
+  sessionId: "",
+  closeReason: "",
+  dst: "",
+  beforeHours: "",
+  all: false,
+  clearRollups: false,
+});
+
+const canClearRollups = computed(() => {
+  if (pruneForm.value.all) return true;
+  return !!(pruneForm.value.nodeId.trim() || Number(pruneForm.value.beforeHours) > 0);
+});
+
+watch(canClearRollups, (ok) => {
+  if (!ok) pruneForm.value.clearRollups = false;
+});
 
 function sessionNodes(session: TraceSession): string {
   const ids = session.filter?.node_ids ?? [];
@@ -322,6 +354,77 @@ async function stopSession(session: TraceSession): Promise<void> {
     toast.error(error instanceof Error ? error.message : t("platform.trace.sessionStopFailed"));
   } finally {
     stoppingId.value = "";
+  }
+}
+
+async function confirmDeleteSession(): Promise<void> {
+  const session = deleteSessionTarget.value;
+  if (!session || !ctx.canAdmin.value || deletingSessionId.value) return;
+  deletingSessionId.value = session.id;
+  try {
+    const res = await api.trace.deleteSession(session.id);
+    toast.success(
+      t("platform.trace.sessionDeleted", {
+        name: session.name || session.id,
+        records: res.records_deleted,
+        lines: res.lines_deleted,
+      }),
+    );
+    deleteSessionTarget.value = undefined;
+    if (tailSessionId.value === session.id) stopTail();
+    await ctx.sessions.refresh();
+    await ctx.stats.refresh();
+    void ctx.lastHour.refresh();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : t("platform.trace.sessionDeleteFailed"));
+  } finally {
+    deletingSessionId.value = "";
+  }
+}
+
+const canSubmitPrune = computed(() => {
+  if (!ctx.canAdmin.value || pruning.value) return false;
+  if (pruneForm.value.all) return true;
+  return !!(
+    pruneForm.value.nodeId.trim() ||
+    pruneForm.value.sessionId.trim() ||
+    pruneForm.value.closeReason.trim() ||
+    pruneForm.value.dst.trim() ||
+    Number(pruneForm.value.beforeHours) > 0
+  );
+});
+
+async function submitPrune(): Promise<void> {
+  if (!canSubmitPrune.value) return;
+  pruning.value = true;
+  try {
+    const isAll = pruneForm.value.all;
+    const hours = Number(pruneForm.value.beforeHours);
+    const before = !isAll && hours > 0 ? new Date(Date.now() - hours * 3_600_000).toISOString() : undefined;
+    const res = await api.trace.prune({
+      before,
+      node_ids: isAll ? undefined : list(pruneForm.value.nodeId),
+      session_ids: isAll ? undefined : list(pruneForm.value.sessionId),
+      close_reasons: isAll ? undefined : list(pruneForm.value.closeReason),
+      dst: isAll ? undefined : pruneForm.value.dst.trim() || undefined,
+      all: isAll || undefined,
+      clear_rollups: (canClearRollups.value && pruneForm.value.clearRollups) || undefined,
+    });
+    toast.success(
+      t("platform.trace.pruneSuccess", {
+        records: res.records_deleted,
+        lines: res.lines_deleted,
+        rollups: res.rollups_deleted,
+      }),
+    );
+    pruneConfirmOpen.value = false;
+    pruneFormOpen.value = false;
+    await ctx.stats.refresh();
+    void ctx.lastHour.refresh();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : t("platform.trace.pruneFailed"));
+  } finally {
+    pruning.value = false;
   }
 }
 
@@ -670,17 +773,80 @@ async function startFiltered(): Promise<void> {
           <h2 id="evidence-sessions-title" class="text-sm font-semibold tracking-[-0.01em]">{{ $t('platform.evidence.collection.historyTitle') }}</h2>
           <p class="max-w-3xl text-sm text-muted-foreground">{{ $t('platform.trace.sessionsHint') }}</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          :aria-expanded="filterFormOpen"
-          :disabled="!ctx.canAdmin.value"
-          :title="adminReason"
-          @click="() => { filterFormOpen = !filterFormOpen; if (filterFormOpen) prefillFromExplore(); }"
-        >
-          {{ $t('platform.evidence.collection.filteredCapture') }}
-        </Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            :aria-expanded="pruneFormOpen"
+            :disabled="!ctx.canAdmin.value"
+            :title="adminReason"
+            @click="() => { pruneFormOpen = !pruneFormOpen; }"
+          >
+            <Trash2 aria-hidden="true" class="size-4" />
+            {{ $t('platform.trace.pruneTitle') }}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            :aria-expanded="filterFormOpen"
+            :disabled="!ctx.canAdmin.value"
+            :title="adminReason"
+            @click="() => { filterFormOpen = !filterFormOpen; if (filterFormOpen) prefillFromExplore(); }"
+          >
+            {{ $t('platform.evidence.collection.filteredCapture') }}
+          </Button>
+        </div>
       </div>
+
+      <!-- Prune trace records and rollups -->
+      <form
+        v-if="pruneFormOpen"
+        class="space-y-4 rounded-md border border-border p-4"
+        data-testid="evidence-prune-form"
+        @submit.prevent="pruneConfirmOpen = true"
+      >
+        <p class="text-xs text-muted-foreground">{{ $t('platform.trace.pruneHint') }}</p>
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div class="grid gap-2">
+            <Label for="prune-node">{{ $t('platform.trace.nodeLabel') }}</Label>
+            <Input id="prune-node" v-model.trim="pruneForm.nodeId" :disabled="pruneForm.all" class="font-mono text-xs" :placeholder="$t('platform.trace.anyNode')" />
+          </div>
+          <div class="grid gap-2">
+            <Label for="prune-session">{{ $t('platform.trace.sessionLabel') }}</Label>
+            <Input id="prune-session" v-model.trim="pruneForm.sessionId" :disabled="pruneForm.all" class="font-mono text-xs" :placeholder="$t('platform.trace.anySession')" />
+          </div>
+          <div class="grid gap-2">
+            <Label for="prune-reason">{{ $t('platform.trace.closeReasonLabel') }}</Label>
+            <Input id="prune-reason" v-model.trim="pruneForm.closeReason" :disabled="pruneForm.all" class="font-mono text-xs" placeholder="timeout, dial_failed" />
+          </div>
+          <div class="grid gap-2">
+            <Label for="prune-dst">{{ $t('platform.trace.sessionDstLabel') }}</Label>
+            <Input id="prune-dst" v-model.trim="pruneForm.dst" :disabled="pruneForm.all" :placeholder="$t('platform.trace.dstPlaceholder')" />
+          </div>
+          <div class="grid gap-2">
+            <Label for="prune-before">{{ $t('platform.trace.pruneBeforeHours') }}</Label>
+            <Input id="prune-before" v-model.trim="pruneForm.beforeHours" :disabled="pruneForm.all" type="number" min="0" class="font-mono text-xs" placeholder="24" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-6 text-sm">
+          <label class="flex cursor-pointer items-center gap-2" :class="!canClearRollups && 'opacity-50'">
+            <Checkbox v-model="pruneForm.clearRollups" :disabled="!canClearRollups" />
+            <span>{{ $t('platform.trace.pruneClearRollups') }}</span>
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-destructive">
+            <Checkbox v-model="pruneForm.all" />
+            <span>{{ $t('platform.trace.pruneAll') }}</span>
+          </label>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" @click="pruneFormOpen = false">{{ $t('common.actions.cancel') }}</Button>
+          <Button type="submit" variant="destructive" size="sm" :disabled="!canSubmitPrune">
+            <RefreshCw v-if="pruning" aria-hidden="true" class="size-4 animate-spin" />
+            <Trash2 v-else aria-hidden="true" class="size-4" />
+            {{ $t('platform.trace.pruneSubmit') }}
+          </Button>
+        </div>
+      </form>
 
       <!-- A capture narrowed to a user, a line or a destination. -->
       <form
@@ -786,20 +952,34 @@ async function startFiltered(): Promise<void> {
                   <span v-else class="text-muted-foreground">0</span>
                 </td>
                 <td class="pin-end px-3 py-2">
-                  <div v-if="session.state === 'running'" class="flex justify-end gap-1">
-                    <Button variant="outline" size="sm" @click="tailSessionId === session.id ? stopTail() : startTail(session.id)">
-                      <ScrollText aria-hidden="true" class="size-4" />
-                      <span class="max-sm:sr-only">{{ tailSessionId === session.id ? $t('platform.trace.tailStop') : $t('platform.trace.tailStart') }}</span>
-                    </Button>
+                  <div class="flex justify-end gap-1">
+                    <template v-if="session.state === 'running'">
+                      <Button variant="outline" size="sm" @click="tailSessionId === session.id ? stopTail() : startTail(session.id)">
+                        <ScrollText aria-hidden="true" class="size-4" />
+                        <span class="max-sm:sr-only">{{ tailSessionId === session.id ? $t('platform.trace.tailStop') : $t('platform.trace.tailStart') }}</span>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        :disabled="!ctx.canAdmin.value || stoppingId === session.id"
+                        :title="adminReason"
+                        @click="stopSession(session)"
+                      >
+                        <CircleStop aria-hidden="true" class="size-4" />
+                        <span class="max-sm:sr-only">{{ $t('platform.trace.sessionStop') }}</span>
+                      </Button>
+                    </template>
                     <Button
+                      v-if="ctx.canAdmin.value"
                       variant="ghost"
                       size="sm"
-                      :disabled="!ctx.canAdmin.value || stoppingId === session.id"
-                      :title="adminReason"
-                      @click="stopSession(session)"
+                      :disabled="deletingSessionId === session.id"
+                      :aria-label="$t('platform.trace.sessionDelete')"
+                      @click="deleteSessionTarget = session"
                     >
-                      <CircleStop aria-hidden="true" class="size-4" />
-                      <span class="max-sm:sr-only">{{ $t('platform.trace.sessionStop') }}</span>
+                      <RefreshCw v-if="deletingSessionId === session.id" aria-hidden="true" class="size-4 animate-spin" />
+                      <Trash2 v-else aria-hidden="true" class="size-4 text-destructive" />
+                      <span class="max-sm:sr-only">{{ $t('platform.trace.sessionDelete') }}</span>
                     </Button>
                   </div>
                 </td>
@@ -808,6 +988,46 @@ async function startFiltered(): Promise<void> {
           </table>
         </div>
       </DataState>
+
+      <!-- Delete session confirmation -->
+      <Dialog :open="!!deleteSessionTarget" @update:open="(v) => { if (!v) deleteSessionTarget = undefined; }">
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{{ $t('platform.trace.sessionDeleteTitle') }}</DialogTitle>
+            <DialogDescription>{{ $t('platform.trace.sessionDeleteConfirm', { name: deleteSessionTarget?.name || deleteSessionTarget?.id }) }}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose as-child>
+              <Button type="button" variant="outline">{{ $t('common.actions.cancel') }}</Button>
+            </DialogClose>
+            <Button type="button" variant="destructive" :disabled="!!deletingSessionId" @click="confirmDeleteSession">
+              <RefreshCw v-if="deletingSessionId" aria-hidden="true" class="size-4 animate-spin" />
+              <Trash2 v-else aria-hidden="true" class="size-4" />
+              {{ $t('platform.trace.sessionDelete') }}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <!-- Prune confirmation -->
+      <Dialog v-model:open="pruneConfirmOpen">
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{{ $t('platform.trace.pruneConfirmTitle') }}</DialogTitle>
+            <DialogDescription>{{ $t(pruneForm.all ? 'platform.trace.pruneConfirmAll' : 'platform.trace.pruneConfirmFiltered') }}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose as-child>
+              <Button type="button" variant="outline">{{ $t('common.actions.cancel') }}</Button>
+            </DialogClose>
+            <Button type="button" variant="destructive" :disabled="pruning" @click="submitPrune">
+              <RefreshCw v-if="pruning" aria-hidden="true" class="size-4 animate-spin" />
+              <Trash2 v-else aria-hidden="true" class="size-4" />
+              {{ $t('platform.trace.pruneSubmit') }}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <!-- Live tail -->
       <div v-if="tailSessionId" class="space-y-2 rounded-md border border-border p-3">

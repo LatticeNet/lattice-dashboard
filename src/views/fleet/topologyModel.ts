@@ -723,7 +723,7 @@ export function rowMarks(model: Pick<TopologyModel, "edges" | "drawnSourceIds">,
 /* ------------------------------------------------------------------ */
 
 /** What a card is placed against, in the host's coordinates: a point (the pointer, an edge's end) or a box (its top right corner and size). */
-export type CardTarget = { x: number; y: number } | { x: number; y: number; w: number; h: number; anchored: true };
+export type CardTarget = { x: number; y: number } | { x: number; y: number; w: number; h: number; anchored: true; preferBelow?: boolean };
 
 export interface CardRoom {
   hostW: number;
@@ -740,11 +740,13 @@ export interface CardRoom {
  * Where a card goes, inside the host and inside the window. A box's card sits
  * to its right, or to its left past the box's own width when there is no
  * room, or under it when neither side has room (above it when under would
- * leave the screen); it moves up to stay on screen. A point's card sits below
- * the point, or above it when below would leave the host or the screen, and
- * moves up further when the point itself is below the screen's edge. A
- * card taller than the visible part starts at its top and runs past it: the
- * host does not clip, so nothing is cut.
+ * leave the screen); a box in the left column (`preferBelow`) places its card
+ * under or above the box in that column so it does not cover the fan of paths
+ * leaving the box's right edge. It moves up to stay on screen. A point's card
+ * sits below the point, or above it when below would leave the host or the
+ * screen, and moves up further when the point itself is below the screen's
+ * edge. A card taller than the visible part starts at its top and runs past
+ * it: the host does not clip, so nothing is cut.
  */
 export function placeCard(target: CardTarget, room: CardRoom): { x: number; y: number } {
   const { hostW, cardW, cardH, margin } = room;
@@ -753,13 +755,19 @@ export function placeCard(target: CardTarget, room: CardRoom): { x: number; y: n
   let x: number;
   let y: number;
   if ("anchored" in target) {
-    x = target.x + 8;
-    y = target.y;
-    if (x + cardW > hostW - margin) x = target.x - target.w - cardW - 8;
-    if (x < margin) {
+    if (target.preferBelow) {
       x = Math.min(Math.max(margin, target.x - target.w), hostW - cardW - margin);
-      y = target.y + target.h + 4;
-      if (y + cardH > bottom) y = target.y - 4 - cardH;
+      y = target.y + target.h + 6;
+      if (y + cardH > bottom) y = target.y - 6 - cardH;
+    } else {
+      x = target.x + 8;
+      y = target.y;
+      if (x + cardW > hostW - margin) x = target.x - target.w - cardW - 8;
+      if (x < margin) {
+        x = Math.min(Math.max(margin, target.x - target.w), hostW - cardW - margin);
+        y = target.y + target.h + 4;
+        if (y + cardH > bottom) y = target.y - 4 - cardH;
+      }
     }
     if (y + cardH > bottom) y = bottom - cardH;
   } else {

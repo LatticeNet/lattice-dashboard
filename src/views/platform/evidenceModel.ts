@@ -1055,17 +1055,31 @@ export function captureSessionName(nodeNames: readonly string[], now: Date): str
   return `capture ${shown}${more} ${stamp}`;
 }
 
+export interface CaptureRequestOptions {
+  level?: TraceLevel;
+  dst?: string;
+}
+
 /**
- * The request the capture action sends. Level debug because sing-box logs
- * every close line at debug and none at info (server_trace.go
+ * The request the capture action sends. Level defaults to debug because
+ * sing-box logs every close line at debug and none at info (server_trace.go
  * traceDefaultLevel), and a capture exists to see connections finish.
  */
-export function captureRequest(nodeIds: readonly string[], ttlSeconds: number, name: string): TraceSessionCreateRequest {
+export function captureRequest(
+  nodeIds: readonly string[],
+  ttlSeconds: number,
+  name: string,
+  options: CaptureRequestOptions = {},
+): TraceSessionCreateRequest {
+  const dst = (options.dst ?? "").trim();
   return {
     name,
-    level: "debug",
+    level: options.level ?? "debug",
     ttl_seconds: ttlSeconds,
-    filter: { node_ids: [...nodeIds] },
+    filter: {
+      node_ids: [...nodeIds],
+      ...(dst ? { dst_patterns: [dst] } : {}),
+    },
   };
 }
 

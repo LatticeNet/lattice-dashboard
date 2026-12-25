@@ -4526,6 +4526,29 @@ export interface TraceLinesResponse {
   next_seq?: number;
 }
 
+export interface TraceSessionDeleteResponse {
+  ok: boolean;
+  lines_deleted: number;
+  records_deleted: number;
+}
+
+export interface TracePruneRequest {
+  before?: string;
+  node_ids?: string[];
+  session_ids?: string[];
+  close_reasons?: string[];
+  dst?: string;
+  all?: boolean;
+  clear_rollups?: boolean;
+}
+
+export interface TracePruneResponse {
+  ok: boolean;
+  records_deleted: number;
+  lines_deleted: number;
+  rollups_deleted: number;
+}
+
 export interface TracePolicyResponse {
   policies: TracePolicy[];
 }

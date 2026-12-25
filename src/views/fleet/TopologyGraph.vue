@@ -122,7 +122,7 @@ const keyed = computed(() => keyboardOrder(layout.value));
  */
 type Target =
   | { type: "edge"; key: string; x: number; y: number }
-  | { type: "node" | "source" | "address" | "cp" | "country"; key: string; x: number; y: number; w: number; h: number; anchored: true };
+  | { type: "node" | "source" | "address" | "cp" | "country"; key: string; x: number; y: number; w: number; h: number; anchored: true; preferBelow?: boolean };
 
 const hover = ref<Target | null>(null);
 /** The edge the keyboard is on: drawn with a ring until it leaves. */
@@ -220,7 +220,8 @@ function onBoxEnter(type: "node" | "source" | "address" | "cp" | "country", key:
   const origin = host.value?.getBoundingClientRect();
   const x = origin ? box.right - origin.left : 0;
   const y = origin ? box.top - origin.top : 0;
-  hover.value = { type, key, x, y, w: box.width, h: box.height, anchored: true };
+  const preferBelow = type === "source" || type === "cp";
+  hover.value = { type, key, x, y, w: box.width, h: box.height, anchored: true, preferBelow };
 }
 
 function onBoxLeave(key: string): void {
